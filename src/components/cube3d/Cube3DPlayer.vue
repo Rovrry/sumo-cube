@@ -18,6 +18,7 @@ import {
   buildCaseCubiesFromFormula,
   createSolvedCubies,
   projectCubiesToQuads,
+  projectMoveArrows3D,
   type Cubie3D
 } from '@/core/cube3dEngine'
 import { useSettingStore } from '@/stores/settingStore'
@@ -57,6 +58,7 @@ const stageWrapRef = ref<HTMLDivElement | null>(null)
 
 const startFromSolved = ref(props.isScramble)
 const loopEnabled = ref(false)
+const showDirectionArrows = ref(true)
 const isPlaying = ref(false)
 const stepIndex = ref(0) // number of completed moves [0..moves.length]
 const yaw = ref(DEFAULT_YAW)
@@ -168,6 +170,89 @@ function renderCanvas() {
     ctx.lineWidth = q.strokeWidth
     ctx.lineJoin = 'round'
     ctx.stroke()
+  }
+
+  // Draw 3D turn direction arrow overlay for active move (or subtle preview of upcoming move)
+  if (showDirectionArrows.value) {
+    const arrowToken = activeAnim.value
+      ? activeAnim.value.token
+      : stepIndex.value < moves.value.length
+        ? moves.value[stepIndex.value]
+        : ''
+
+    if (arrowToken) {
+      const isLive = Boolean(activeAnim.value)
+      const arrows = projectMoveArrows3D(arrowToken, {
+        size: cubeSize.value,
+        width: cssW,
+        height: cssH,
+        yaw: yaw.value,
+        pitch: pitch.value,
+        zoom: settings.cube3dZoom,
+        activeMove: activeAnim.value
+          ? { token: activeAnim.value.token, progress: activeAnim.value.progress }
+          : null
+      })
+
+      const accentColor = settings.themeMode === 'dark' ? '#38BDF8' : '#2563EB'
+      const haloColor = settings.themeMode === 'dark' ? 'rgba(9, 9, 11, 0.85)' : 'rgba(255, 255, 255, 0.92)'
+
+      for (const arrow of arrows) {
+        if (arrow.points.length < 2) continue
+        ctx.save()
+        ctx.globalAlpha = isLive ? 0.98 : 0.72
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+
+        // High-contrast outer halo
+        ctx.beginPath()
+        ctx.moveTo(arrow.points[0][0], arrow.points[0][1])
+        for (let i = 1; i < arrow.points.length; i++) {
+          ctx.lineTo(arrow.points[i][0], arrow.points[i][1])
+        }
+        ctx.strokeStyle = haloColor
+        ctx.lineWidth = isLive ? 8.5 : 6.5
+        if (!isLive) ctx.setLineDash([7, 5])
+        ctx.stroke()
+
+        // Vivid inner directional arc
+        ctx.strokeStyle = accentColor
+        ctx.lineWidth = isLive ? 4.5 : 3.2
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        // Arrowhead
+        ctx.beginPath()
+        ctx.moveTo(arrow.head[0][0], arrow.head[0][1])
+        ctx.lineTo(arrow.head[1][0], arrow.head[1][1])
+        ctx.lineTo(arrow.head[2][0], arrow.head[2][1])
+        ctx.closePath()
+        ctx.fillStyle = accentColor
+        ctx.fill()
+        ctx.strokeStyle = haloColor
+        ctx.lineWidth = 2
+        ctx.stroke()
+
+        // Move badge on arrow (e.g. R / U2)
+        const badgeText = arrow.isDouble ? `${arrowToken} (180°)` : arrowToken
+        ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace'
+        const tw = ctx.measureText(badgeText).width
+        const bx = arrow.labelPos[0] - tw / 2 - 6
+        const by = arrow.labelPos[1] - 10
+        ctx.fillStyle = haloColor
+        ctx.beginPath()
+        ctx.roundRect?.(bx, by, tw + 12, 20, 6)
+        ctx.fill()
+        ctx.strokeStyle = accentColor
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+        ctx.fillStyle = accentColor
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(badgeText, arrow.labelPos[0], arrow.labelPos[1])
+        ctx.restore()
+      }
+    }
   }
 
   ctx.restore()
@@ -379,6 +464,21 @@ defineExpose({
       </div>
 
       <div v-if="isSupported3D" class="flex items-center gap-1.5">
+        <button
+          type="button"
+          data-testid="cube3d-arrow-toggle"
+          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          :style="
+            showDirectionArrows
+              ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+              : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+          "
+          title="在 3D 魔方上显示当前/下一步转动方向箭头"
+          @click="showDirectionArrows = !showDirectionArrows; renderCanvas()"
+        >
+          方向箭头
+        </button>
+
         <button
           type="button"
           class="cb-btn-ghost rounded-md px-2 py-0.5 text-[11px]"

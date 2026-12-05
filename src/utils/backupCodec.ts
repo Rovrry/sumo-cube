@@ -147,6 +147,7 @@ export async function importDataJsonWithSnapshot(
     sort: typeof m.sort === 'number' ? m.sort : idx,
     cubeMode: normalizeCubeMode(m.cubeMode),
     color: typeof m.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(m.color) ? m.color : '#2563EB',
+    folder: typeof m.folder === 'string' && m.folder.trim() ? m.folder.trim() : undefined,
     iconSvg: typeof m.iconSvg === 'string' ? sanitizeSvg(m.iconSvg) : '',
     createTime: typeof m.createTime === 'string' ? m.createTime : ts
   }))

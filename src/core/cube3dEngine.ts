@@ -35,6 +35,14 @@ export interface ProjectedQuad {
   isSticker: boolean
 }
 
+export interface ProjectedArrow3D {
+  points: Array<[number, number]>
+  head: Array<[number, number]>
+  labelPos: [number, number]
+  isDouble: boolean
+  depth: number
+}
+
 export interface ProjectOptions {
   size: 2 | 3
   width: number
@@ -391,4 +399,133 @@ export function projectCubiesToQuads(cubies: Cubie3D[], opts: ProjectOptions): P
   // Painter's algorithm: draw farthest quads first (lowest camera Z -> highest camera Z)
   quads.sort((a, b) => a.depth - b.depth)
   return quads
+}
+
+function getSliceOffsetForMove(token: string, size: 2 | 3): number {
+  const base = token[0]
+  const hi = size === 2 ? 0.52 : 1.02
+  switch (base) {
+    case 'R':
+    case 'U':
+    case 'F':
+      return hi
+    case 'L':
+    case 'D':
+    case 'B':
+      return -hi
+    case 'r':
+    case 'u':
+    case 'f':
+      return 0.5
+    case 'l':
+    case 'd':
+    case 'b':
+      return -0.5
+    default:
+      return 0
+  }
+}
+
+/**
+ * Project 3D curved directional turn arrows orbiting outside the rotating slice
+ * on the camera-facing side, pointing in the exact WCA rotation direction.
+ */
+export function projectMoveArrows3D(token: string, opts: ProjectOptions): ProjectedArrow3D[] {
+  const spec = parseMoveFor3D(token, opts.size)
+  if (!spec) return []
+
+  const { size, width, height, yaw, pitch, zoom, activeMove } = opts
+  const cameraDist = size === 2 ? 6.4 : 8.2
+  const baseScale = Math.min(width, height) * (size === 2 ? 1.55 : 1.38) * Math.max(0.5, Math.min(2.2, zoom))
+  const cx = width / 2
+  const cy = height / 2
+
+  const axisVec: Vec3 =
+    spec.axis === 'x' ? { x: 1, y: 0, z: 0 } : spec.axis === 'y' ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 }
+
+  // Right-handed orthogonal pair where increasing alpha rotates by +alpha around +axisVec
+  const b1: Vec3 =
+    spec.axis === 'x' ? { x: 0, y: 1, z: 0 } : spec.axis === 'y' ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 }
+  const b2: Vec3 =
+    spec.axis === 'x' ? { x: 0, y: 0, z: 1 } : spec.axis === 'y' ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 }
+
+  const sliceOffset = getSliceOffsetForMove(token, size)
+  const radius = size === 2 ? 1.48 : 2.12
+  const sign = spec.angle >= 0 ? 1 : -1
+  const isDouble = Math.abs(spec.quarterTurns) >= 2
+  const animShift = activeMove ? spec.angle * easeInOutCubic(activeMove.progress) * 0.25 : 0
+
+  const pointOnRing = (alpha: number): Vec3 => {
+    const ca = Math.cos(alpha)
+    const sa = Math.sin(alpha)
+    return {
+      x: axisVec.x * sliceOffset + radius * (ca * b1.x + sa * b2.x),
+      y: axisVec.y * sliceOffset + radius * (ca * b1.y + sa * b2.y),
+      z: axisVec.z * sliceOffset + radius * (ca * b1.z + sa * b2.z)
+    }
+  }
+
+  const projectWorld = (w: Vec3): { sx: number; sy: number; z: number } => {
+    const cam = applyCameraRotation(w, yaw, pitch)
+    const denom = Math.max(1.2, cameraDist - cam.z)
+    const f = baseScale / denom
+    return { sx: cx + cam.x * f, sy: cy - cam.y * f, z: cam.z }
+  }
+
+  // Pick the most camera-facing angle on the ring so the arrow is always unobscured
+  let bestAlpha = 0
+  let bestDepth = -Infinity
+  const probeCount = 24
+  for (let i = 0; i < probeCount; i++) {
+    const alpha = (i / probeCount) * Math.PI * 2
+    const cam = applyCameraRotation(pointOnRing(alpha), yaw, pitch)
+    if (cam.z > bestDepth) {
+      bestDepth = cam.z
+      bestAlpha = alpha
+    }
+  }
+
+  const span = isDouble ? 1.18 : 0.92
+  const steps = 14
+  const startAlpha = bestAlpha - (sign * span) / 2 + animShift
+  const endAlpha = bestAlpha + (sign * span) / 2 + animShift
+
+  const pts: Array<[number, number]> = []
+  let depthSum = 0
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const alpha = startAlpha + (endAlpha - startAlpha) * t
+    const p = projectWorld(pointOnRing(alpha))
+    pts.push([p.sx, p.sy])
+    depthSum += p.z
+  }
+
+  const tip = pts[pts.length - 1]
+  const prev = pts[pts.length - 2]
+  const tx = tip[0] - prev[0]
+  const ty = tip[1] - prev[1]
+  const tLen = Math.hypot(tx, ty) || 1
+  const ux = tx / tLen
+  const uy = ty / tLen
+  const px = -uy
+  const py = ux
+  const headLen = Math.max(10, Math.min(18, Math.min(width, height) * 0.048 * zoom))
+  const headHalfW = headLen * 0.62
+
+  const head: Array<[number, number]> = [
+    [tip[0] + ux * 3, tip[1] + uy * 3],
+    [tip[0] - ux * headLen + px * headHalfW, tip[1] - uy * headLen + py * headHalfW],
+    [tip[0] - ux * headLen - px * headHalfW, tip[1] - uy * headLen - py * headHalfW]
+  ]
+
+  const mid = pts[Math.floor(pts.length / 2)]
+  return [
+    {
+      points: pts,
+      head,
+      labelPos: [mid[0], mid[1] - 12],
+      isDouble,
+      depth: depthSum / pts.length
+    }
+  ]
 }

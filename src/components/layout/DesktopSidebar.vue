@@ -2,6 +2,11 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  ChevronRight,
+  Cpu,
+  Edit3,
+  Folder,
+  FolderOpen,
   FolderPlus,
   Info,
   Layers,
@@ -10,8 +15,7 @@ import {
   Search,
   Settings,
   Sun,
-  Trash2,
-  Edit3
+  Trash2
 } from 'lucide-vue-next'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -38,9 +42,68 @@ const editingSet = ref<SetRecord | null>(null)
 const setFormName = ref('')
 const setFormDesc = ref('')
 
+const expandedFolders = ref<Record<string, boolean>>({ CFOP: true })
+
+interface SidebarFolderEntry {
+  kind: 'folder'
+  name: string
+  modules: ModuleRecord[]
+}
+
+interface SidebarModuleEntry {
+  kind: 'module'
+  module: ModuleRecord
+}
+
+type SidebarTreeEntry = SidebarFolderEntry | SidebarModuleEntry
+
+const sidebarEntries = computed<SidebarTreeEntry[]>(() => {
+  const entries: SidebarTreeEntry[] = []
+  const folderMap = new Map<string, SidebarFolderEntry>()
+
+  for (const mod of library.modules) {
+    const folderName = mod.folder?.trim()
+    if (folderName) {
+      let group = folderMap.get(folderName)
+      if (!group) {
+        group = { kind: 'folder', name: folderName, modules: [] }
+        folderMap.set(folderName, group)
+        entries.push(group)
+      }
+      group.modules.push(mod)
+    } else {
+      entries.push({ kind: 'module', module: mod })
+    }
+  }
+  return entries
+})
+
 const activeModuleSets = computed(() =>
   library.selectedModuleId ? library.getSetsByModule(library.selectedModuleId) : []
 )
+
+function getFolderProgress(folderModules: ModuleRecord[]): { mastered: number; total: number; percent: number } {
+  let mastered = 0
+  let total = 0
+  for (const m of folderModules) {
+    if (!m.id) continue
+    const p = library.getModuleProgress(m.id)
+    mastered += p.mastered
+    total += p.total
+  }
+  return {
+    mastered,
+    total,
+    percent: total === 0 ? 0 : Math.round((mastered / total) * 100)
+  }
+}
+
+function toggleFolder(folderName: string) {
+  expandedFolders.value = {
+    ...expandedFolders.value,
+    [folderName]: !expandedFolders.value[folderName]
+  }
+}
 
 async function switchMode(mode: CubeMode) {
   modeStore.setMode(mode)
@@ -171,22 +234,14 @@ async function confirmDeleteSet(setItem: SetRecord) {
 function toggleThemeMode() {
   settings.setThemeMode(settings.themeMode === 'dark' ? 'light' : 'dark')
 }
-
-function togglePureMono() {
-  if (settings.accentTheme === 'mono') {
-    settings.applyMonochromePreset(settings.themeMode === 'dark' ? 'light' : 'dark')
-  } else {
-    settings.applyMonochromePreset(settings.themeMode)
-  }
-}
 </script>
 
 <template>
   <aside
-    class="flex h-full w-64 shrink-0 flex-col border-r"
-    style="background: var(--bg-sidebar); border-color: var(--border-subtle)"
+    class="cb-glass-sidebar flex h-full w-64 shrink-0 flex-col border-r"
+    style="border-color: var(--border-subtle)"
   >
-    <!-- Brand + Theme Toggle -->
+    <!-- Brand + Single Clean Theme Icon Toggle -->
     <div class="flex items-center justify-between border-b px-4 py-3.5">
       <div class="flex items-center gap-2.5">
         <div
@@ -200,31 +255,18 @@ function togglePureMono() {
           <div class="text-[11px] leading-tight" style="color: var(--text-muted)">Linux 魔方公式库</div>
         </div>
       </div>
-      <div class="flex items-center gap-1">
-        <button
-          type="button"
-          class="rounded-md border px-2 py-1 text-[11px] font-semibold transition-all"
-          :title="settings.accentTheme === 'mono' ? '切换纯白/纯黑黑白主题' : '一键切换极简黑白主题'"
-          :style="
-            settings.accentTheme === 'mono'
-              ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
-              : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-          "
-          @click="togglePureMono"
-        >
-          {{ settings.accentTheme === 'mono' ? (settings.themeMode === 'dark' ? '纯黑' : '纯白') : '黑白' }}
-        </button>
-        <button
-          type="button"
-          class="rounded-lg p-1.5 transition-colors hover:bg-black/5"
-          :title="settings.themeMode === 'dark' ? '切换浅色主题' : '切换深色主题'"
-          style="color: var(--text-secondary)"
-          @click="toggleThemeMode"
-        >
-          <Sun v-if="settings.themeMode === 'dark'" class="h-4 w-4" />
-          <Moon v-else class="h-4 w-4" />
-        </button>
-      </div>
+
+      <button
+        type="button"
+        data-testid="sidebar-theme-toggle"
+        class="rounded-lg p-1.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+        :title="settings.themeMode === 'dark' ? '切换浅色外观' : '切换深色外观'"
+        style="color: var(--text-secondary)"
+        @click="toggleThemeMode"
+      >
+        <Sun v-if="settings.themeMode === 'dark'" class="h-4 w-4" />
+        <Moon v-else class="h-4 w-4" />
+      </button>
     </div>
 
     <!-- Cube Mode Switcher -->
@@ -260,12 +302,12 @@ function togglePureMono() {
       </button>
     </div>
 
-    <!-- Scrollable Modules + Sets -->
+    <!-- Scrollable Modules Tree + Sets -->
     <div class="cb-scroll mt-3 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
-      <!-- Modules -->
+      <!-- Modules & Folders -->
       <div>
         <div class="mb-1.5 flex items-center justify-between px-1">
-          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">模块</span>
+          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">公式体系</span>
           <button
             type="button"
             class="rounded p-0.5 transition-colors hover:bg-black/5"
@@ -277,68 +319,158 @@ function togglePureMono() {
           </button>
         </div>
 
-        <div v-if="library.modules.length === 0" class="rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
+        <div v-if="sidebarEntries.length === 0" class="rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
           当前阶数暂无模块，点击右上角 + 创建
         </div>
 
-        <div class="space-y-1">
-          <div
-            v-for="mod in library.modules"
-            :key="mod.id"
-            class="group rounded-lg px-2.5 py-2 transition-colors"
-            :style="
-              route.path === '/' && library.selectedModuleId === mod.id
-                ? { background: 'var(--accent-soft)' }
-                : undefined
-            "
-          >
-            <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(mod.id!)">
-              <div class="flex min-w-0 items-center gap-2">
-                <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
-                <span
-                  class="truncate text-sm font-medium"
+        <div class="space-y-1.5">
+          <template v-for="entry in sidebarEntries" :key="entry.kind === 'folder' ? `folder-${entry.name}` : `mod-${entry.module.id}`">
+            <!-- Collapsible Folder (e.g. CFOP containing F2L / OLL / PLL) -->
+            <div
+              v-if="entry.kind === 'folder'"
+              data-testid="sidebar-folder"
+              class="rounded-xl border p-1.5 transition-colors"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+            >
+              <button
+                type="button"
+                class="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                @click="toggleFolder(entry.name)"
+              >
+                <div class="flex min-w-0 items-center gap-2">
+                  <ChevronRight
+                    class="h-3.5 w-3.5 shrink-0 transition-transform duration-200"
+                    :class="expandedFolders[entry.name] ? 'rotate-90' : ''"
+                    style="color: var(--text-muted)"
+                  />
+                  <FolderOpen v-if="expandedFolders[entry.name]" class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                  <Folder v-else class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                  <span class="truncate text-sm font-semibold" style="color: var(--text-primary)">{{ entry.name }}</span>
+                </div>
+                <span class="text-[11px] font-medium tabular-nums" style="color: var(--text-muted)">
+                  {{ getFolderProgress(entry.modules).mastered }}/{{ getFolderProgress(entry.modules).total }}
+                </span>
+              </button>
+
+              <!-- Folder Aggregate Progress Bar -->
+              <div class="mx-2 mb-1.5 mt-0.5 h-1 overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                <div
+                  class="h-full rounded-full transition-all duration-300"
                   :style="{
-                    color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
+                    width: `${getFolderProgress(entry.modules).percent}%`,
+                    backgroundColor: 'var(--accent)'
                   }"
-                >
-                  {{ mod.name }}
-                </span>
+                />
               </div>
-              <div class="flex items-center gap-1">
-                <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
-                  {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
-                </span>
-                <button
-                  type="button"
-                  class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
-                  title="编辑模块"
-                  @click.stop="openEditModule(mod)"
+
+              <!-- Nested Sub-Modules (F2L, OLL, PLL) -->
+              <div v-if="expandedFolders[entry.name]" class="mt-1 space-y-1 pl-3">
+                <div
+                  v-for="mod in entry.modules"
+                  :key="mod.id"
+                  class="group rounded-lg px-2.5 py-1.5 transition-colors"
+                  :style="
+                    route.path === '/' && library.selectedModuleId === mod.id
+                      ? { background: 'var(--accent-soft)' }
+                      : undefined
+                  "
                 >
-                  <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
-                </button>
-                <button
-                  v-if="mod.type === 'custom'"
-                  type="button"
-                  class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
-                  title="删除模块"
-                  @click.stop="confirmDeleteModule(mod)"
-                >
-                  <Trash2 class="h-3 w-3" />
-                </button>
+                  <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(mod.id!)">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
+                      <span
+                        class="truncate text-xs font-semibold"
+                        :style="{
+                          color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
+                        }"
+                      >
+                        {{ mod.name }}
+                      </span>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
+                        {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
+                      </span>
+                      <button
+                        type="button"
+                        class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                        title="编辑子模块"
+                        @click.stop="openEditModule(mod)"
+                      >
+                        <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
+                      </button>
+                    </div>
+                  </div>
+                  <div class="mt-1 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                    <div
+                      class="h-full rounded-full transition-all duration-300"
+                      :style="{
+                        width: `${library.getModuleProgress(mod.id!).percent}%`,
+                        backgroundColor: mod.color
+                      }"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- Progress Bar -->
-            <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
-              <div
-                class="h-full rounded-full transition-all duration-300"
-                :style="{
-                  width: `${library.getModuleProgress(mod.id!).percent}%`,
-                  backgroundColor: mod.color
-                }"
-              />
+            <!-- Standalone Top-Level Module (e.g. 层先法 / Custom Modules) -->
+            <div
+              v-else
+              class="group rounded-xl border px-3 py-2 transition-colors"
+              :style="
+                route.path === '/' && library.selectedModuleId === entry.module.id
+                  ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+              "
+            >
+              <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(entry.module.id!)">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: entry.module.color }" />
+                  <span
+                    class="truncate text-sm font-semibold"
+                    :style="{
+                      color: route.path === '/' && library.selectedModuleId === entry.module.id ? 'var(--accent)' : 'var(--text-primary)'
+                    }"
+                  >
+                    {{ entry.module.name }}
+                  </span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
+                    {{ library.getModuleProgress(entry.module.id!).mastered }}/{{ library.getModuleProgress(entry.module.id!).total }}
+                  </span>
+                  <button
+                    type="button"
+                    class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                    title="编辑模块"
+                    @click.stop="openEditModule(entry.module)"
+                  >
+                    <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
+                  </button>
+                  <button
+                    v-if="entry.module.type === 'custom'"
+                    type="button"
+                    class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
+                    title="删除模块"
+                    @click.stop="confirmDeleteModule(entry.module)"
+                  >
+                    <Trash2 class="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                <div
+                  class="h-full rounded-full transition-all duration-300"
+                  :style="{
+                    width: `${library.getModuleProgress(entry.module.id!).percent}%`,
+                    backgroundColor: entry.module.color
+                  }"
+                />
+              </div>
             </div>
-          </div>
+          </template>
         </div>
       </div>
 
@@ -399,7 +531,7 @@ function togglePureMono() {
     </div>
 
     <!-- Bottom Nav -->
-    <div class="border-t p-2.5 space-y-1">
+    <div class="space-y-1 border-t p-2.5">
       <button
         type="button"
         class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
@@ -407,7 +539,16 @@ function togglePureMono() {
         @click="router.push('/settings')"
       >
         <Settings class="h-4 w-4" />
-        <span>设置、主题与备份</span>
+        <span>设置、材质与备份</span>
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
+        :style="route.path === '/developer' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+        @click="router.push('/developer')"
+      >
+        <Cpu class="h-4 w-4" />
+        <span>开发者对接 (CubeBridge)</span>
       </button>
       <button
         type="button"
@@ -416,67 +557,71 @@ function togglePureMono() {
         @click="router.push('/about')"
       >
         <Info class="h-4 w-4" />
-        <span>关于与开源致谢</span>
+        <span>关于、开源致谢与卸载教程</span>
       </button>
     </div>
 
     <!-- Module Modal -->
     <Teleport to="body">
-      <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showModuleModal = false">
-        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
-          <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
-          <div class="mt-4 space-y-3">
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块名称</label>
-              <input v-model="modFormName" type="text" placeholder="例如：COLL / Winter Variation" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-            </div>
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
-              <input v-model="modFormDesc" type="text" placeholder="简短说明" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-            </div>
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块标识色</label>
-              <div class="flex gap-2">
-                <button
-                  v-for="c in ['#2563EB', '#4F46E5', '#9333EA', '#0D9488', '#D97706', '#DC2626']"
-                  :key="c"
-                  type="button"
-                  class="h-6 w-6 rounded-full border-2"
-                  :style="{ backgroundColor: c, borderColor: modFormColor === c ? 'var(--text-primary)' : 'transparent' }"
-                  @click="modFormColor = c"
-                />
+      <Transition name="cb-modal">
+        <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showModuleModal = false">
+          <div class="cb-surface w-full max-w-sm rounded-xl p-5">
+            <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
+            <div class="mt-4 space-y-3">
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块名称</label>
+                <input v-model="modFormName" type="text" placeholder="例如：COLL / Winter Variation" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
+                <input v-model="modFormDesc" type="text" placeholder="简短说明" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块标识色</label>
+                <div class="flex gap-2">
+                  <button
+                    v-for="c in ['#2563EB', '#4F46E5', '#9333EA', '#0D9488', '#D97706', '#DC2626']"
+                    :key="c"
+                    type="button"
+                    class="h-6 w-6 rounded-full border-2"
+                    :style="{ backgroundColor: c, borderColor: modFormColor === c ? 'var(--text-primary)' : 'transparent' }"
+                    @click="modFormColor = c"
+                  />
+                </div>
               </div>
             </div>
-          </div>
-          <div class="mt-5 flex justify-end gap-2">
-            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showModuleModal = false">取消</button>
-            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitModule">保存</button>
+            <div class="mt-5 flex justify-end gap-2">
+              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showModuleModal = false">取消</button>
+              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitModule">保存</button>
+            </div>
           </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
 
     <!-- Set Modal -->
     <Teleport to="body">
-      <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showSetModal = false">
-        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
-          <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
-          <div class="mt-4 space-y-3">
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态集名称</label>
-              <input v-model="setFormName" type="text" placeholder="例如：高频必背 / 弱项巩固" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+      <Transition name="cb-modal">
+        <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showSetModal = false">
+          <div class="cb-surface w-full max-w-sm rounded-xl p-5">
+            <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
+            <div class="mt-4 space-y-3">
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态集名称</label>
+                <input v-model="setFormName" type="text" placeholder="例如：高频必背 / 弱项巩固" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
+                <input v-model="setFormDesc" type="text" placeholder="可选" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
             </div>
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
-              <input v-model="setFormDesc" type="text" placeholder="可选" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            <div class="mt-5 flex justify-end gap-2">
+              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showSetModal = false">取消</button>
+              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitSet">保存</button>
             </div>
-          </div>
-          <div class="mt-5 flex justify-end gap-2">
-            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showSetModal = false">取消</button>
-            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitSet">保存</button>
           </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
   </aside>
 </template>

@@ -5,6 +5,9 @@ import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
+import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
+import DeveloperView from '@/views/DeveloperView.vue'
+import AboutView from '@/views/AboutView.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -167,5 +170,60 @@ describe('UI component smoke tests', () => {
     })
     expect(wrapper4x4.text()).toContain('2×2')
     expect(wrapper4x4.text()).toContain('3×3')
+  })
+
+  it('DesktopSidebar groups F2L/OLL/PLL inside CFOP folder and keeps only single icon theme toggle', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/settings', component: { template: '<div />' } },
+        { path: '/developer', component: { template: '<div />' } },
+        { path: '/about', component: { template: '<div />' } }
+      ]
+    })
+    await router.push('/')
+    await router.isReady()
+
+    const library = useLibraryStore()
+    library.modules = [
+      { id: 1, name: '层先法', desc: '', type: 'builtIn', sort: 0, cubeMode: '3x3', color: '#0D9488', createTime: '' },
+      { id: 2, name: 'F2L', desc: '', type: 'builtIn', sort: 1, cubeMode: '3x3', color: '#2563EB', folder: 'CFOP', createTime: '' },
+      { id: 3, name: 'OLL', desc: '', type: 'builtIn', sort: 2, cubeMode: '3x3', color: '#4F46E5', folder: 'CFOP', createTime: '' },
+      { id: 4, name: 'PLL', desc: '', type: 'builtIn', sort: 3, cubeMode: '3x3', color: '#9333EA', folder: 'CFOP', createTime: '' }
+    ]
+
+    const wrapper = mount(DesktopSidebar, {
+      global: { plugins: [pinia, router], stubs: { teleport: true } }
+    })
+
+    expect(wrapper.find('[data-testid="sidebar-folder"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('CFOP')
+    expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('F2L')
+    expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('纯白')
+    expect(wrapper.text()).not.toContain('纯黑')
+
+    const settings = useSettingStore()
+    expect(settings.surfaceMaterial).toBe('liquid')
+    settings.setSurfaceMaterial('classic')
+    expect(settings.surfaceMaterial).toBe('classic')
+  })
+
+  it('DeveloperView renders CubeBridge reserved slot and AboutView renders Linux uninstall guide', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const devWrapper = mount(DeveloperView, { global: { plugins: [pinia] } })
+    expect(devWrapper.text()).toContain('CubeBridge')
+    expect(devWrapper.text()).toContain('GAN356iCarry')
+    expect(devWrapper.text()).toContain('MoYu MHC')
+
+    const aboutWrapper = mount(AboutView, { global: { plugins: [pinia] } })
+    expect(aboutWrapper.find('[data-testid="uninstall-guide"]').exists()).toBe(true)
+    expect(aboutWrapper.text()).toContain('sudo apt remove -y cubebase-linux')
+    expect(aboutWrapper.text()).toContain('sudo apt purge')
   })
 })

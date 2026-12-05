@@ -160,7 +160,7 @@ async function handleDrop(targetStateId: number) {
 <template>
   <section class="flex h-full min-w-0 flex-1 flex-col border-r" style="border-color: var(--border-subtle)">
     <!-- Header Toolbar -->
-    <div class="border-b px-5 py-3.5" style="background: var(--bg-surface)">
+    <div class="cb-surface border-x-0 border-t-0 px-5 py-3.5" style="box-shadow: none">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">

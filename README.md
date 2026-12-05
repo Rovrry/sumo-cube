@@ -34,6 +34,12 @@ pnpm run build:deb
 
 # 安装生成的 .deb 包（Debian / Ubuntu）
 sudo apt install ./release/cubebase-linux_*_amd64.deb
+
+# 卸载软件（保留个人公式数据）
+sudo apt remove -y cubebase-linux
+
+# 彻底卸载软件与系统配置
+sudo apt purge -y cubebase-linux && sudo apt autoremove -y
 ```
 
 ## 文档

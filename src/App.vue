@@ -37,7 +37,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen overflow-hidden" style="background: var(--bg-canvas); color: var(--text-primary)">
+  <div class="cb-app-shell flex h-screen w-screen overflow-hidden">
     <DesktopSidebar />
     <main class="flex h-full min-w-0 flex-1 overflow-hidden">
       <RouterView v-slot="{ Component }">

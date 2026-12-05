@@ -25,11 +25,53 @@
   }
 }
 
+.cb-app-shell {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  transition: background 240ms ease, color 220ms ease;
+}
+
+.cb-glass-sidebar {
+  background-color: var(--bg-sidebar);
+  transition: background-color 220ms ease, border-color 180ms ease;
+}
+
 .cb-surface {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
   transition: background-color 200ms ease, border-color 180ms ease, box-shadow 200ms ease;
+}
+
+/* Liquid Glass Optical Material Mode */
+[data-material='liquid'] .cb-app-shell {
+  background: var(--glass-backdrop-bg);
+}
+
+[data-material='liquid'] .cb-glass-sidebar {
+  background-color: var(--glass-sidebar-bg);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  box-shadow: inset -1px 0 0 var(--glass-border);
+}
+
+[data-material='liquid'] .cb-surface {
+  background-color: var(--glass-surface-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+[data-material='liquid'] .cb-card-interactive {
+  background-color: var(--glass-surface-bg) !important;
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  box-shadow: var(--glass-shadow);
+}
+
+[data-material='liquid'] .cb-card-interactive:hover {
+  box-shadow: var(--glass-shadow-hover);
 }
 
 .cb-card-interactive {

@@ -59,7 +59,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI) {
       return window.cubebaseAPI.openExternalUrl(url)
     }
-    if (/^https:\/\/(github\.com\/Kidd-ing\/CubeBase|opensource\.org\/licenses\/MIT)\/?$/.test(url)) {
+    if (/^https:\/\/(github\.com\/Kidd-ing\/CubeBase|github\.com\/bazingamc\/cubebridge|opensource\.org\/licenses\/MIT)\/?$/.test(url)) {
       window.open(url, '_blank', 'noopener,noreferrer')
       return { ok: true }
     }

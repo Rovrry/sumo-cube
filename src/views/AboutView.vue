@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ExternalLink, Heart, ShieldCheck, Layers } from 'lucide-vue-next'
+import { Check, Copy, ExternalLink, Heart, Layers, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import { platformBridge } from '@/utils/platformBridge'
 import { useUiStore } from '@/stores/uiStore'
 import type { AppRuntimeInfo } from '@/types/domain'
@@ -8,10 +8,32 @@ import type { AppRuntimeInfo } from '@/types/domain'
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '0.1.0',
+  version: '0.4.0',
   platform: 'linux',
   isElectron: false
 })
+const copiedCmd = ref('')
+
+const UNINSTALL_STEPS = [
+  {
+    id: 'remove',
+    title: '方式一：仅卸载软件（推荐，保留个人公式与掌握进度）',
+    desc: '卸载程序本体，若将来重新安装，你之前收藏和编辑的公式仍会自动保留。',
+    cmd: 'sudo apt remove -y cubebase-linux'
+  },
+  {
+    id: 'purge',
+    title: '方式二：彻底卸载软件与系统残留配置',
+    desc: '移除软件包并自动清理不再需要的残留依赖。',
+    cmd: 'sudo apt purge -y cubebase-linux && sudo apt autoremove -y'
+  },
+  {
+    id: 'userdata',
+    title: '方式三（可选）：连同本地个人公式库数据一并清空',
+    desc: '如果你希望彻底抹除个人数据库与备份快照，再额外执行此命令（建议先在设置页导出 JSON 备份）。',
+    cmd: 'rm -rf ~/.config/cubebase-linux ~/.config/CubeBase-Linux'
+  }
+]
 
 onMounted(async () => {
   info.value = await platformBridge.getAppInfo()
@@ -21,6 +43,19 @@ async function openLink(url: string) {
   const res = await platformBridge.openExternalUrl(url)
   if (!res.ok) {
     ui.notify(res.error || '无法打开链接', 'warning')
+  }
+}
+
+async function copyCmd(cmd: string) {
+  try {
+    await navigator.clipboard.writeText(cmd)
+    copiedCmd.value = cmd
+    ui.notify('命令已复制到剪贴板，可粘贴到终端执行', 'success', 1800)
+    setTimeout(() => {
+      if (copiedCmd.value === cmd) copiedCmd.value = ''
+    }, 1800)
+  } catch {
+    ui.notify('请手动选中命令复制', 'warning')
   }
 }
 </script>
@@ -43,6 +78,46 @@ async function openLink(url: string) {
         </div>
       </div>
 
+      <!-- Beginner Linux Uninstall Guide -->
+      <section data-testid="uninstall-guide" class="cb-surface rounded-xl p-5">
+        <div class="flex items-center gap-2 text-sm font-semibold">
+          <Trash2 class="h-4 w-4 text-red-500" />
+          <span>Linux 软件卸载 / 删除教学（新手指南）</span>
+        </div>
+        <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary)">
+          如果你使用的是 Ubuntu / Debian 系统，需要卸载本软件时，可按下快捷键 <kbd class="rounded border px-1 font-mono">Ctrl + Alt + T</kbd> 打开终端，复制下面任意一行命令粘贴回车（按提示输入开机密码即可；输入密码时屏幕不显示星号属正常现象）：
+        </p>
+
+        <div class="mt-3.5 space-y-3">
+          <div
+            v-for="step in UNINSTALL_STEPS"
+            :key="step.id"
+            class="rounded-lg border p-3"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+          >
+            <div class="text-xs font-semibold" style="color: var(--text-primary)">{{ step.title }}</div>
+            <p class="mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ step.desc }}</p>
+            <div class="mt-2 flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5" style="background: var(--bg-surface); border-color: var(--border-subtle)">
+              <code class="select-all overflow-x-auto font-mono text-xs" style="color: var(--text-primary)">{{ step.cmd }}</code>
+              <button
+                type="button"
+                class="cb-btn-ghost inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px]"
+                @click="copyCmd(step.cmd)"
+              >
+                <Check v-if="copiedCmd === step.cmd" class="h-3.5 w-3.5 text-emerald-500" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                <span>{{ copiedCmd === step.cmd ? '已复制' : '复制' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p class="mt-3 text-xs leading-relaxed" style="color: var(--text-muted)">
+          图形界面卸载方法：也可以直接打开 Ubuntu 桌面左侧的「应用中心 / 软件商店」，进入「管理 / 已安装」列表，找到 <strong>CubeBase Linux</strong> 点击卸载即可。
+        </p>
+      </section>
+
+      <!-- Upstream Attribution -->
       <section class="cb-surface rounded-xl p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Heart class="h-4 w-4 text-rose-500" />
@@ -53,7 +128,7 @@ async function openLink(url: string) {
           <strong style="color: var(--text-primary)">Kidd-ing / CubeBase（魔小库）</strong> 的启发与帮助。
         </p>
         <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary)">
-          我们对原项目（MIT License, commit <code>00ea304</code>）进行了完整安全审计后，面向 Linux 桌面环境重新设计了宽屏三栏工作台、增强了 SVG 白名单净化安全机制，并预置了经魔方社区广泛验证的三阶完整 CFOP 119 态公式库。
+          面向 Linux 桌面环境，我们打造了液态玻璃材质、交互式 3D 魔方动画演示、新手官方七步层先法与完整 CFOP 119 态公式库，并预留了面向 <code>bazingamc/cubebridge</code> 的智能魔方开发者对接窗口。
         </p>
         <div class="mt-4 flex flex-wrap gap-2.5">
           <button
@@ -62,6 +137,13 @@ async function openLink(url: string) {
             @click="openLink('https://github.com/Kidd-ing/CubeBase')"
           >
             <ExternalLink class="h-3.5 w-3.5" />访问上游仓库 Kidd-ing/CubeBase
+          </button>
+          <button
+            type="button"
+            class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+            @click="openLink('https://github.com/bazingamc/cubebridge')"
+          >
+            <ExternalLink class="h-3.5 w-3.5" />智能魔方网关参考 CubeBridge
           </button>
           <button
             type="button"

@@ -5,7 +5,8 @@ import {
   createSolvedCubies,
   isCubiesSolved,
   parseMoveFor3D,
-  projectCubiesToQuads
+  projectCubiesToQuads,
+  projectMoveArrows3D
 } from '@/core/cube3dEngine'
 import { expandFormulaMoves } from '@/core/cubeSimulator'
 
@@ -67,5 +68,33 @@ describe('cube3dEngine', () => {
     for (let i = 1; i < quadsAnimating.length; i++) {
       expect(quadsAnimating[i].depth).toBeGreaterThanOrEqual(quadsAnimating[i - 1].depth)
     }
+  })
+
+  it('projects 3D curved turn direction arrows with opposite tangents for R vs R\' and double badge for U2', () => {
+    const baseOpts = {
+      size: 3 as const,
+      width: 320,
+      height: 320,
+      yaw: -0.58,
+      pitch: 0.46,
+      zoom: 1.0
+    }
+    const arrowsR = projectMoveArrows3D('R', baseOpts)
+    const arrowsRp = projectMoveArrows3D("R'", baseOpts)
+    const arrowsU2 = projectMoveArrows3D('U2', baseOpts)
+
+    expect(arrowsR.length).toBeGreaterThan(0)
+    expect(arrowsR[0].points.length).toBeGreaterThanOrEqual(6)
+    expect(arrowsR[0].head.length).toBe(3)
+    expect(arrowsR[0].isDouble).toBe(false)
+    expect(arrowsU2[0].isDouble).toBe(true)
+
+    // Opposite rotation direction must flip the arrow tip/tail orientation
+    const tipR = arrowsR[0].points[arrowsR[0].points.length - 1]
+    const startR = arrowsR[0].points[0]
+    const tipRp = arrowsRp[0].points[arrowsRp[0].points.length - 1]
+    const startRp = arrowsRp[0].points[0]
+    const dirDot = (tipR[0] - startR[0]) * (tipRp[0] - startRp[0]) + (tipR[1] - startR[1]) * (tipRp[1] - startRp[1])
+    expect(dirDot).toBeLessThan(0)
   })
 })

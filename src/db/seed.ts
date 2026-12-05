@@ -40,6 +40,7 @@ export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
           sort: mIdx,
           cubeMode: '3x3',
           color: modSeed.color,
+          folder: modSeed.folder,
           iconSvg: sanitizeSvg(modSeed.iconSvg),
           createTime: ts
         })
@@ -164,11 +165,16 @@ export async function restoreMissingPresets(): Promise<{ addedStates: number; ad
             sort: mIdx,
             cubeMode: '3x3',
             color: modSeed.color,
+            folder: modSeed.folder,
             iconSvg: sanitizeSvg(modSeed.iconSvg),
             createTime: ts
           })
         } else {
           moduleId = mod.id
+          // Keep built-in folder grouping and canonical sort synced across upgrades
+          if (mod.folder !== modSeed.folder || mod.sort !== mIdx) {
+            await db.modules.update(moduleId, { folder: modSeed.folder, sort: mIdx })
+          }
         }
 
         const modSets = existingSets.filter((s) => s.moduleId === moduleId)

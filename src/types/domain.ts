@@ -12,6 +12,8 @@ export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 
 export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
+export type SurfaceMaterial = 'liquid' | 'classic'
+
 export interface ModuleRecord {
   id?: number
   name: string
@@ -20,6 +22,7 @@ export interface ModuleRecord {
   sort: number
   cubeMode: CubeMode
   color: string
+  folder?: string
   iconSvg?: string
   createTime: string
 }
@@ -127,6 +130,7 @@ export interface PresetModuleSeed {
   name: string
   desc: string
   color: string
+  folder?: string
   iconSvg: string
   groups: string[]
   states: PresetStateSeed[]

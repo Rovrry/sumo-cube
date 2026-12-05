@@ -195,8 +195,8 @@ async function dropFormula(targetId: number) {
     :class="settings.detailExpanded ? 'min-w-0 flex-1' : 'shrink-0'"
     :style="
       settings.detailExpanded
-        ? { background: 'var(--bg-canvas)' }
-        : { background: 'var(--bg-canvas)', width: `${settings.detailPaneWidth}px` }
+        ? undefined
+        : { width: `${settings.detailPaneWidth}px` }
     "
   >
     <div v-if="!currentState" class="flex flex-1 items-center justify-center p-6">

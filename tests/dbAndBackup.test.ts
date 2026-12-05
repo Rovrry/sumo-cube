@@ -126,6 +126,11 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(4)
     expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(140)
     expect((await db.states.get(tPerm!.id!))?.name).toBe('Keep My Edit')
+
+    const mods = await db.modules.where('cubeMode').equals('3x3').sortBy('sort')
+    expect(mods[0].name).toBe('层先法')
+    expect(mods[0].folder).toBeUndefined()
+    expect(mods.filter((m) => m.folder === 'CFOP').map((m) => m.name)).toEqual(['F2L', 'OLL', 'PLL'])
   })
 
   it('creates automatic pre-import snapshot, sanitizes malicious SVG payloads, and adapts legacy backups', async () => {

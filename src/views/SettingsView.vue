@@ -175,10 +175,10 @@ async function handleResetLetterIcon(letter: string) {
         </p>
       </div>
 
-      <!-- Theme & Accent -->
+      <!-- Theme, Material & Accent -->
       <section class="cb-surface rounded-xl p-5">
-        <h2 class="text-sm font-semibold">外观与黑白主题</h2>
-        <div class="mt-4 flex flex-wrap items-start justify-between gap-5">
+        <h2 class="text-sm font-semibold">外观、液态玻璃材质与配色主题</h2>
+        <div class="mt-4 grid gap-5 md:grid-cols-2">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-secondary)">界面明暗模式</div>
             <div class="mt-2 flex flex-wrap gap-2">
@@ -204,7 +204,7 @@ async function handleResetLetterIcon(letter: string) {
                 :class="settings.accentTheme === 'mono' && settings.themeMode === 'light' ? 'cb-btn-primary' : 'cb-btn-ghost'"
                 @click="settings.applyMonochromePreset('light')"
               >
-                纯白黑字（极简白）
+                极简纯白
               </button>
               <button
                 type="button"
@@ -212,12 +212,36 @@ async function handleResetLetterIcon(letter: string) {
                 :class="settings.accentTheme === 'mono' && settings.themeMode === 'dark' ? 'cb-btn-primary' : 'cb-btn-ghost'"
                 @click="settings.applyMonochromePreset('dark')"
               >
-                纯黑白字（极简黑）
+                极简纯黑
               </button>
             </div>
           </div>
 
           <div>
+            <div class="text-xs font-medium" style="color: var(--text-secondary)">界面表面材质</div>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="material-liquid-btn"
+                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
+                :class="settings.surfaceMaterial === 'liquid' ? 'cb-btn-primary' : 'cb-btn-ghost'"
+                @click="settings.setSurfaceMaterial('liquid')"
+              >
+                液态玻璃 Liquid Glass
+              </button>
+              <button
+                type="button"
+                data-testid="material-classic-btn"
+                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
+                :class="settings.surfaceMaterial === 'classic' ? 'cb-btn-primary' : 'cb-btn-ghost'"
+                @click="settings.setSurfaceMaterial('classic')"
+              >
+                经典雾面 Classic
+              </button>
+            </div>
+          </div>
+
+          <div class="md:col-span-2">
             <div class="text-xs font-medium" style="color: var(--text-secondary)">强调色</div>
             <div class="mt-2 flex flex-wrap gap-2">
               <button
