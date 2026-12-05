@@ -30,8 +30,8 @@ async function openLink(url: string) {
     <div class="mx-auto max-w-3xl space-y-6">
       <div class="cb-surface flex items-center gap-4 rounded-xl p-6">
         <div
-          class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white shadow-md"
-          style="background: var(--accent)"
+          class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-md transition-colors"
+          style="background: var(--accent); color: var(--accent-fg, #ffffff)"
         >
           <Layers class="h-7 w-7" />
         </div>

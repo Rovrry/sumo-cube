@@ -7,7 +7,7 @@ const ui = useUiStore()
 
 <template>
   <Teleport to="body">
-    <div class="pointer-events-none fixed right-5 top-5 z-50 flex flex-col gap-2">
+    <TransitionGroup name="cb-toast" tag="div" class="pointer-events-none fixed right-5 top-5 z-50 flex flex-col gap-2">
       <div
         v-for="item in ui.toasts"
         :key="item.id"
@@ -20,6 +20,6 @@ const ui = useUiStore()
         <Info v-else class="h-4 w-4 shrink-0 text-sky-500" />
         <span>{{ item.message }}</span>
       </div>
-    </div>
+    </TransitionGroup>
   </Teleport>
 </template>

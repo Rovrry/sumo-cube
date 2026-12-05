@@ -40,7 +40,11 @@ onBeforeUnmount(() => {
   <div class="flex h-screen w-screen overflow-hidden" style="background: var(--bg-canvas); color: var(--text-primary)">
     <DesktopSidebar />
     <main class="flex h-full min-w-0 flex-1 overflow-hidden">
-      <RouterView />
+      <RouterView v-slot="{ Component }">
+        <Transition name="cb-page" mode="out-in">
+          <component :is="Component" />
+        </Transition>
+      </RouterView>
     </main>
     <SearchModal />
     <ConfirmDialog />

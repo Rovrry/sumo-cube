@@ -38,7 +38,7 @@ async function copyFormula(text: string) {
 
 <template>
   <div
-    class="group relative rounded-xl border p-4 transition-all"
+    class="cb-card-interactive group relative rounded-xl border p-4"
     :style="{
       background: 'var(--bg-surface)',
       borderColor: formula.mastered && !formula.isScramble ? '#10B981' : 'var(--border-subtle)',
@@ -71,7 +71,7 @@ async function copyFormula(text: string) {
             </span>
           </div>
 
-          <p class="mt-2 select-all break-words font-mono text-base font-semibold tracking-wide" style="color: var(--text-primary)">
+          <p class="mt-2 select-all break-words font-mono text-lg font-semibold tracking-wide" style="color: var(--text-primary)">
             {{ formula.formatted }}
           </p>
         </div>
@@ -132,11 +132,14 @@ async function copyFormula(text: string) {
       </div>
     </div>
 
-    <div v-if="showGraphic" class="mt-3 border-t pt-3">
-      <FormulaGraphic :formula="formula.formatted" :mode="mode" compact />
+    <div v-if="showGraphic" class="mt-3.5 border-t pt-3.5">
+      <div class="mb-2 text-[11px]" style="color: var(--text-muted)">
+        点击任意步骤卡片可高亮标记当前复原进度：
+      </div>
+      <FormulaGraphic :formula="formula.formatted" :mode="mode" />
     </div>
 
-    <p v-if="formula.remark" class="mt-2.5 text-xs leading-relaxed" style="color: var(--text-secondary)">
+    <p v-if="formula.remark" class="mt-3 text-xs leading-relaxed" style="color: var(--text-secondary)">
       备注：{{ formula.remark }}
     </p>
   </div>

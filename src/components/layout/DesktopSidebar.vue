@@ -171,6 +171,14 @@ async function confirmDeleteSet(setItem: SetRecord) {
 function toggleThemeMode() {
   settings.setThemeMode(settings.themeMode === 'dark' ? 'light' : 'dark')
 }
+
+function togglePureMono() {
+  if (settings.accentTheme === 'mono') {
+    settings.applyMonochromePreset(settings.themeMode === 'dark' ? 'light' : 'dark')
+  } else {
+    settings.applyMonochromePreset(settings.themeMode)
+  }
+}
 </script>
 
 <template>
@@ -182,8 +190,8 @@ function toggleThemeMode() {
     <div class="flex items-center justify-between border-b px-4 py-3.5">
       <div class="flex items-center gap-2.5">
         <div
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-white shadow-sm"
-          style="background: var(--accent)"
+          class="flex h-8 w-8 items-center justify-center rounded-lg shadow-sm transition-colors"
+          style="background: var(--accent); color: var(--accent-fg, #ffffff)"
         >
           <Layers class="h-4 w-4" />
         </div>
@@ -192,16 +200,31 @@ function toggleThemeMode() {
           <div class="text-[11px] leading-tight" style="color: var(--text-muted)">Linux 魔方公式库</div>
         </div>
       </div>
-      <button
-        type="button"
-        class="rounded-lg p-1.5 transition-colors hover:bg-black/5"
-        :title="settings.themeMode === 'dark' ? '切换浅色主题' : '切换深色主题'"
-        style="color: var(--text-secondary)"
-        @click="toggleThemeMode"
-      >
-        <Sun v-if="settings.themeMode === 'dark'" class="h-4 w-4" />
-        <Moon v-else class="h-4 w-4" />
-      </button>
+      <div class="flex items-center gap-1">
+        <button
+          type="button"
+          class="rounded-md border px-2 py-1 text-[11px] font-semibold transition-all"
+          :title="settings.accentTheme === 'mono' ? '切换纯白/纯黑黑白主题' : '一键切换极简黑白主题'"
+          :style="
+            settings.accentTheme === 'mono'
+              ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+              : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+          "
+          @click="togglePureMono"
+        >
+          {{ settings.accentTheme === 'mono' ? (settings.themeMode === 'dark' ? '纯黑' : '纯白') : '黑白' }}
+        </button>
+        <button
+          type="button"
+          class="rounded-lg p-1.5 transition-colors hover:bg-black/5"
+          :title="settings.themeMode === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          style="color: var(--text-secondary)"
+          @click="toggleThemeMode"
+        >
+          <Sun v-if="settings.themeMode === 'dark'" class="h-4 w-4" />
+          <Moon v-else class="h-4 w-4" />
+        </button>
+      </div>
     </div>
 
     <!-- Cube Mode Switcher -->

@@ -58,11 +58,12 @@ function selectState(stateId: number) {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="ui.searchOpen"
-      class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-20"
-      @click.self="ui.searchOpen = false"
-    >
+    <Transition name="cb-modal">
+      <div
+        v-if="ui.searchOpen"
+        class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-20 backdrop-blur-sm"
+        @click.self="ui.searchOpen = false"
+      >
       <div
         class="w-full max-w-xl overflow-hidden rounded-xl"
         style="background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-modal)"
@@ -113,5 +114,6 @@ function selectState(stateId: number) {
         </div>
       </div>
     </div>
+    </Transition>
   </Teleport>
 </template>

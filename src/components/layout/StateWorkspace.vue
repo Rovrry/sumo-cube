@@ -309,7 +309,7 @@ async function handleDrop(targetStateId: number) {
           v-for="st in filteredStates"
           :key="st.id"
           draggable="true"
-          class="group relative cursor-pointer rounded-xl border p-3 transition-all"
+          class="cb-card-interactive group relative cursor-pointer rounded-xl border p-3"
           :style="{
             background: 'var(--bg-surface)',
             borderColor:

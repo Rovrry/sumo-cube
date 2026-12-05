@@ -4,18 +4,39 @@ import { db } from '@/db'
 import { resolveCanonicalMove } from '@/config/cubeModes'
 import { getBundledMoveSvg } from '@/core/moveAssets'
 import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
-import type { AccentTheme, CubeMode, LetterImageRecord, ThemeMode } from '@/types/domain'
+import type { AccentTheme, CubeMode, GraphicScale, LetterImageRecord, ThemeMode } from '@/types/domain'
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
 const ACCENT_KEY = 'cubebase-accent-theme'
+const GRAPHIC_SCALE_KEY = 'cubebase-graphic-scale'
+const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
+
+const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
+const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
+
+export const MIN_DETAIL_WIDTH = 360
+export const MAX_DETAIL_WIDTH = 1080
+export const DEFAULT_DETAIL_WIDTH = 540
+
+function readStored<T extends string>(key: string, valid: readonly T[], fallback: T): T {
+  if (typeof localStorage === 'undefined') return fallback
+  const val = localStorage.getItem(key) as T | null
+  return val && valid.includes(val) ? val : fallback
+}
+
+function readStoredWidth(): number {
+  if (typeof localStorage === 'undefined') return DEFAULT_DETAIL_WIDTH
+  const parsed = Number(localStorage.getItem(DETAIL_WIDTH_KEY))
+  if (!Number.isFinite(parsed) || parsed < MIN_DETAIL_WIDTH) return DEFAULT_DETAIL_WIDTH
+  return Math.min(MAX_DETAIL_WIDTH, Math.max(MIN_DETAIL_WIDTH, Math.round(parsed)))
+}
 
 export const useSettingStore = defineStore('setting', () => {
-  const themeMode = ref<ThemeMode>(
-    (typeof localStorage !== 'undefined' && localStorage.getItem(THEME_MODE_KEY) === 'dark') ? 'dark' : 'light'
-  )
-  const accentTheme = ref<AccentTheme>(
-    ((typeof localStorage !== 'undefined' ? localStorage.getItem(ACCENT_KEY) : null) as AccentTheme) || 'cobalt'
-  )
+  const themeMode = ref<ThemeMode>(readStored(THEME_MODE_KEY, ['light', 'dark'] as const, 'light'))
+  const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
+  const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
+  const detailPaneWidth = ref<number>(readStoredWidth())
+  const detailExpanded = ref<boolean>(false)
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -35,6 +56,34 @@ export const useSettingStore = defineStore('setting', () => {
     accentTheme.value = accent
     if (typeof localStorage !== 'undefined') localStorage.setItem(ACCENT_KEY, accent)
     applyThemeToDocument()
+  }
+
+  /**
+   * Quick one-click pure black/white monochrome theme switcher.
+   */
+  function applyMonochromePreset(mode: ThemeMode) {
+    accentTheme.value = 'mono'
+    themeMode.value = mode
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACCENT_KEY, 'mono')
+      localStorage.setItem(THEME_MODE_KEY, mode)
+    }
+    applyThemeToDocument()
+  }
+
+  function setGraphicScale(scale: GraphicScale) {
+    graphicScale.value = scale
+    if (typeof localStorage !== 'undefined') localStorage.setItem(GRAPHIC_SCALE_KEY, scale)
+  }
+
+  function setDetailPaneWidth(width: number) {
+    const clamped = Math.min(MAX_DETAIL_WIDTH, Math.max(MIN_DETAIL_WIDTH, Math.round(width)))
+    detailPaneWidth.value = clamped
+    if (typeof localStorage !== 'undefined') localStorage.setItem(DETAIL_WIDTH_KEY, String(clamped))
+  }
+
+  function toggleDetailExpanded(force?: boolean) {
+    detailExpanded.value = typeof force === 'boolean' ? force : !detailExpanded.value
   }
 
   async function loadLetterImages() {
@@ -86,10 +135,17 @@ export const useSettingStore = defineStore('setting', () => {
   return {
     themeMode,
     accentTheme,
+    graphicScale,
+    detailPaneWidth,
+    detailExpanded,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
     setAccentTheme,
+    applyMonochromePreset,
+    setGraphicScale,
+    setDetailPaneWidth,
+    toggleDetailExpanded,
     loadLetterImages,
     saveCustomLetterImage,
     resetCustomLetterImage,

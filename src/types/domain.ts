@@ -6,7 +6,9 @@ export type EntityType = 'builtIn' | 'custom'
 
 export type ThemeMode = 'light' | 'dark'
 
-export type AccentTheme = 'teal' | 'cobalt' | 'indigo' | 'amber'
+export type AccentTheme = 'mono' | 'cobalt' | 'teal' | 'indigo' | 'amber'
+
+export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 
 export interface ModuleRecord {
   id?: number

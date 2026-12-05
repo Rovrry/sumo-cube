@@ -7,11 +7,12 @@ const ui = useUiStore()
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="ui.confirmState.visible"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-      @click.self="ui.resolveConfirm(false)"
-    >
+    <Transition name="cb-modal">
+      <div
+        v-if="ui.confirmState.visible"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        @click.self="ui.resolveConfirm(false)"
+      >
       <div
         class="w-full max-w-md rounded-xl p-6"
         style="background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-modal)"
@@ -49,7 +50,8 @@ const ui = useUiStore()
             {{ ui.confirmState.options.confirmText || '确定' }}
           </button>
         </div>
+        </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>

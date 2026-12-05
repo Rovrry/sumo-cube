@@ -25,6 +25,7 @@ const busy = ref(false)
 const letters = computed(() => getModeLetters(activeLetterMode.value))
 
 const ACCENTS: Array<{ id: AccentTheme; label: string; color: string }> = [
+  { id: 'mono', label: '极简黑白 Mono', color: '#111111' },
   { id: 'cobalt', label: '钴蓝 Cobalt', color: '#2563EB' },
   { id: 'teal', label: '海盐青 Teal', color: '#0D9488' },
   { id: 'indigo', label: '靛紫 Indigo', color: '#4F46E5' },
@@ -176,15 +177,15 @@ async function handleResetLetterIcon(letter: string) {
 
       <!-- Theme & Accent -->
       <section class="cb-surface rounded-xl p-5">
-        <h2 class="text-sm font-semibold">外观与主题</h2>
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-4">
+        <h2 class="text-sm font-semibold">外观与黑白主题</h2>
+        <div class="mt-4 flex flex-wrap items-start justify-between gap-5">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-secondary)">界面明暗模式</div>
-            <div class="mt-2 flex gap-2">
+            <div class="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.themeMode === 'light' ? 'cb-btn-primary' : 'cb-btn-ghost'"
+                :class="settings.themeMode === 'light' && settings.accentTheme !== 'mono' ? 'cb-btn-primary' : 'cb-btn-ghost'"
                 @click="settings.setThemeMode('light')"
               >
                 浅色 Paper Light
@@ -192,10 +193,26 @@ async function handleResetLetterIcon(letter: string) {
               <button
                 type="button"
                 class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.themeMode === 'dark' ? 'cb-btn-primary' : 'cb-btn-ghost'"
+                :class="settings.themeMode === 'dark' && settings.accentTheme !== 'mono' ? 'cb-btn-primary' : 'cb-btn-ghost'"
                 @click="settings.setThemeMode('dark')"
               >
                 深色 Graphite Dark
+              </button>
+              <button
+                type="button"
+                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
+                :class="settings.accentTheme === 'mono' && settings.themeMode === 'light' ? 'cb-btn-primary' : 'cb-btn-ghost'"
+                @click="settings.applyMonochromePreset('light')"
+              >
+                纯白黑字（极简白）
+              </button>
+              <button
+                type="button"
+                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
+                :class="settings.accentTheme === 'mono' && settings.themeMode === 'dark' ? 'cb-btn-primary' : 'cb-btn-ghost'"
+                @click="settings.applyMonochromePreset('dark')"
+              >
+                纯黑白字（极简黑）
               </button>
             </div>
           </div>
@@ -207,14 +224,14 @@ async function handleResetLetterIcon(letter: string) {
                 v-for="item in ACCENTS"
                 :key="item.id"
                 type="button"
-                class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
+                class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
                 :style="{
-                  borderColor: settings.accentTheme === item.id ? item.color : 'var(--border-subtle)',
+                  borderColor: settings.accentTheme === item.id ? 'var(--accent)' : 'var(--border-subtle)',
                   background: settings.accentTheme === item.id ? 'var(--accent-soft)' : 'var(--bg-surface)'
                 }"
                 @click="settings.setAccentTheme(item.id)"
               >
-                <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: item.color }" />
+                <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
                 <span>{{ item.label }}</span>
               </button>
             </div>

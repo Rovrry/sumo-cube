@@ -7,6 +7,7 @@ import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
+import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
@@ -96,5 +97,44 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/')
     expect(library.selectedStateId).toBe(7)
+  })
+
+  it('supports pure monochrome black/white theme switching, graphic scaling, and detail pane resize clamping', () => {
+    setActivePinia(createPinia())
+    const settings = useSettingStore()
+
+    settings.setAccentTheme('mono')
+    settings.setThemeMode('dark')
+    expect(settings.accentTheme).toBe('mono')
+    expect(settings.themeMode).toBe('dark')
+
+    settings.setGraphicScale('xl')
+    expect(settings.graphicScale).toBe('xl')
+
+    settings.setDetailPaneWidth(120) // below min -> clamped
+    expect(settings.detailPaneWidth).toBeGreaterThanOrEqual(360)
+    settings.setDetailPaneWidth(920)
+    expect(settings.detailPaneWidth).toBe(920)
+
+    settings.toggleDetailExpanded()
+    expect(settings.detailExpanded).toBe(true)
+  })
+
+  it('FormulaGraphic renders step indices and toggles active step highlight on click for beginners', async () => {
+    setActivePinia(createPinia())
+    const wrapper = mount(FormulaGraphic, {
+      props: {
+        formula: "U R U' R'",
+        mode: '3x3',
+        scale: 'lg'
+      }
+    })
+    const items = wrapper.findAll('[data-testid="graphic-move-item"]')
+    expect(items.length).toBe(4)
+    expect(items[0].text()).toContain('1')
+    expect(items[3].text()).toContain('4')
+
+    await items[1].trigger('click')
+    expect(items[1].attributes('data-active-step')).toBe('true')
   })
 })

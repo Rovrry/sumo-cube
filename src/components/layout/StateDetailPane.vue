@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CheckCircle2, Edit3, FolderPlus, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
+import { CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
 import { useLibraryStore } from '@/stores/libraryStore'
+import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
-import type { FormulaRecord, GripHand, StateRecord } from '@/types/domain'
+import type { FormulaRecord, GraphicScale, GripHand, StateRecord } from '@/types/domain'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import LegendPainterModal from '@/components/legend/LegendPainterModal.vue'
 import FormulaCard from '@/components/formula/FormulaCard.vue'
@@ -11,7 +12,15 @@ import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 
 const library = useLibraryStore()
+const settings = useSettingStore()
 const ui = useUiStore()
+
+const SCALE_OPTIONS: Array<{ id: GraphicScale; label: string }> = [
+  { id: 'sm', label: '小' },
+  { id: 'md', label: '中' },
+  { id: 'lg', label: '大' },
+  { id: 'xl', label: '超大' }
+]
 
 const showPainter = ref(false)
 const showFormulaEditor = ref(false)
@@ -157,8 +166,13 @@ async function dropFormula(targetId: number) {
 
 <template>
   <aside
-    class="cb-scroll flex h-full w-[420px] shrink-0 flex-col overflow-y-auto xl:w-[480px]"
-    style="background: var(--bg-canvas)"
+    class="cb-scroll flex h-full flex-col overflow-y-auto transition-[width] duration-150"
+    :class="settings.detailExpanded ? 'min-w-0 flex-1' : 'shrink-0'"
+    :style="
+      settings.detailExpanded
+        ? { background: 'var(--bg-canvas)' }
+        : { background: 'var(--bg-canvas)', width: `${settings.detailPaneWidth}px` }
+    "
   >
     <div v-if="!currentState" class="flex flex-1 items-center justify-center p-6">
       <EmptyState
@@ -167,11 +181,32 @@ async function dropFormula(targetId: number) {
       />
     </div>
 
-    <div v-else class="space-y-4 p-5">
+    <div v-else class="space-y-4 p-5" :class="settings.detailExpanded ? 'mx-auto w-full max-w-5xl' : ''">
+      <!-- Top Focus Mode Bar -->
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs" style="color: var(--text-muted)">
+          {{ settings.detailExpanded ? '专注复原大屏模式 · 可点击下方公式步骤逐一打卡' : '拖动左侧分隔条可自由拉宽右侧详情区' }}
+        </span>
+        <button
+          type="button"
+          class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium"
+          :title="settings.detailExpanded ? '恢复三栏分栏视图' : '放大右侧详情区，方便新手对照图表复原'"
+          @click="settings.toggleDetailExpanded()"
+        >
+          <Minimize2 v-if="settings.detailExpanded" class="h-3.5 w-3.5" />
+          <Maximize2 v-else class="h-3.5 w-3.5" />
+          <span>{{ settings.detailExpanded ? '恢复分栏' : '放大对照' }}</span>
+        </button>
+      </div>
+
       <!-- State Overview Card -->
       <div class="cb-surface rounded-xl p-4">
         <div class="flex items-start gap-4">
-          <div class="group relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border p-1.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+          <div
+            class="group relative shrink-0 overflow-hidden rounded-xl border p-1.5 transition-all"
+            :class="settings.detailExpanded ? 'h-32 w-32' : 'h-24 w-24'"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+          >
             <SafeSvgViewer :image="currentState.image" :image-type="currentState.imageType" :alt="currentState.name" />
             <button
               type="button"
@@ -254,11 +289,30 @@ async function dropFormula(targetId: number) {
         </div>
       </div>
 
-      <!-- Formulas Header -->
-      <div class="flex items-center justify-between">
-        <h4 class="text-sm font-semibold" style="color: var(--text-primary)">
-          公式列表（{{ stateFormulas.length }}）
-        </h4>
+      <!-- Formulas Header + Graphic Scale Switcher -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <h4 class="text-sm font-semibold" style="color: var(--text-primary)">
+            公式列表（{{ stateFormulas.length }}）
+          </h4>
+          <div class="flex items-center gap-1 rounded-lg border p-0.5" style="background: var(--bg-surface); border-color: var(--border-subtle)">
+            <span class="px-1.5 text-[11px]" style="color: var(--text-muted)">图谱大小</span>
+            <button
+              v-for="opt in SCALE_OPTIONS"
+              :key="opt.id"
+              type="button"
+              class="rounded-md px-2 py-0.5 text-[11px] font-medium transition-all"
+              :style="
+                settings.graphicScale === opt.id
+                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)' }
+                  : { color: 'var(--text-secondary)' }
+              "
+              @click="settings.setGraphicScale(opt.id)"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
         <button
           type="button"
           class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
