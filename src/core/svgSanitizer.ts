@@ -16,7 +16,6 @@ const ALLOWED_TAGS = new Set([
 ])
 
 const ALLOWED_ATTRS = new Set([
-  'xmlns',
   'version',
   'viewbox',
   'width',
@@ -73,7 +72,7 @@ function isSafeAttrValue(attrLower: string, value: string): boolean {
     return SAFE_URL_REF_RE.test(trimmed)
   }
   if (attrLower === 'fill' || attrLower === 'stroke') {
-    if (trimmed.startsWith('url(')) return SAFE_URL_REF_RE.test(trimmed)
+    if (trimmed.toLowerCase().startsWith('url(')) return SAFE_URL_REF_RE.test(trimmed)
   }
   if (/https?:\/\//i.test(trimmed)) {
     // Only xmlns="http://www.w3.org/2000/svg" is allowed to contain http://
@@ -129,10 +128,10 @@ export function sanitizeSvg(rawSvg: string): string {
 
     const cleanRoot = sanitizeNode(root, doc)
     if (!cleanRoot) return ''
-    if (!cleanRoot.getAttribute('xmlns')) {
-      cleanRoot.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    }
-    return new XMLSerializer().serializeToString(cleanRoot)
+    const serialized = new XMLSerializer().serializeToString(cleanRoot)
+    return serialized.includes('xmlns=')
+      ? serialized
+      : serialized.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
   }
 
   // Fallback for non-DOM Node scripts: reject dangerous patterns outright

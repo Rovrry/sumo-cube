@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Search, X, CheckCircle2 } from 'lucide-vue-next'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useUiStore } from '@/stores/uiStore'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 
+const route = useRoute()
+const router = useRouter()
 const library = useLibraryStore()
 const ui = useUiStore()
 const query = ref('')
@@ -47,6 +50,9 @@ function selectState(stateId: number) {
   }
   library.selectedStateId = stateId
   ui.searchOpen = false
+  if (route.path !== '/') {
+    void router.push('/')
+  }
 }
 </script>
 

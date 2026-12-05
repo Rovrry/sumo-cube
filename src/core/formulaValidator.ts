@@ -86,6 +86,11 @@ function isValidMoveToken(raw: string, mode: CubeMode): boolean {
 function detectDigitBoundaryAmbiguity(chunk: string, mode: CubeMode): string | null {
   if (mode !== '4x4') return null
 
+  // Reject multi-digit boundaries directly glued to a following move (e.g. U23Fw -> U2 3Fw)
+  if (/[A-Za-z'][0-9]{2,}[A-Za-z]/.test(chunk)) {
+    return `公式片段 "${chunk}" 存在连续数字边界歧义，请用空格分隔（例如 U2 3Fw）`
+  }
+
   const len = chunk.length
   const ways: string[][][] = Array.from({ length: len + 1 }, () => [])
   ways[0] = [[]]
@@ -102,18 +107,6 @@ function detectDigitBoundaryAmbiguity(chunk: string, mode: CubeMode): string | n
           if (ways[nextIdx].length < 3) {
             ways[nextIdx].push([...prefix, norm])
           }
-        }
-      }
-    }
-    // Also allow standalone repeat digit after a valid token (e.g. U2 + 3Fw vs U + 23 + Fw)
-    if (i > 0 && /[0-9]/.test(chunk[i])) {
-      let dEnd = i
-      while (dEnd < len && /[0-9]/.test(chunk[dEnd])) dEnd++
-      const digits = chunk.slice(i, dEnd)
-      for (const prefix of ways[i]) {
-        const prev = prefix[prefix.length - 1]
-        if (prev && !/^[0-9]+$/.test(prev) && ways[dEnd].length < 3) {
-          ways[dEnd].push([...prefix, digits])
         }
       }
     }
@@ -154,15 +147,6 @@ function tokenizeSpacelessSegment(segment: string, mode: CubeMode): { tokens?: s
     if (matched) {
       tokens.push(normalizeCandidate(matched, mode))
       i += matched.length
-      continue
-    }
-
-    // Standalone repeat count directly after a move (rare, e.g. R3)
-    if (/[0-9]/.test(segment[i]) && tokens.length > 0 && !/^[0-9]+$/.test(tokens[tokens.length - 1])) {
-      let end = i
-      while (end < segment.length && /[0-9]/.test(segment[end])) end++
-      tokens.push(segment.slice(i, end))
-      i = end
       continue
     }
 

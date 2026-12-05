@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatFormula, normalizeToken, tokenizeFormula, validateFormula } from '@/core/formulaValidator'
-import { resolveCanonicalMove } from '@/config/cubeModes'
+import { ALL_MODES, MODE_LETTERS, resolveCanonicalMove } from '@/config/cubeModes'
 import { getBundledMoveSvg } from '@/core/moveAssets'
 
 describe('formulaValidator & cubeModes', () => {
@@ -54,5 +54,26 @@ describe('formulaValidator & cubeModes', () => {
     expect(tokenizeFormula("(R U R' U') R' F R2", '3x3')).toEqual([
       '(', 'R', 'U', "R'", "U'", ')', "R'", 'F', 'R2'
     ])
+  })
+
+  it('resolves a bundled SVG for every standard letter across 2x2, 3x3 (including wide turns), and 4x4', () => {
+    for (const mode of ALL_MODES) {
+      for (const letter of MODE_LETTERS[mode]) {
+        expect(getBundledMoveSvg(mode, letter), `Missing move SVG for ${mode}:${letter}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('accepts unambiguous 4x4 R2x and keeps R3 validation consistent on round-trip', () => {
+    const r2x = validateFormula('R2x', '4x4')
+    expect(r2x.valid).toBe(true)
+    expect(r2x.formatted).toBe('R2 x')
+
+    const r3 = validateFormula('R3', '3x3')
+    if (r3.valid && r3.formatted) {
+      expect(validateFormula(r3.formatted, '3x3').valid).toBe(true)
+    } else {
+      expect(r3.valid).toBe(false)
+    }
   })
 })

@@ -11,7 +11,8 @@ const MOVE_ASSET_MAP = new Map<string, string>()
 for (const [assetPath, url] of Object.entries(bundledMoveModules)) {
   const match = assetPath.match(/cube-moves\/(2x2|3x3|4x4)\/(.+)\.svg$/)
   if (!match) continue
-  const [, mode, moveName] = match
+  const [, mode, rawMoveName] = match
+  const moveName = rawMoveName.replace(/双层$/, '')
   MOVE_ASSET_MAP.set(`${mode}_${moveName}`, url)
 }
 

@@ -40,9 +40,17 @@ function sanitizeImagePayload(image: unknown, imageType: unknown): { image: stri
         return { image: '', imageType: '' }
       }
     } else if (trimmed.startsWith('data:image/svg+xml,')) {
-      rawSvg = decodeURIComponent(trimmed.slice('data:image/svg+xml,'.length))
+      try {
+        rawSvg = decodeURIComponent(trimmed.slice('data:image/svg+xml,'.length))
+      } catch {
+        return { image: '', imageType: '' }
+      }
     } else if (trimmed.startsWith('data:image/svg+xml;charset=utf-8,')) {
-      rawSvg = decodeURIComponent(trimmed.slice('data:image/svg+xml;charset=utf-8,'.length))
+      try {
+        rawSvg = decodeURIComponent(trimmed.slice('data:image/svg+xml;charset=utf-8,'.length))
+      } catch {
+        return { image: '', imageType: '' }
+      }
     }
     const clean = sanitizeSvg(rawSvg)
     return clean ? { image: clean, imageType: 'svg' } : { image: '', imageType: '' }

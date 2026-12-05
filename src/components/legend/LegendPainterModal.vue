@@ -45,6 +45,11 @@ function mountSanitizedSvg(rawSvg: string) {
   const doc = new DOMParser().parseFromString(clean, 'image/svg+xml')
   const svgEl = doc.documentElement
   if (svgEl && svgEl.tagName.toLowerCase() === 'svg') {
+    if (!svgEl.getAttribute('viewBox')) {
+      const w = parseFloat(svgEl.getAttribute('width') || '120') || 120
+      const h = parseFloat(svgEl.getAttribute('height') || '120') || 120
+      svgEl.setAttribute('viewBox', `0 0 ${w} ${h}`)
+    }
     svgEl.setAttribute('width', '220')
     svgEl.setAttribute('height', '220')
     svgEl.style.cursor = 'pointer'

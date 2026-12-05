@@ -35,4 +35,20 @@ describe('svgSanitizer', () => {
     const uri = svgToDataUri('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="blue"/></svg>')
     expect(uri.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true)
   })
+
+  it('is idempotent across repeated sanitizeSvg calls (no duplicate xmlns)', () => {
+    const raw = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect x="10" y="10" width="20" height="20" fill="#FACC15" data-cell="U0"/></svg>'
+    const once = sanitizeSvg(raw)
+    const twice = sanitizeSvg(once)
+    expect(once).toContain('<svg')
+    expect(twice).toContain('<svg')
+    expect(twice).toContain('data-cell="U0"')
+    expect((once.match(/xmlns=/g) ?? []).length).toBe(1)
+  })
+
+  it('blocks uppercase URL() external references in fill and stroke', () => {
+    const raw = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="10" height="10" fill="URL(//evil.example/x)" stroke="Url(https://evil.example/y)"/></svg>'
+    const clean = sanitizeSvg(raw)
+    expect(clean.toLowerCase()).not.toContain('evil.example')
+  })
 })

@@ -29,12 +29,11 @@ linux:
     preloaded with complete 3x3 CFOP (41 F2L, 57 OLL, 21 PLL) algorithms,
     safe SVG legend editor, and graphic move notation. Inspired by Kidd-ing/CubeBase (MIT).
   desktop:
-    entry:
-      Name: CubeBase Linux
-      GenericName: Rubik's Cube Algorithm Library
-      Comment: Offline Rubik's Cube algorithm library (CFOP & custom sets)
-      Categories: Education;Utility;
-      StartupWMClass: cubebase-linux
+    Name: CubeBase Linux
+    GenericName: Rubik's Cube Algorithm Library
+    Comment: Offline Rubik's Cube algorithm library (CFOP & custom sets)
+    Categories: Education;Utility;
+    StartupWMClass: cubebase-linux
 deb:
   packageName: cubebase-linux
   priority: optional

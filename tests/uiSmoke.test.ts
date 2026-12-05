@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
+import SearchModal from '@/components/common/SearchModal.vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { useLibraryStore } from '@/stores/libraryStore'
+import { useUiStore } from '@/stores/uiStore'
+import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
 describe('UI component smoke tests', () => {
   it('SafeSvgViewer strips malicious script tags and renders clean image URI', () => {
@@ -50,5 +55,46 @@ describe('UI component smoke tests', () => {
     expect(wrapper.text()).toContain('空格')
     const saveBtn = wrapper.find('button[data-testid="formula-save-btn"]')
     expect(saveBtn.attributes('disabled')).toBeDefined()
+  })
+
+  it('4x4 blank legend templates include explicit viewBox attributes for proper scaling', () => {
+    expect(getBlankLegendTemplate('4x4', 'top')).toMatch(/viewBox=/i)
+    expect(getBlankLegendTemplate('4x4', 'global')).toMatch(/viewBox=/i)
+  })
+
+  it('SearchModal navigates back to "/" when selecting a state from "/settings"', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/settings', component: { template: '<div />' } }
+      ]
+    })
+    await router.push('/settings')
+    await router.isReady()
+
+    const library = useLibraryStore()
+    library.states = [
+      { id: 7, code: 'PLL-T', name: 'PLL T', desc: '', image: '', imageType: '', cubeMode: '3x3', createTime: '' }
+    ]
+    library.sets = [
+      { id: 2, moduleId: 1, name: '全部状态', desc: '', type: 'builtIn', sort: 0, cubeMode: '3x3', createTime: '' }
+    ]
+    library.relations = [{ id: 1, stateId: 7, setId: 2, sort: 0, cubeMode: '3x3' }]
+
+    const ui = useUiStore()
+    ui.searchOpen = true
+
+    const wrapper = mount(SearchModal, {
+      global: { plugins: [pinia, router], stubs: { teleport: true } }
+    })
+    const resultBtn = wrapper.findAll('button').find((b) => b.text().includes('PLL T'))
+    expect(resultBtn).toBeTruthy()
+    await resultBtn!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(library.selectedStateId).toBe(7)
   })
 })

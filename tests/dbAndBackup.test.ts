@@ -147,4 +147,28 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     expect(importedState.image.toLowerCase()).not.toContain('onclick')
     expect(importedState.image).toContain('<circle')
   })
+
+  it('preserves all 119 SVG legends across export -> import round-trip and tolerates malformed SVG data URIs', async () => {
+    await initSeedData('3x3')
+    const exported = await exportAllDataJson()
+    await importDataJsonWithSnapshot(exported)
+    const afterRoundTrip = await db.states.where('cubeMode').equals('3x3').toArray()
+    expect(afterRoundTrip.length).toBe(119)
+    expect(afterRoundTrip.every((s) => s.image.includes('<svg'))).toBe(true)
+
+    const badUriPayload = {
+      schemaVersion: 1,
+      data: {
+        modules: [{ id: 1, name: 'M', desc: '', type: 'custom', sort: 0, cubeMode: '3x3', color: '#2563EB', createTime: '' }],
+        sets: [{ id: 1, moduleId: 1, name: '全部状态', desc: '', type: 'builtIn', sort: 0, cubeMode: '3x3', createTime: '' }],
+        states: [{ id: 1, code: 'S1', name: 'BadURI', desc: '', image: 'data:image/svg+xml;charset=utf-8,%ZZ', imageType: 'svg', cubeMode: '3x3', createTime: '' }],
+        stateSetRel: [{ id: 1, stateId: 1, setId: 1, sort: 0, cubeMode: '3x3' }],
+        formulas: [],
+        letterImages: []
+      }
+    }
+    const res = await importDataJsonWithSnapshot(JSON.stringify(badUriPayload))
+    expect(res.importedStates).toBe(1)
+    expect((await db.states.toArray())[0].image).toBe('')
+  })
 })
