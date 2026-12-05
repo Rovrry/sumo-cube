@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-APP_DIR="/opt/CubeBase Linux"
+APP_DIR="/opt/CubeBase-Linux"
 BIN_PATH="${APP_DIR}/cubebase-linux"
 SANDBOX_PATH="${APP_DIR}/chrome-sandbox"
 

@@ -1,5 +1,5 @@
 appId: io.github.cubebase-linux.app
-productName: CubeBase Linux
+productName: CubeBase-Linux
 copyright: Copyright (c) 2026 CubeBase Linux Contributors (MIT License)
 directories:
   output: release
