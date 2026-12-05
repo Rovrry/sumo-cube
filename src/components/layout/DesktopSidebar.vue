@@ -1,0 +1,459 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  FolderPlus,
+  Info,
+  Layers,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  Trash2,
+  Edit3
+} from 'lucide-vue-next'
+import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
+import { useCubeModeStore } from '@/stores/cubeModeStore'
+import { useLibraryStore } from '@/stores/libraryStore'
+import { useSettingStore } from '@/stores/settingStore'
+import { useUiStore } from '@/stores/uiStore'
+import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
+
+const route = useRoute()
+const router = useRouter()
+const modeStore = useCubeModeStore()
+const library = useLibraryStore()
+const settings = useSettingStore()
+const ui = useUiStore()
+
+const showModuleModal = ref(false)
+const editingModule = ref<ModuleRecord | null>(null)
+const modFormName = ref('')
+const modFormDesc = ref('')
+const modFormColor = ref('#2563EB')
+
+const showSetModal = ref(false)
+const editingSet = ref<SetRecord | null>(null)
+const setFormName = ref('')
+const setFormDesc = ref('')
+
+const activeModuleSets = computed(() =>
+  library.selectedModuleId ? library.getSetsByModule(library.selectedModuleId) : []
+)
+
+async function switchMode(mode: CubeMode) {
+  modeStore.setMode(mode)
+  await library.loadMode(mode)
+  if (route.path !== '/') await router.push('/')
+}
+
+function selectModule(moduleId: number) {
+  library.selectedModuleId = moduleId
+  const modSets = library.getSetsByModule(moduleId)
+  const defaultSet = modSets.find((s) => s.type === 'builtIn') ?? modSets[0]
+  library.selectedSetId = defaultSet?.id ?? null
+  const firstState = defaultSet?.id ? library.getStatesBySet(defaultSet.id)[0] : undefined
+  library.selectedStateId = firstState?.id ?? null
+  if (route.path !== '/') void router.push('/')
+}
+
+function selectSet(setId: number) {
+  library.selectedSetId = setId
+  const firstState = library.getStatesBySet(setId)[0]
+  library.selectedStateId = firstState?.id ?? null
+  if (route.path !== '/') void router.push('/')
+}
+
+function openCreateModule() {
+  editingModule.value = null
+  modFormName.value = ''
+  modFormDesc.value = ''
+  modFormColor.value = '#0EA5E9'
+  showModuleModal.value = true
+}
+
+function openEditModule(mod: ModuleRecord) {
+  editingModule.value = mod
+  modFormName.value = mod.name
+  modFormDesc.value = mod.desc
+  modFormColor.value = mod.color
+  showModuleModal.value = true
+}
+
+async function submitModule() {
+  try {
+    if (editingModule.value?.id) {
+      await library.updateModule(editingModule.value.id, {
+        name: modFormName.value,
+        desc: modFormDesc.value,
+        color: modFormColor.value
+      })
+      ui.notify('模块已更新', 'success')
+    } else {
+      await library.addModule(modFormName.value, modFormDesc.value, modFormColor.value)
+      ui.notify('已创建自定义模块', 'success')
+    }
+    showModuleModal.value = false
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '操作失败', 'error')
+  }
+}
+
+async function confirmDeleteModule(mod: ModuleRecord) {
+  if (!mod.id) return
+  const ok = await ui.confirm({
+    title: '删除自定义模块',
+    message: `删除模块“${mod.name}”将同时清除其下全部状态集、状态与公式且不可恢复，确定继续？`,
+    confirmText: '确认删除',
+    danger: true
+  })
+  if (!ok) return
+  try {
+    await library.deleteModuleCascade(mod.id)
+    ui.notify('已删除模块', 'success')
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '删除失败', 'error')
+  }
+}
+
+function openCreateSet() {
+  if (!library.selectedModuleId) return
+  editingSet.value = null
+  setFormName.value = ''
+  setFormDesc.value = ''
+  showSetModal.value = true
+}
+
+function openEditSet(setItem: SetRecord) {
+  editingSet.value = setItem
+  setFormName.value = setItem.name
+  setFormDesc.value = setItem.desc
+  showSetModal.value = true
+}
+
+async function submitSet() {
+  if (!library.selectedModuleId) return
+  try {
+    if (editingSet.value?.id) {
+      await library.updateSet(editingSet.value.id, {
+        name: setFormName.value,
+        desc: setFormDesc.value
+      })
+      ui.notify('状态集已更新', 'success')
+    } else {
+      await library.addSet(library.selectedModuleId, setFormName.value, setFormDesc.value)
+      ui.notify('已新建状态集', 'success')
+    }
+    showSetModal.value = false
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '操作失败', 'error')
+  }
+}
+
+async function confirmDeleteSet(setItem: SetRecord) {
+  if (!setItem.id) return
+  const ok = await ui.confirm({
+    title: '删除状态集',
+    message: `确定删除状态集“${setItem.name}”？\n仅删除该分组集合与关联关系，不会删除状态实体与公式。`,
+    confirmText: '确认删除',
+    danger: true
+  })
+  if (!ok) return
+  try {
+    await library.deleteSetOnly(setItem.id)
+    ui.notify('状态集已删除', 'success')
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '删除失败', 'error')
+  }
+}
+
+function toggleThemeMode() {
+  settings.setThemeMode(settings.themeMode === 'dark' ? 'light' : 'dark')
+}
+</script>
+
+<template>
+  <aside
+    class="flex h-full w-64 shrink-0 flex-col border-r"
+    style="background: var(--bg-sidebar); border-color: var(--border-subtle)"
+  >
+    <!-- Brand + Theme Toggle -->
+    <div class="flex items-center justify-between border-b px-4 py-3.5">
+      <div class="flex items-center gap-2.5">
+        <div
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-white shadow-sm"
+          style="background: var(--accent)"
+        >
+          <Layers class="h-4 w-4" />
+        </div>
+        <div>
+          <div class="text-sm font-bold leading-tight" style="color: var(--text-primary)">CubeBase</div>
+          <div class="text-[11px] leading-tight" style="color: var(--text-muted)">Linux 魔方公式库</div>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="rounded-lg p-1.5 transition-colors hover:bg-black/5"
+        :title="settings.themeMode === 'dark' ? '切换浅色主题' : '切换深色主题'"
+        style="color: var(--text-secondary)"
+        @click="toggleThemeMode"
+      >
+        <Sun v-if="settings.themeMode === 'dark'" class="h-4 w-4" />
+        <Moon v-else class="h-4 w-4" />
+      </button>
+    </div>
+
+    <!-- Cube Mode Switcher -->
+    <div class="px-3 pt-3">
+      <div class="grid grid-cols-3 gap-1 rounded-lg p-1" style="background: var(--bg-surface-muted)">
+        <button
+          v-for="m in ALL_MODES"
+          :key="m"
+          type="button"
+          class="rounded-md py-1.5 text-xs font-semibold transition-all"
+          :style="
+            modeStore.currentMode === m
+              ? { background: 'var(--bg-surface)', color: 'var(--accent)', boxShadow: 'var(--shadow-card)' }
+              : { color: 'var(--text-muted)' }
+          "
+          @click="switchMode(m)"
+        >
+          {{ MODE_SHORT_LABELS[m] }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Global Search Button -->
+    <div class="px-3 pt-2.5">
+      <button
+        type="button"
+        class="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs transition-colors"
+        style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-muted)"
+        @click="ui.searchOpen = true"
+      >
+        <span class="inline-flex items-center gap-2"><Search class="h-3.5 w-3.5" />搜索状态 / 公式</span>
+        <kbd class="rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: var(--border-strong)">Ctrl K</kbd>
+      </button>
+    </div>
+
+    <!-- Scrollable Modules + Sets -->
+    <div class="cb-scroll mt-3 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+      <!-- Modules -->
+      <div>
+        <div class="mb-1.5 flex items-center justify-between px-1">
+          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">模块</span>
+          <button
+            type="button"
+            class="rounded p-0.5 transition-colors hover:bg-black/5"
+            title="新建自定义模块"
+            style="color: var(--text-muted)"
+            @click="openCreateModule"
+          >
+            <Plus class="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div v-if="library.modules.length === 0" class="rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
+          当前阶数暂无模块，点击右上角 + 创建
+        </div>
+
+        <div class="space-y-1">
+          <div
+            v-for="mod in library.modules"
+            :key="mod.id"
+            class="group rounded-lg px-2.5 py-2 transition-colors"
+            :style="
+              route.path === '/' && library.selectedModuleId === mod.id
+                ? { background: 'var(--accent-soft)' }
+                : undefined
+            "
+          >
+            <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(mod.id!)">
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
+                <span
+                  class="truncate text-sm font-medium"
+                  :style="{
+                    color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
+                  }"
+                >
+                  {{ mod.name }}
+                </span>
+              </div>
+              <div class="flex items-center gap-1">
+                <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
+                  {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
+                </span>
+                <button
+                  type="button"
+                  class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                  title="编辑模块"
+                  @click.stop="openEditModule(mod)"
+                >
+                  <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
+                </button>
+                <button
+                  v-if="mod.type === 'custom'"
+                  type="button"
+                  class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
+                  title="删除模块"
+                  @click.stop="confirmDeleteModule(mod)"
+                >
+                  <Trash2 class="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+              <div
+                class="h-full rounded-full transition-all duration-300"
+                :style="{
+                  width: `${library.getModuleProgress(mod.id!).percent}%`,
+                  backgroundColor: mod.color
+                }"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- State Sets for Active Module -->
+      <div v-if="library.selectedModuleId">
+        <div class="mb-1.5 flex items-center justify-between px-1">
+          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">状态集分组</span>
+          <button
+            type="button"
+            class="rounded p-0.5 transition-colors hover:bg-black/5"
+            title="新建状态集"
+            style="color: var(--text-muted)"
+            @click="openCreateSet"
+          >
+            <FolderPlus class="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div class="space-y-0.5">
+          <div
+            v-for="setItem in activeModuleSets"
+            :key="setItem.id"
+            class="group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors"
+            :style="
+              route.path === '/' && library.selectedSetId === setItem.id
+                ? { background: 'var(--bg-hover)', color: 'var(--text-primary)', fontWeight: 600 }
+                : { color: 'var(--text-secondary)' }
+            "
+            @click="selectSet(setItem.id!)"
+          >
+            <span class="truncate">{{ setItem.name }}</span>
+            <div class="flex items-center gap-1">
+              <span class="tabular-nums text-[11px]" style="color: var(--text-muted)">
+                {{ library.getStatesBySet(setItem.id!).length }}
+              </span>
+              <button
+                v-if="setItem.type === 'custom'"
+                type="button"
+                class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                title="编辑状态集"
+                @click.stop="openEditSet(setItem)"
+              >
+                <Edit3 class="h-3 w-3" />
+              </button>
+              <button
+                v-if="setItem.type === 'custom'"
+                type="button"
+                class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
+                title="删除状态集"
+                @click.stop="confirmDeleteSet(setItem)"
+              >
+                <Trash2 class="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Nav -->
+    <div class="border-t p-2.5 space-y-1">
+      <button
+        type="button"
+        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
+        :style="route.path === '/settings' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+        @click="router.push('/settings')"
+      >
+        <Settings class="h-4 w-4" />
+        <span>设置、主题与备份</span>
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
+        :style="route.path === '/about' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+        @click="router.push('/about')"
+      >
+        <Info class="h-4 w-4" />
+        <span>关于与开源致谢</span>
+      </button>
+    </div>
+
+    <!-- Module Modal -->
+    <Teleport to="body">
+      <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showModuleModal = false">
+        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
+          <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
+          <div class="mt-4 space-y-3">
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块名称</label>
+              <input v-model="modFormName" type="text" placeholder="例如：COLL / Winter Variation" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
+              <input v-model="modFormDesc" type="text" placeholder="简短说明" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块标识色</label>
+              <div class="flex gap-2">
+                <button
+                  v-for="c in ['#2563EB', '#4F46E5', '#9333EA', '#0D9488', '#D97706', '#DC2626']"
+                  :key="c"
+                  type="button"
+                  class="h-6 w-6 rounded-full border-2"
+                  :style="{ backgroundColor: c, borderColor: modFormColor === c ? 'var(--text-primary)' : 'transparent' }"
+                  @click="modFormColor = c"
+                />
+              </div>
+            </div>
+          </div>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showModuleModal = false">取消</button>
+            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitModule">保存</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Set Modal -->
+    <Teleport to="body">
+      <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showSetModal = false">
+        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
+          <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
+          <div class="mt-4 space-y-3">
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态集名称</label>
+              <input v-model="setFormName" type="text" placeholder="例如：高频必背 / 弱项巩固" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
+              <input v-model="setFormDesc" type="text" placeholder="可选" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            </div>
+          </div>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showSetModal = false">取消</button>
+            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitSet">保存</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </aside>
+</template>

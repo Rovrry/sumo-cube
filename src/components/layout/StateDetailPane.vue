@@ -1,0 +1,338 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { CheckCircle2, Edit3, FolderPlus, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
+import { useLibraryStore } from '@/stores/libraryStore'
+import { useUiStore } from '@/stores/uiStore'
+import type { FormulaRecord, GripHand, StateRecord } from '@/types/domain'
+import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
+import LegendPainterModal from '@/components/legend/LegendPainterModal.vue'
+import FormulaCard from '@/components/formula/FormulaCard.vue'
+import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+
+const library = useLibraryStore()
+const ui = useUiStore()
+
+const showPainter = ref(false)
+const showFormulaEditor = ref(false)
+const editingFormula = ref<FormulaRecord | null>(null)
+const showEditMeta = ref(false)
+const metaName = ref('')
+const metaDesc = ref('')
+const dragFormulaId = ref<number | null>(null)
+
+const currentState = computed(() =>
+  library.states.find((s) => s.id === library.selectedStateId) ?? null
+)
+const currentSet = computed(() =>
+  library.sets.find((s) => s.id === library.selectedSetId) ?? null
+)
+const stateFormulas = computed(() =>
+  currentState.value?.id ? library.getFormulasByState(currentState.value.id) : []
+)
+const belongsSets = computed(() =>
+  currentState.value?.id ? library.getSetsForState(currentState.value.id) : []
+)
+const availableCustomSets = computed(() => {
+  if (!library.selectedModuleId || !currentState.value?.id) return []
+  const existingIds = new Set(belongsSets.value.map((s) => s.id))
+  return library
+    .getSetsByModule(library.selectedModuleId)
+    .filter((s) => s.type === 'custom' && s.id !== undefined && !existingIds.has(s.id))
+})
+
+function openMetaEditor() {
+  if (!currentState.value) return
+  metaName.value = currentState.value.name
+  metaDesc.value = currentState.value.desc
+  showEditMeta.value = true
+}
+
+async function saveMeta() {
+  if (!currentState.value?.id) return
+  try {
+    await library.updateState(currentState.value.id, {
+      name: metaName.value,
+      desc: metaDesc.value
+    })
+    showEditMeta.value = false
+    ui.notify('状态信息已更新', 'success')
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '更新失败', 'error')
+  }
+}
+
+async function saveLegend(payload: { image: string; imageType: StateRecord['imageType'] }) {
+  if (!currentState.value?.id) return
+  await library.updateState(currentState.value.id, payload)
+  showPainter.value = false
+  ui.notify('图例已保存', 'success')
+}
+
+function openAddFormula() {
+  editingFormula.value = null
+  showFormulaEditor.value = true
+}
+
+function openEditFormula(formula: FormulaRecord) {
+  editingFormula.value = formula
+  showFormulaEditor.value = true
+}
+
+async function saveFormula(payload: { content: string; hand: GripHand; remark: string; isScramble: boolean }) {
+  if (!currentState.value?.id) return
+  try {
+    if (editingFormula.value?.id) {
+      await library.updateFormula(editingFormula.value.id, payload)
+      ui.notify('公式已更新', 'success')
+    } else {
+      await library.addFormula(currentState.value.id, payload)
+      ui.notify('已添加公式', 'success')
+    }
+    showFormulaEditor.value = false
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '保存失败', 'error')
+  }
+}
+
+async function removeFormula(formula: FormulaRecord) {
+  if (!formula.id) return
+  const ok = await ui.confirm({
+    title: '删除公式',
+    message: `确定删除公式 "${formula.formatted}"？`,
+    confirmText: '删除',
+    danger: true
+  })
+  if (!ok) return
+  await library.deleteFormula(formula.id)
+  ui.notify('公式已删除', 'success')
+}
+
+async function copyFormulaText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    ui.notify('公式已复制到剪贴板', 'success', 1600)
+  } catch {
+    ui.notify('请手动选中公式文本复制', 'warning')
+  }
+}
+
+async function addToAnotherSet(setId: number) {
+  if (!currentState.value?.id) return
+  const res = await library.addStatesToSet([currentState.value.id], setId)
+  ui.notify(res.added > 0 ? '已加入目标状态集' : '该状态已在目标集合中', res.added > 0 ? 'success' : 'info')
+}
+
+async function removeFromCurrentSet() {
+  if (!currentState.value?.id || !currentSet.value?.id || currentSet.value.type === 'builtIn') return
+  await library.removeStateFromSet(currentState.value.id, currentSet.value.id)
+  ui.notify('已从当前状态集移出', 'success')
+}
+
+async function deleteStateForever() {
+  if (!currentState.value?.id) return
+  const ok = await ui.confirm({
+    title: '彻底删除状态',
+    message: `彻底删除状态“${currentState.value.name}”及其全部 ${stateFormulas.value.length} 条公式？该状态会从所有状态集中清除且不可恢复。`,
+    confirmText: '彻底删除',
+    danger: true
+  })
+  if (!ok) return
+  await library.deleteStatePermanently(currentState.value.id)
+  ui.notify('状态已彻底删除', 'success')
+}
+
+async function dropFormula(targetId: number) {
+  if (!currentState.value?.id || dragFormulaId.value === null || dragFormulaId.value === targetId) return
+  const ids = stateFormulas.value.map((f) => f.id!).filter(Boolean)
+  const fromIdx = ids.indexOf(dragFormulaId.value)
+  const toIdx = ids.indexOf(targetId)
+  if (fromIdx < 0 || toIdx < 0) return
+  ids.splice(fromIdx, 1)
+  ids.splice(toIdx, 0, dragFormulaId.value)
+  dragFormulaId.value = null
+  await library.reorderFormulas(currentState.value.id, ids)
+}
+</script>
+
+<template>
+  <aside
+    class="cb-scroll flex h-full w-[420px] shrink-0 flex-col overflow-y-auto xl:w-[480px]"
+    style="background: var(--bg-canvas)"
+  >
+    <div v-if="!currentState" class="flex flex-1 items-center justify-center p-6">
+      <EmptyState
+        title="选择左侧任意魔方状态"
+        description="点击状态卡片即可查看高清图例、文字与图形公式对照，并标记你的掌握进度。"
+      />
+    </div>
+
+    <div v-else class="space-y-4 p-5">
+      <!-- State Overview Card -->
+      <div class="cb-surface rounded-xl p-4">
+        <div class="flex items-start gap-4">
+          <div class="group relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border p-1.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+            <SafeSvgViewer :image="currentState.image" :image-type="currentState.imageType" :alt="currentState.name" />
+            <button
+              type="button"
+              class="absolute inset-0 flex items-center justify-center bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100"
+              title="编辑/填色图例"
+              @click="showPainter = true"
+            >
+              <Paintbrush class="h-5 w-5" />
+            </button>
+          </div>
+
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold" style="background: var(--accent-soft); color: var(--accent)">
+                {{ currentState.code }}
+              </span>
+              <span
+                v-if="library.isStateMastered(currentState.id!)"
+                class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+              >
+                <CheckCircle2 class="h-3 w-3" />已掌握
+              </span>
+            </div>
+
+            <h3 class="mt-1.5 text-base font-bold leading-snug" style="color: var(--text-primary)">
+              {{ currentState.name }}
+            </h3>
+            <p class="mt-1 text-xs leading-relaxed" style="color: var(--text-secondary)">
+              {{ currentState.desc || '暂无识别描述' }}
+            </p>
+          </div>
+        </div>
+
+        <!-- Belongs-to Set Chips -->
+        <div class="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+          <span
+            v-for="s in belongsSets"
+            :key="s.id"
+            class="rounded-md px-2 py-0.5 text-[11px]"
+            style="background: var(--bg-surface-muted); color: var(--text-secondary)"
+          >
+            {{ s.name }}
+          </span>
+        </div>
+
+        <!-- State Actions -->
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs" @click="showPainter = true">
+            <Paintbrush class="h-3.5 w-3.5" />编辑图例
+          </button>
+          <button type="button" class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs" @click="openMetaEditor">
+            <Edit3 class="h-3.5 w-3.5" />编辑信息
+          </button>
+
+          <select
+            v-if="availableCustomSets.length > 0"
+            class="cb-btn-ghost rounded-lg px-2 py-1 text-xs outline-none"
+            @change="addToAnotherSet(Number(($event.target as HTMLSelectElement).value)); ($event.target as HTMLSelectElement).value = ''"
+          >
+            <option value="">+ 加入分组...</option>
+            <option v-for="s in availableCustomSets" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </select>
+
+          <button
+            v-if="currentSet?.type === 'custom'"
+            type="button"
+            class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+            @click="removeFromCurrentSet"
+          >
+            <FolderPlus class="h-3.5 w-3.5" />移出本集
+          </button>
+
+          <button
+            type="button"
+            class="ml-auto inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-red-500 hover:bg-red-500/10"
+            @click="deleteStateForever"
+          >
+            <Trash2 class="h-3.5 w-3.5" />删除
+          </button>
+        </div>
+      </div>
+
+      <!-- Formulas Header -->
+      <div class="flex items-center justify-between">
+        <h4 class="text-sm font-semibold" style="color: var(--text-primary)">
+          公式列表（{{ stateFormulas.length }}）
+        </h4>
+        <button
+          type="button"
+          class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+          @click="openAddFormula"
+        >
+          <Plus class="h-3.5 w-3.5" />添加公式
+        </button>
+      </div>
+
+      <!-- Formula Cards -->
+      <div v-if="stateFormulas.length === 0">
+        <EmptyState title="暂无公式" description="点击“添加公式”录入字母公式，系统会自动生成对应的图形动作序列。" />
+      </div>
+      <div v-else class="space-y-3">
+        <div
+          v-for="formula in stateFormulas"
+          :key="formula.id"
+          draggable="true"
+          @dragstart="dragFormulaId = formula.id!"
+          @dragover.prevent
+          @drop.prevent="dropFormula(formula.id!)"
+        >
+          <FormulaCard
+            :formula="formula"
+            :mode="library.activeMode"
+            @toggle-mastered="library.toggleFormulaMastered(formula.id!)"
+            @edit="openEditFormula(formula)"
+            @delete="removeFormula(formula)"
+            @copy="copyFormulaText"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- Legend Painter Modal -->
+    <LegendPainterModal
+      :open="showPainter"
+      :mode="library.activeMode"
+      :initial-image="currentState?.image"
+      :initial-image-type="currentState?.imageType"
+      @close="showPainter = false"
+      @save="saveLegend"
+    />
+
+    <!-- Formula Editor Modal -->
+    <FormulaEditorModal
+      :open="showFormulaEditor"
+      :mode="library.activeMode"
+      :editing-formula="editingFormula"
+      @close="showFormulaEditor = false"
+      @save="saveFormula"
+    />
+
+    <!-- Edit State Meta Modal -->
+    <Teleport to="body">
+      <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showEditMeta = false">
+        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
+          <h3 class="text-base font-semibold">编辑状态信息</h3>
+          <div class="mt-4 space-y-3">
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称</label>
+              <input v-model="metaName" type="text" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
+              <textarea v-model="metaDesc" rows="3" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            </div>
+          </div>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showEditMeta = false">取消</button>
+            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="saveMeta">保存</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </aside>
+</template>
