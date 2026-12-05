@@ -1,6 +1,6 @@
 import type { AppRuntimeInfo, CubebaseElectronAPI } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.5.1'
+const WEB_FALLBACK_VERSION = '0.6.0'
 
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {
@@ -59,7 +59,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI) {
       return window.cubebaseAPI.openExternalUrl(url)
     }
-    if (/^https:\/\/(github\.com\/Kidd-ing\/CubeBase|github\.com\/rdev\/liquid-glass-react|github\.com\/bazingamc\/cubebridge|opensource\.org\/licenses\/MIT)\/?$/.test(url)) {
+    if (/^https:\/\/(github\.com\/Kidd-ing\/CubeBase|github\.com\/bazingamc\/cubebridge|opensource\.org\/licenses\/MIT)\/?$/.test(url)) {
       window.open(url, '_blank', 'noopener,noreferrer')
       return { ok: true }
     }

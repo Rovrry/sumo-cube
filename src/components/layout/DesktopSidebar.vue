@@ -540,7 +540,7 @@ function toggleThemeMode() {
         @click="router.push('/settings')"
       >
         <Settings class="h-4 w-4" />
-        <span>设置、材质与备份</span>
+        <span>设置、主题与备份</span>
       </button>
       <button
         type="button"
@@ -565,7 +565,7 @@ function toggleThemeMode() {
     <!-- Module Modal -->
     <Teleport to="body">
       <Transition name="cb-modal">
-        <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showModuleModal = false">
+        <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showModuleModal = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
             <div class="mt-4 space-y-3">
@@ -603,7 +603,7 @@ function toggleThemeMode() {
     <!-- Set Modal -->
     <Teleport to="body">
       <Transition name="cb-modal">
-        <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showSetModal = false">
+        <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showSetModal = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
             <div class="mt-4 space-y-3">

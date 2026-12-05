@@ -376,7 +376,7 @@ async function handleDrop(targetStateId: number) {
     <!-- Add State Modal -->
     <Teleport to="body">
       <Transition name="cb-modal">
-        <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showAddStateModal = false">
+        <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showAddStateModal = false">
           <div class="cb-glass-modal w-full max-w-md rounded-2xl p-5">
             <div class="flex items-center justify-between border-b pb-3">
               <h3 class="text-base font-semibold">添加新魔方状态</h3>
@@ -410,7 +410,7 @@ async function handleDrop(targetStateId: number) {
     <!-- Batch Add to Set Modal -->
     <Teleport to="body">
       <Transition name="cb-modal">
-        <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showBatchSetModal = false">
+        <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showBatchSetModal = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">将选中状态添加到状态集</h3>
             <div class="mt-4 space-y-1.5">

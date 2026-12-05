@@ -2,7 +2,6 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { RouterView } from 'vue-router'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
-import LiquidGlassDefs from '@/components/common/LiquidGlassDefs.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -38,14 +37,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="cb-app-shell relative flex h-screen w-screen overflow-hidden">
-    <LiquidGlassDefs v-if="settings.surfaceMaterial === 'liquid'" />
-
-    <!-- Single static GPU-cached luminous ambient layer (zero runtime blur/animation cost) -->
-    <div v-if="settings.surfaceMaterial === 'liquid'" class="cb-ambient-wallpaper" aria-hidden="true" />
-
-    <DesktopSidebar class="relative z-10" />
-    <main class="relative z-10 flex h-full min-w-0 flex-1 overflow-hidden">
+  <div class="cb-app-shell flex h-screen w-screen overflow-hidden">
+    <DesktopSidebar />
+    <main class="flex h-full min-w-0 flex-1 overflow-hidden">
       <RouterView v-slot="{ Component }">
         <Transition name="cb-page" mode="out-in">
           <component :is="Component" />

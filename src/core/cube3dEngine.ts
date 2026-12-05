@@ -43,6 +43,33 @@ export interface ProjectedArrow3D {
   depth: number
 }
 
+export interface ProjectedReferenceBadge3D {
+  face: 'F' | 'U' | 'R'
+  label: string
+  hex: string
+  x: number
+  y: number
+  depth: number
+  frontFacing: boolean
+}
+
+export interface ProjectedReferencePlane3D {
+  /** 4 projected corners of the fixed canonical Front (+Z) reference frame */
+  frontFrameQuad: Array<[number, number]>
+  /** True when the canonical Front (+Z) face points toward the camera */
+  frontFacing: boolean
+  /** Camera-space Z depth of the front reference plane center */
+  frontDepth: number
+  /** 4 projected corners of the grounded reference platform beneath the cube */
+  floorPlateQuad: Array<[number, number]>
+  /** 3 projected vertices of the floor triangle pointing along +Z (Front) */
+  floorPointer: Array<[number, number]>
+  /** Projected 2D position for the Front floor reference label */
+  floorLabelPos: [number, number]
+  /** Projected 3D anchor badges for F (正面), U (顶面), and R (右面) */
+  faceBadges: ProjectedReferenceBadge3D[]
+}
+
 export interface ProjectOptions {
   size: 2 | 3
   width: number
@@ -528,4 +555,125 @@ export function projectMoveArrows3D(token: string, opts: ProjectOptions): Projec
       depth: depthSum / pts.length
     }
   ]
+}
+
+/**
+ * Checks whether the current camera orientation matches the canonical algorithm starting view.
+ */
+export function isReferenceOrientationAligned(
+  yaw: number,
+  pitch: number,
+  defaultYaw: number,
+  defaultPitch: number,
+  tolerance = 0.06
+): boolean {
+  let deltaYaw = (yaw - defaultYaw) % (Math.PI * 2)
+  if (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2
+  if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2
+  return Math.abs(deltaYaw) <= tolerance && Math.abs(pitch - defaultPitch) <= tolerance
+}
+
+/**
+ * Projects a fixed world-space reference plane anchored to the canonical algorithm orientation
+ * (Front +Z = Green, Top +Y = Yellow, Right +X = Red) so users never lose Step 1's direction
+ * even after orbiting the 3D cube freely.
+ */
+export function projectReferencePlane3D(opts: ProjectOptions): ProjectedReferencePlane3D {
+  const { size, width, height, yaw, pitch, zoom } = opts
+  const cameraDist = size === 2 ? 6.4 : 8.2
+  const baseScale = Math.min(width, height) * (size === 2 ? 1.55 : 1.38) * Math.max(0.5, Math.min(2.2, zoom))
+  const cx = width / 2
+  const cy = height / 2
+  const ext = size === 2 ? 0.99 : 1.49
+
+  const projectWorld = (w: Vec3): { sx: number; sy: number; z: number } => {
+    const cam = applyCameraRotation(w, yaw, pitch)
+    const denom = Math.max(1.2, cameraDist - cam.z)
+    const f = baseScale / denom
+    return { sx: cx + cam.x * f, sy: cy - cam.y * f, z: cam.z }
+  }
+
+  const isDirFacingCamera = (normal: Vec3, anchor: Vec3): boolean => {
+    const nCam = applyCameraRotation(normal, yaw, pitch)
+    const pCam = applyCameraRotation(anchor, yaw, pitch)
+    const viewVec = { x: -pCam.x, y: -pCam.y, z: cameraDist - pCam.z }
+    return nCam.x * viewVec.x + nCam.y * viewVec.y + nCam.z * viewVec.z > 0
+  }
+
+  // 1. Canonical Front (+Z) reference viewfinder frame hovering cleanly outside the Front face
+  const frameZ = ext + 0.14
+  const frameHalf = ext + 0.08
+  const frontCornersWorld: Vec3[] = [
+    { x: -frameHalf, y: frameHalf, z: frameZ },
+    { x: frameHalf, y: frameHalf, z: frameZ },
+    { x: frameHalf, y: -frameHalf, z: frameZ },
+    { x: -frameHalf, y: -frameHalf, z: frameZ }
+  ]
+  const frontProjected = frontCornersWorld.map(projectWorld)
+  const frontCenterCam = applyCameraRotation({ x: 0, y: 0, z: frameZ }, yaw, pitch)
+  const frontFacing = isDirFacingCamera({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: frameZ })
+
+  // 2. Grounded reference platform beneath the cube with a forward (+Z) direction arrow
+  const floorY = -ext - 0.34
+  const plateHalf = ext + 0.16
+  const floorPlateQuad: Array<[number, number]> = [
+    { x: -plateHalf, y: floorY, z: -plateHalf },
+    { x: plateHalf, y: floorY, z: -plateHalf },
+    { x: plateHalf, y: floorY, z: plateHalf },
+    { x: -plateHalf, y: floorY, z: plateHalf }
+  ].map((p) => {
+    const pr = projectWorld(p)
+    return [pr.sx, pr.sy]
+  })
+
+  const ptrBaseZ = plateHalf + 0.06
+  const ptrTipZ = plateHalf + (size === 2 ? 0.56 : 0.68)
+  const ptrHalfW = size === 2 ? 0.34 : 0.44
+  const floorPointer: Array<[number, number]> = [
+    { x: 0, y: floorY, z: ptrTipZ },
+    { x: -ptrHalfW, y: floorY, z: ptrBaseZ },
+    { x: ptrHalfW, y: floorY, z: ptrBaseZ }
+  ].map((p) => {
+    const pr = projectWorld(p)
+    return [pr.sx, pr.sy]
+  })
+
+  const labelPr = projectWorld({ x: 0, y: floorY, z: ptrTipZ + 0.32 })
+
+  // 3. World-space 3D reference badges for F (正面), U (顶面), R (右面) placed cleanly outside stickers
+  const outOffset = ext + (size === 2 ? 0.68 : 0.86)
+  const badgeDefs: Array<{ face: 'F' | 'U' | 'R'; label: string; hex: string; pos: Vec3; normal: Vec3 }> = [
+    {
+      face: 'F',
+      label: 'F 正面',
+      hex: FACE_HEX.F,
+      pos: { x: -ext * 0.42, y: -ext * 0.55, z: outOffset },
+      normal: { x: 0, y: 0, z: 1 }
+    },
+    { face: 'U', label: 'U 顶面', hex: '#CA8A04', pos: { x: 0, y: outOffset, z: 0 }, normal: { x: 0, y: 1, z: 0 } },
+    { face: 'R', label: 'R 右面', hex: FACE_HEX.R, pos: { x: outOffset, y: 0, z: 0 }, normal: { x: 1, y: 0, z: 0 } }
+  ]
+
+  const faceBadges: ProjectedReferenceBadge3D[] = badgeDefs.map((b) => {
+    const pr = projectWorld(b.pos)
+    return {
+      face: b.face,
+      label: b.label,
+      hex: b.hex,
+      x: pr.sx,
+      y: pr.sy,
+      depth: pr.z,
+      frontFacing: isDirFacingCamera(b.normal, b.pos)
+    }
+  })
+
+  return {
+    frontFrameQuad: frontProjected.map((p) => [p.sx, p.sy]),
+    frontFacing,
+    frontDepth: frontCenterCam.z,
+    floorPlateQuad,
+    floorPointer,
+    floorLabelPos: [labelPr.sx, labelPr.sy],
+    faceBadges
+  }
 }

@@ -140,7 +140,7 @@ function handleSave() {
     <Transition name="cb-modal">
       <div
         v-if="open"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
         @click.self="emit('close')"
       >
       <div class="cb-glass-modal w-full max-w-lg rounded-2xl p-5">

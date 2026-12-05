@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { Download, RefreshCw, RotateCcw, Save, Trash2, Upload } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, getModeLetters } from '@/config/cubeModes'
-import { LIQUID_GLASS_PRESET_LIST } from '@/core/liquidGlassShader'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -176,10 +175,10 @@ async function handleResetLetterIcon(letter: string) {
         </p>
       </div>
 
-      <!-- Theme, Material & Accent -->
+      <!-- Theme & Accent -->
       <section class="cb-surface rounded-xl p-5">
-        <h2 class="text-sm font-semibold">外观、液态玻璃材质与配色主题</h2>
-        <div class="mt-4 grid gap-5 md:grid-cols-2">
+        <h2 class="text-sm font-semibold">外观与配色主题</h2>
+        <div class="mt-4 space-y-5">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-secondary)">界面明暗模式</div>
             <div class="mt-2 flex flex-wrap gap-2">
@@ -219,64 +218,6 @@ async function handleResetLetterIcon(letter: string) {
           </div>
 
           <div>
-            <div class="text-xs font-medium" style="color: var(--text-secondary)">界面表面材质</div>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                data-testid="material-liquid-btn"
-                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.surfaceMaterial === 'liquid' ? 'cb-btn-primary' : 'cb-btn-ghost'"
-                @click="settings.setSurfaceMaterial('liquid')"
-              >
-                液态玻璃 Liquid Glass
-              </button>
-              <button
-                type="button"
-                data-testid="material-classic-btn"
-                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.surfaceMaterial === 'classic' ? 'cb-btn-primary' : 'cb-btn-ghost'"
-                @click="settings.setSurfaceMaterial('classic')"
-              >
-                经典雾面 Classic
-              </button>
-            </div>
-          </div>
-
-          <div v-if="settings.surfaceMaterial === 'liquid'" class="md:col-span-2">
-            <div class="text-xs font-medium" style="color: var(--text-secondary)">
-              苹果液态玻璃折射强度（光学透镜 + 镜面棱边高光）
-            </div>
-            <div class="mt-2 grid gap-2 sm:grid-cols-3">
-              <button
-                v-for="preset in LIQUID_GLASS_PRESET_LIST"
-                :key="preset.id"
-                type="button"
-                :data-testid="`glass-intensity-${preset.id}`"
-                class="rounded-xl border px-3.5 py-2.5 text-left transition-all"
-                :class="settings.glassIntensity === preset.id ? 'cb-glass-active-tab' : 'cb-btn-ghost'"
-                :style="{
-                  borderColor: settings.glassIntensity === preset.id ? 'var(--accent)' : undefined
-                }"
-                @click="settings.setGlassIntensity(preset.id)"
-              >
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-semibold" style="color: var(--text-primary)">{{ preset.label }}</span>
-                  <span
-                    v-if="preset.id === 'apple'"
-                    class="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                    style="background: var(--accent-soft); color: var(--accent)"
-                  >
-                    推荐
-                  </span>
-                </div>
-                <p class="mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
-                  {{ preset.desc }}
-                </p>
-              </button>
-            </div>
-          </div>
-
-          <div class="md:col-span-2">
             <div class="text-xs font-medium" style="color: var(--text-secondary)">强调色</div>
             <div class="mt-2 flex flex-wrap gap-2">
               <button

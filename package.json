@@ -1,6 +1,6 @@
 {
   "name": "cubebase-linux",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Open-source offline Rubik's Cube algorithm library for Linux desktop, inspired by Kidd-ing/CubeBase",
   "license": "MIT",
   "author": "CubeBase Linux Contributors",

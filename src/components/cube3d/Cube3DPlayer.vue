@@ -3,12 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Box,
   Compass,
+  Crosshair,
+  Lock,
   Pause,
   Play,
   Repeat,
   RotateCcw,
   SkipBack,
   SkipForward,
+  Unlock,
   ZoomIn,
   ZoomOut
 } from 'lucide-vue-next'
@@ -17,9 +20,13 @@ import {
   applyMoveToCubies,
   buildCaseCubiesFromFormula,
   createSolvedCubies,
+  easeInOutCubic,
+  isReferenceOrientationAligned,
   projectCubiesToQuads,
   projectMoveArrows3D,
-  type Cubie3D
+  projectReferencePlane3D,
+  type Cubie3D,
+  type ProjectedReferenceBadge3D
 } from '@/core/cube3dEngine'
 import { useSettingStore } from '@/stores/settingStore'
 import type { Cube3dStageSize, CubeMode } from '@/types/domain'
@@ -59,10 +66,16 @@ const stageWrapRef = ref<HTMLDivElement | null>(null)
 const startFromSolved = ref(props.isScramble)
 const loopEnabled = ref(false)
 const showDirectionArrows = ref(true)
+const showReferencePlane = ref(true)
+const lockReferenceView = ref(false)
 const isPlaying = ref(false)
 const stepIndex = ref(0) // number of completed moves [0..moves.length]
 const yaw = ref(DEFAULT_YAW)
 const pitch = ref(DEFAULT_PITCH)
+
+const isViewDrifted = computed(
+  () => !isReferenceOrientationAligned(yaw.value, pitch.value, DEFAULT_YAW, DEFAULT_PITCH)
+)
 
 const cubies = ref<Cubie3D[]>(createSolvedCubies(3))
 const activeAnim = ref<{
@@ -76,10 +89,18 @@ const activeAnim = ref<{
 
 let rafId: number | null = null
 let interactiveRafId: number | null = null
+let cameraResetRafId: number | null = null
 let resizeObserver: ResizeObserver | null = null
 let draggingOrbit = false
 let lastPointerX = 0
 let lastPointerY = 0
+
+function stopCameraResetAnim() {
+  if (cameraResetRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(cameraResetRafId)
+    cameraResetRafId = null
+  }
+}
 
 function scheduleInteractiveRender() {
   if (interactiveRafId !== null) return
@@ -120,6 +141,7 @@ function stopLoop() {
     cancelAnimationFrame(interactiveRafId)
     interactiveRafId = null
   }
+  stopCameraResetAnim()
 }
 
 function renderCanvas() {
@@ -162,7 +184,7 @@ function renderCanvas() {
   ctx.ellipse(cssW / 2, cssH * 0.84, Math.max(10, shadowRx), Math.max(4, shadowRy), 0, 0, Math.PI * 2)
   ctx.fill()
 
-  const quads = projectCubiesToQuads(cubies.value, {
+  const projOpts = {
     size: cubeSize.value,
     width: cssW,
     height: cssH,
@@ -172,7 +194,130 @@ function renderCanvas() {
     activeMove: activeAnim.value
       ? { token: activeAnim.value.token, progress: activeAnim.value.progress }
       : null
-  })
+  }
+
+  const refPlane = showReferencePlane.value ? projectReferencePlane3D(projOpts) : null
+  const isDark = settings.themeMode === 'dark'
+
+  const drawFrontReferenceBrackets = (pts: Array<[number, number]>, frontFacing: boolean) => {
+    if (pts.length !== 4) return
+    ctx.save()
+    ctx.strokeStyle = frontFacing ? '#10B981' : isDark ? 'rgba(16, 185, 129, 0.4)' : 'rgba(16, 185, 129, 0.45)'
+    ctx.lineWidth = frontFacing ? 2.4 : 1.5
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    if (!frontFacing) {
+      ctx.setLineDash([5, 5])
+      ctx.beginPath()
+      ctx.moveTo(pts[0][0], pts[0][1])
+      ctx.lineTo(pts[1][0], pts[1][1])
+      ctx.lineTo(pts[2][0], pts[2][1])
+      ctx.lineTo(pts[3][0], pts[3][1])
+      ctx.closePath()
+      ctx.stroke()
+      ctx.restore()
+      return
+    }
+    // Crisp corner viewfinder brackets framing the canonical Front (F) face without occluding stickers
+    const frac = 0.22
+    for (let i = 0; i < 4; i++) {
+      const curr = pts[i]
+      const prev = pts[(i + 3) % 4]
+      const next = pts[(i + 1) % 4]
+      const p1x = curr[0] + (prev[0] - curr[0]) * frac
+      const p1y = curr[1] + (prev[1] - curr[1]) * frac
+      const p2x = curr[0] + (next[0] - curr[0]) * frac
+      const p2y = curr[1] + (next[1] - curr[1]) * frac
+      ctx.beginPath()
+      ctx.moveTo(p1x, p1y)
+      ctx.lineTo(curr[0], curr[1])
+      ctx.lineTo(p2x, p2y)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  const drawReferenceBadge = (badge: ProjectedReferenceBadge3D) => {
+    ctx.save()
+    ctx.globalAlpha = badge.frontFacing ? 0.96 : 0.38
+    ctx.font = '700 10.5px "Noto Sans SC", "Inter", system-ui, sans-serif'
+    const textW = ctx.measureText(badge.label).width
+    const dotSpace = 10
+    const padX = 6
+    const pillW = textW + dotSpace + padX * 2
+    const pillH = 19
+    const bx = badge.x - pillW / 2
+    const by = badge.y - pillH / 2
+
+    ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)'
+    ctx.strokeStyle = badge.face === 'F' ? '#10B981' : isDark ? 'rgba(148, 163, 184, 0.4)' : 'rgba(100, 116, 139, 0.35)'
+    ctx.lineWidth = badge.face === 'F' ? 1.5 : 1
+    ctx.beginPath()
+    if (ctx.roundRect) ctx.roundRect(bx, by, pillW, pillH, 6)
+    else ctx.rect(bx, by, pillW, pillH)
+    ctx.fill()
+    ctx.stroke()
+
+    // Color dot
+    ctx.fillStyle = badge.hex
+    ctx.beginPath()
+    ctx.arc(bx + padX + 3, badge.y, 3.2, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Label text
+    ctx.fillStyle = isDark ? '#F8FAFC' : '#0F172A'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(badge.label, bx + padX + dotSpace, badge.y + 0.5)
+    ctx.restore()
+  }
+
+  // Draw grounded reference stage platform + Front direction triangle arrow beneath the cube
+  if (refPlane) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(refPlane.floorPlateQuad[0][0], refPlane.floorPlateQuad[0][1])
+    for (let i = 1; i < refPlane.floorPlateQuad.length; i++) {
+      ctx.lineTo(refPlane.floorPlateQuad[i][0], refPlane.floorPlateQuad[i][1])
+    }
+    ctx.closePath()
+    ctx.fillStyle = isDark ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.07)'
+    ctx.fill()
+    ctx.strokeStyle = isDark ? 'rgba(16, 185, 129, 0.34)' : 'rgba(16, 185, 129, 0.36)'
+    ctx.lineWidth = 1.2
+    ctx.setLineDash([4, 4])
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // Bold Front (+Z) triangle pointer on floor mat
+    ctx.beginPath()
+    ctx.moveTo(refPlane.floorPointer[0][0], refPlane.floorPointer[0][1])
+    ctx.lineTo(refPlane.floorPointer[1][0], refPlane.floorPointer[1][1])
+    ctx.lineTo(refPlane.floorPointer[2][0], refPlane.floorPointer[2][1])
+    ctx.closePath()
+    ctx.fillStyle = '#10B981'
+    ctx.fill()
+    ctx.strokeStyle = isDark ? '#0F172A' : '#FFFFFF'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+
+    ctx.font = '700 10px "Noto Sans SC", "Inter", system-ui, sans-serif'
+    ctx.fillStyle = isDark ? '#34D399' : '#047857'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('正面朝向', refPlane.floorLabelPos[0], refPlane.floorLabelPos[1])
+    ctx.restore()
+
+    // Draw back-facing badges and back-side front frame behind the cube
+    for (const b of refPlane.faceBadges) {
+      if (!b.frontFacing) drawReferenceBadge(b)
+    }
+    if (!refPlane.frontFacing) {
+      drawFrontReferenceBrackets(refPlane.frontFrameQuad, false)
+    }
+  }
+
+  const quads = projectCubiesToQuads(cubies.value, projOpts)
 
   for (const q of quads) {
     ctx.beginPath()
@@ -187,6 +332,16 @@ function renderCanvas() {
     ctx.lineWidth = q.strokeWidth
     ctx.lineJoin = 'round'
     ctx.stroke()
+  }
+
+  // Draw camera-facing Front reference viewfinder frame & F/U/R badges in front of the cube
+  if (refPlane) {
+    if (refPlane.frontFacing) {
+      drawFrontReferenceBrackets(refPlane.frontFrameQuad, true)
+    }
+    for (const b of refPlane.faceBadges) {
+      if (b.frontFacing) drawReferenceBadge(b)
+    }
   }
 
   // Draw 3D turn direction arrow overlay for active move (or subtle preview of upcoming move)
@@ -386,11 +541,61 @@ function jumpToStep(targetCount: number) {
   renderCanvas()
 }
 
+function resetReferenceView(animate = true) {
+  stopCameraResetAnim()
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)
+  if (!animate || isJsdom || typeof requestAnimationFrame === 'undefined') {
+    yaw.value = DEFAULT_YAW
+    pitch.value = DEFAULT_PITCH
+    renderCanvas()
+    return
+  }
+
+  const startYaw = yaw.value
+  const startPitch = pitch.value
+  // Shortest angular path back to DEFAULT_YAW
+  let deltaYaw = (DEFAULT_YAW - startYaw) % (Math.PI * 2)
+  if (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2
+  if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2
+  const deltaPitch = DEFAULT_PITCH - startPitch
+
+  if (Math.abs(deltaYaw) < 0.002 && Math.abs(deltaPitch) < 0.002) {
+    yaw.value = DEFAULT_YAW
+    pitch.value = DEFAULT_PITCH
+    renderCanvas()
+    return
+  }
+
+  const t0 = performance.now()
+  const duration = 220
+  const step = (now: number) => {
+    const p = Math.min(1, (now - t0) / duration)
+    const eased = easeInOutCubic(p)
+    yaw.value = startYaw + deltaYaw * eased
+    pitch.value = startPitch + deltaPitch * eased
+    renderCanvas()
+    if (p < 1) {
+      cameraResetRafId = requestAnimationFrame(step)
+    } else {
+      yaw.value = DEFAULT_YAW
+      pitch.value = DEFAULT_PITCH
+      cameraResetRafId = null
+      renderCanvas()
+    }
+  }
+  cameraResetRafId = requestAnimationFrame(step)
+}
+
+function toggleLockReferenceView() {
+  lockReferenceView.value = !lockReferenceView.value
+  if (lockReferenceView.value && isViewDrifted.value) {
+    resetReferenceView(true)
+  }
+}
+
 function resetCamera() {
-  yaw.value = DEFAULT_YAW
-  pitch.value = DEFAULT_PITCH
   settings.setCube3dZoom(1.0)
-  renderCanvas()
+  resetReferenceView(true)
 }
 
 function adjustZoom(delta: number) {
@@ -399,6 +604,8 @@ function adjustZoom(delta: number) {
 }
 
 function onPointerDown(e: PointerEvent) {
+  if (lockReferenceView.value) return
+  stopCameraResetAnim()
   draggingOrbit = true
   lastPointerX = e.clientX
   lastPointerY = e.clientY
@@ -406,7 +613,7 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
-  if (!draggingOrbit) return
+  if (!draggingOrbit || lockReferenceView.value) return
   const dx = e.clientX - lastPointerX
   const dy = e.clientY - lastPointerY
   lastPointerX = e.clientX
@@ -481,7 +688,55 @@ defineExpose({
         </span>
       </div>
 
-      <div v-if="isSupported3D" class="flex items-center gap-1.5">
+      <div v-if="isSupported3D" class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          data-testid="cube3d-ref-toggle"
+          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          :style="
+            showReferencePlane
+              ? { background: 'rgba(16, 185, 129, 0.14)', color: '#059669', borderColor: '#10B981' }
+              : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+          "
+          title="在 3D 魔方周围显示固定正面 F / 顶面 U / 右面 R 参考方向"
+          @click="showReferencePlane = !showReferencePlane; renderCanvas()"
+        >
+          参考面
+        </button>
+
+        <button
+          type="button"
+          data-testid="cube3d-lock-view-btn"
+          class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          :style="
+            lockReferenceView
+              ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+              : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+          "
+          title="锁定当前参考面视角，防止误拖动丢失公式起点方向"
+          @click="toggleLockReferenceView"
+        >
+          <Lock v-if="lockReferenceView" class="h-3 w-3" />
+          <Unlock v-else class="h-3 w-3" />
+          <span>{{ lockReferenceView ? '已锁定' : '锁定视角' }}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="cube3d-reset-ref-btn"
+          class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          :style="
+            isViewDrifted
+              ? { background: 'rgba(245, 158, 11, 0.16)', color: '#D97706', borderColor: '#F59E0B' }
+              : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+          "
+          title="一键平滑复原到公式默认起始参考面视角（正面 F 绿 · 顶面 U 黄）"
+          @click="resetReferenceView(true)"
+        >
+          <Crosshair class="h-3 w-3" />
+          <span>复原参考面</span>
+        </button>
+
         <button
           type="button"
           data-testid="cube3d-arrow-toggle"
@@ -549,21 +804,30 @@ defineExpose({
         <canvas
           ref="canvasRef"
           data-testid="cube3d-canvas"
-          class="h-full w-full cursor-grab active:cursor-grabbing"
+          class="h-full w-full"
+          :class="lockReferenceView ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
           @pointercancel="onPointerUp"
           @wheel="onWheelZoom"
-          @dblclick="resetCamera"
+          @dblclick="resetReferenceView(true)"
         />
 
-        <!-- Floating Hint & Step Badge -->
+        <!-- Top-Left Fixed Canonical Orientation Legend -->
         <div
-          class="cb-glass-pill pointer-events-none absolute left-2.5 top-2 rounded-lg px-2 py-0.5 text-[10px]"
-          style="color: var(--text-muted)"
+          class="cb-glass-pill pointer-events-none absolute left-2.5 top-2 flex items-center gap-2 rounded-lg px-2 py-1 text-[10px]"
+          style="color: var(--text-secondary)"
         >
-          拖拽 360° 旋转 · 滚轮缩放
+          <span class="inline-flex items-center gap-1 font-medium">
+            <span class="h-2 w-2 rounded-full bg-emerald-500" />正面 F
+          </span>
+          <span class="inline-flex items-center gap-1 font-medium">
+            <span class="h-2 w-2 rounded-full bg-yellow-400" />顶面 U
+          </span>
+          <span class="inline-flex items-center gap-1 font-medium">
+            <span class="h-2 w-2 rounded-full bg-red-500" />右面 R
+          </span>
         </div>
 
         <div
@@ -573,6 +837,26 @@ defineExpose({
           <span v-if="activeAnim">执行中：{{ activeAnim.token }}</span>
           <span v-else-if="moves.length > 0">{{ stepIndex }} / {{ moves.length }} 步</span>
           <span v-else>就绪</span>
+        </div>
+
+        <!-- Bottom-Left Orientation Alignment Status / One-Click Reset Reference Banner -->
+        <button
+          v-if="isViewDrifted"
+          type="button"
+          data-testid="cube3d-reset-ref-banner"
+          class="absolute bottom-2 left-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/70 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-600 shadow-sm transition-colors hover:bg-amber-500/25 dark:text-amber-300"
+          @click="resetReferenceView(true)"
+        >
+          <Crosshair class="h-3.5 w-3.5" />
+          <span>视角已偏移 · 一键复原参考面</span>
+        </button>
+        <div
+          v-else
+          class="cb-glass-pill pointer-events-none absolute bottom-2 left-2.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px]"
+          style="color: var(--text-muted)"
+        >
+          <Lock v-if="lockReferenceView" class="h-3 w-3 text-emerald-500" />
+          <span>{{ lockReferenceView ? '已锁定参考面视角 · 滚轮可缩放' : '已对准参考面 · 拖拽旋转 / 双击复原' }}</span>
         </div>
 
         <!-- Floating Zoom & Reset Controls -->

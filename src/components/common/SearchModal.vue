@@ -61,7 +61,7 @@ function selectState(stateId: number) {
     <Transition name="cb-modal">
       <div
         v-if="ui.searchOpen"
-        class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-20 backdrop-blur-sm"
+        class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4 pt-20"
         @click.self="ui.searchOpen = false"
       >
       <div class="cb-glass-modal w-full max-w-xl overflow-hidden rounded-2xl">

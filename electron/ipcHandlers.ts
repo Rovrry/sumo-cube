@@ -4,7 +4,6 @@ import type { App, Dialog, IpcMain, Shell } from 'electron'
 
 const ALLOWED_EXTERNAL_URLS = new Set([
   'https://github.com/Kidd-ing/CubeBase',
-  'https://github.com/rdev/liquid-glass-react',
   'https://github.com/bazingamc/cubebridge',
   'https://opensource.org/licenses/MIT'
 ])

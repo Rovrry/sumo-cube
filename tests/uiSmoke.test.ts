@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
@@ -10,7 +10,6 @@ import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import DeveloperView from '@/views/DeveloperView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
-import LiquidGlassDefs from '@/components/common/LiquidGlassDefs.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -208,11 +207,6 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('纯白')
     expect(wrapper.text()).not.toContain('纯黑')
-
-    const settings = useSettingStore()
-    expect(settings.surfaceMaterial).toBe('liquid')
-    settings.setSurfaceMaterial('classic')
-    expect(settings.surfaceMaterial).toBe('classic')
   })
 
   it('DeveloperView renders CubeBridge reserved slot and AboutView renders Linux uninstall guide', async () => {
@@ -228,44 +222,48 @@ describe('UI component smoke tests', () => {
     expect(aboutWrapper.find('[data-testid="uninstall-guide"]').exists()).toBe(true)
     expect(aboutWrapper.text()).toContain('sudo apt remove -y cubebase-linux')
     expect(aboutWrapper.text()).toContain('sudo apt purge')
-    expect(aboutWrapper.text()).toContain('liquid-glass-react')
+    expect(aboutWrapper.text()).not.toContain('liquid-glass-react')
   })
 
-  it('LiquidGlassDefs uses fast single-pass refraction by default without global pointermove thrashing, and enables RGB dispersion in vivid mode', async () => {
+  it('Cube3DPlayer provides fixed reference orientation controls, view lock, and one-click reference reset, while SettingsView has no Liquid Glass toggles', async () => {
     localStorage.clear()
-    const addListenerSpy = vi.spyOn(window, 'addEventListener')
     const pinia = createPinia()
     setActivePinia(pinia)
-    const settings = useSettingStore()
 
-    expect(settings.surfaceMaterial).toBe('liquid')
-    expect(settings.glassIntensity).toBe('apple')
-    const wrapper = mount(LiquidGlassDefs, { global: { plugins: [pinia] } })
+    const wrapper = mount(Cube3DPlayer, {
+      props: {
+        formula: "R U R' U'",
+        mode: '3x3'
+      },
+      global: { plugins: [pinia] }
+    })
 
-    // Must NOT attach global window pointermove listener that mutates root CSS vars on every mouse tick
-    const pointerMoveCalls = addListenerSpy.mock.calls.filter(([evt]) => evt === 'pointermove')
-    expect(pointerMoveCalls.length).toBe(0)
-    addListenerSpy.mockRestore()
+    expect(wrapper.find('button[data-testid="cube3d-ref-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('button[data-testid="cube3d-reset-ref-btn"]').exists()).toBe(true)
+    expect(wrapper.find('button[data-testid="cube3d-lock-view-btn"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('正面 F')
 
-    const filter = wrapper.find('filter#cb-liquid-refract')
-    expect(filter.exists()).toBe(true)
-    // Default 'apple' preset uses fast 1-pass meniscus displacement for 60fps+ smoothness
-    expect(wrapper.findAll('feDisplacementMap').length).toBe(1)
+    // Simulate dragging away from default orientation -> drifted alert banner appears
+    const canvas = wrapper.find('canvas[data-testid="cube3d-canvas"]')
+    await canvas.trigger('pointerdown', { clientX: 100, clientY: 100, pointerId: 1 })
+    await canvas.trigger('pointermove', { clientX: 210, clientY: 140, pointerId: 1 })
+    await canvas.trigger('pointerup', { clientX: 210, clientY: 140, pointerId: 1 })
+    expect(wrapper.find('button[data-testid="cube3d-reset-ref-banner"]').exists()).toBe(true)
 
-    const initialScale = Number(wrapper.find('feDisplacementMap').attributes('scale'))
-    settings.setGlassIntensity('vivid')
-    await flushPromises()
-    // 'vivid' preset upgrades to 3-channel RGB chromatic dispersion
-    expect(wrapper.findAll('feDisplacementMap').length).toBe(3)
-    expect(wrapper.findAll('feBlend[mode="screen"]').length).toBe(2)
-    const vividScale = Number(wrapper.find('feDisplacementMap').attributes('scale'))
-    expect(vividScale).toBeGreaterThan(initialScale)
-    expect(document.documentElement.getAttribute('data-glass-intensity')).toBe('vivid')
+    // Clicking one-click reset reference restores canonical orientation and hides drift banner
+    await wrapper.find('button[data-testid="cube3d-reset-ref-banner"]').trigger('click')
+    expect(wrapper.find('button[data-testid="cube3d-reset-ref-banner"]').exists()).toBe(false)
 
+    // Locking view prevents subsequent pointer drags from rotating away
+    await wrapper.find('button[data-testid="cube3d-lock-view-btn"]').trigger('click')
+    await canvas.trigger('pointerdown', { clientX: 100, clientY: 100, pointerId: 2 })
+    await canvas.trigger('pointermove', { clientX: 240, clientY: 180, pointerId: 2 })
+    await canvas.trigger('pointerup', { clientX: 240, clientY: 180, pointerId: 2 })
+    expect(wrapper.find('button[data-testid="cube3d-reset-ref-banner"]').exists()).toBe(false)
+
+    // SettingsView must no longer expose Liquid Glass toggles
     const settingsWrapper = mount(SettingsView, { global: { plugins: [pinia] } })
     await flushPromises()
-    await settingsWrapper.find('button[data-testid="glass-intensity-subtle"]').trigger('click')
-    expect(settings.glassIntensity).toBe('subtle')
-    expect(wrapper.findAll('feDisplacementMap').length).toBe(1)
+    expect(settingsWrapper.text()).not.toContain('液态玻璃')
   })
 })

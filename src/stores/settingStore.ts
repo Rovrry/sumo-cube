@@ -8,17 +8,13 @@ import type {
   AccentTheme,
   Cube3dStageSize,
   CubeMode,
-  GlassIntensity,
   GraphicScale,
   LetterImageRecord,
-  SurfaceMaterial,
   ThemeMode
 } from '@/types/domain'
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
 const ACCENT_KEY = 'cubebase-accent-theme'
-const MATERIAL_KEY = 'cubebase-surface-material'
-const GLASS_INTENSITY_KEY = 'cubebase-glass-intensity'
 const GRAPHIC_SCALE_KEY = 'cubebase-graphic-scale'
 const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
 const CUBE3D_SPEED_KEY = 'cubebase-3d-speed'
@@ -26,8 +22,6 @@ const CUBE3D_ZOOM_KEY = 'cubebase-3d-zoom'
 const CUBE3D_STAGE_KEY = 'cubebase-3d-stage'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
-const VALID_MATERIALS: SurfaceMaterial[] = ['liquid', 'classic']
-const VALID_GLASS_INTENSITIES: GlassIntensity[] = ['subtle', 'apple', 'vivid']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
 
@@ -58,8 +52,6 @@ function readStoredNumber(key: string, min: number, max: number, fallback: numbe
 export const useSettingStore = defineStore('setting', () => {
   const themeMode = ref<ThemeMode>(readStored(THEME_MODE_KEY, ['light', 'dark'] as const, 'light'))
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
-  const surfaceMaterial = ref<SurfaceMaterial>(readStored(MATERIAL_KEY, VALID_MATERIALS, 'liquid'))
-  const glassIntensity = ref<GlassIntensity>(readStored(GLASS_INTENSITY_KEY, VALID_GLASS_INTENSITIES, 'apple'))
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
   const detailPaneWidth = ref<number>(readStoredWidth())
   const detailExpanded = ref<boolean>(false)
@@ -73,20 +65,8 @@ export const useSettingStore = defineStore('setting', () => {
     const root = document.documentElement
     root.setAttribute('data-theme-mode', themeMode.value)
     root.setAttribute('data-accent', accentTheme.value)
-    root.setAttribute('data-material', surfaceMaterial.value)
-    root.setAttribute('data-glass-intensity', glassIntensity.value)
-  }
-
-  function setSurfaceMaterial(material: SurfaceMaterial) {
-    surfaceMaterial.value = material
-    if (typeof localStorage !== 'undefined') localStorage.setItem(MATERIAL_KEY, material)
-    applyThemeToDocument()
-  }
-
-  function setGlassIntensity(intensity: GlassIntensity) {
-    glassIntensity.value = intensity
-    if (typeof localStorage !== 'undefined') localStorage.setItem(GLASS_INTENSITY_KEY, intensity)
-    applyThemeToDocument()
+    root.removeAttribute('data-material')
+    root.removeAttribute('data-glass-intensity')
   }
 
   function setThemeMode(mode: ThemeMode) {
@@ -197,8 +177,6 @@ export const useSettingStore = defineStore('setting', () => {
   return {
     themeMode,
     accentTheme,
-    surfaceMaterial,
-    glassIntensity,
     graphicScale,
     detailPaneWidth,
     detailExpanded,
@@ -209,8 +187,6 @@ export const useSettingStore = defineStore('setting', () => {
     applyThemeToDocument,
     setThemeMode,
     setAccentTheme,
-    setSurfaceMaterial,
-    setGlassIntensity,
     applyMonochromePreset,
     setGraphicScale,
     setDetailPaneWidth,
