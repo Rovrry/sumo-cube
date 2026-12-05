@@ -75,10 +75,23 @@ const activeAnim = ref<{
 } | null>(null)
 
 let rafId: number | null = null
+let interactiveRafId: number | null = null
 let resizeObserver: ResizeObserver | null = null
 let draggingOrbit = false
 let lastPointerX = 0
 let lastPointerY = 0
+
+function scheduleInteractiveRender() {
+  if (interactiveRafId !== null) return
+  if (typeof requestAnimationFrame === 'undefined') {
+    renderCanvas()
+    return
+  }
+  interactiveRafId = requestAnimationFrame(() => {
+    interactiveRafId = null
+    renderCanvas()
+  })
+}
 
 function computeInitialCubies(): Cubie3D[] {
   if (!isSupported3D.value) return createSolvedCubies(3)
@@ -102,6 +115,10 @@ function stopLoop() {
   if (rafId !== null) {
     cancelAnimationFrame(rafId)
     rafId = null
+  }
+  if (interactiveRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(interactiveRafId)
+    interactiveRafId = null
   }
 }
 
@@ -396,7 +413,7 @@ function onPointerMove(e: PointerEvent) {
   lastPointerY = e.clientY
   yaw.value += dx * 0.011
   pitch.value = Math.max(-1.35, Math.min(1.35, pitch.value + dy * 0.011))
-  renderCanvas()
+  scheduleInteractiveRender()
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -407,7 +424,8 @@ function onPointerUp(e: PointerEvent) {
 function onWheelZoom(e: WheelEvent) {
   e.preventDefault()
   const delta = e.deltaY < 0 ? 0.1 : -0.1
-  adjustZoom(delta)
+  settings.setCube3dZoom(settings.cube3dZoom + delta)
+  scheduleInteractiveRender()
 }
 
 function toggleStartMode() {
@@ -436,7 +454,7 @@ onMounted(async () => {
   await nextTick()
   renderCanvas()
   if (typeof ResizeObserver !== 'undefined' && stageWrapRef.value) {
-    resizeObserver = new ResizeObserver(() => renderCanvas())
+    resizeObserver = new ResizeObserver(() => scheduleInteractiveRender())
     resizeObserver.observe(stageWrapRef.value)
   }
 })
@@ -453,7 +471,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="cb-surface overflow-hidden rounded-xl">
+  <div class="cb-surface cb-cube3d-surface overflow-hidden rounded-2xl">
     <!-- Top Header -->
     <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
       <div class="flex min-w-0 items-center gap-2">

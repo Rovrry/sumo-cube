@@ -74,11 +74,12 @@ function handleSubmit() {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-      @click.self="emit('close')"
-    >
+    <Transition name="cb-modal">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        @click.self="emit('close')"
+      >
       <div class="cb-glass-modal cb-scroll max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl p-5">
         <div class="flex items-center justify-between border-b pb-3">
           <h3 class="text-base font-semibold" style="color: var(--text-primary)">
@@ -172,5 +173,6 @@ function handleSubmit() {
         </div>
       </div>
     </div>
+    </Transition>
   </Teleport>
 </template>

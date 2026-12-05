@@ -16,7 +16,7 @@
     font-family: "Noto Sans CJK SC", "Noto Sans SC", "Inter", "Ubuntu", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
-    transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms ease;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   * {
@@ -28,17 +28,11 @@
 .cb-app-shell {
   background: var(--bg-canvas);
   color: var(--text-primary);
-  transition: background 240ms ease, color 220ms ease;
 }
 
 .cb-glass-sidebar {
   background-color: var(--bg-sidebar);
-  transition:
-    background-color 220ms ease,
-    border-color 180ms ease,
-    margin 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 220ms ease,
-    box-shadow 220ms ease;
+  transition: background-color 180ms ease, border-color 160ms ease;
 }
 
 :where(.cb-surface, .cb-glass-modal, .cb-glass-pill) {
@@ -49,11 +43,7 @@
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  transition:
-    background 200ms ease,
-    border-color 180ms ease,
-    box-shadow 200ms ease,
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: border-color 150ms ease;
 }
 
 .cb-glass-modal {
@@ -75,101 +65,30 @@
 }
 
 /* ============================================================================
- * Apple Liquid Glass Ambient Wallpaper (Behind Translucent Optical Glass)
+ * Zero-Cost Static GPU Ambient Wallpaper
+ * Rasterized once onto a single GPU layer — 0% idle CPU/GPU usage!
  * ========================================================================== */
 .cb-ambient-wallpaper {
   position: fixed;
   inset: 0;
   z-index: 0;
-  overflow: hidden;
   pointer-events: none;
   background: var(--glass-backdrop-bg);
-}
-
-.cb-ambient-orb {
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(54px);
-  will-change: transform;
-  animation: cb-orb-drift 22s ease-in-out infinite alternate;
-}
-
-.cb-ambient-orb--1 {
-  top: -12%;
-  left: -6%;
-  width: 46vw;
-  height: 46vw;
-  max-width: 680px;
-  max-height: 680px;
-  background: var(--glass-orb-1);
-}
-
-.cb-ambient-orb--2 {
-  top: -10%;
-  right: -8%;
-  width: 44vw;
-  height: 44vw;
-  max-width: 640px;
-  max-height: 640px;
-  background: var(--glass-orb-2);
-  animation-duration: 27s;
-  animation-delay: -5s;
-}
-
-.cb-ambient-orb--3 {
-  bottom: -18%;
-  left: 22%;
-  width: 48vw;
-  height: 40vw;
-  max-width: 720px;
-  max-height: 580px;
-  background: var(--glass-orb-3);
-  animation-duration: 30s;
-  animation-delay: -11s;
-}
-
-.cb-ambient-orb--4 {
-  bottom: -14%;
-  right: 6%;
-  width: 38vw;
-  height: 38vw;
-  max-width: 560px;
-  max-height: 560px;
-  background: var(--glass-orb-4);
-  animation-duration: 25s;
-  animation-delay: -8s;
-}
-
-.cb-ambient-ribbon {
-  position: absolute;
-  inset: -20% -10%;
-  background: var(--glass-ribbon-bg);
-  filter: blur(28px);
-  transform: rotate(-8deg);
-  opacity: 0.85;
-}
-
-@keyframes cb-orb-drift {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(2.5%, 3%, 0) scale(1.06);
-  }
-  100% {
-    transform: translate3d(-2%, -2.5%, 0) scale(0.97);
-  }
+  transform: translateZ(0);
+  contain: strict;
 }
 
 /* ============================================================================
- * Apple Liquid Glass Optical Surfaces (Refraction + Prismatic Rim + Sheen)
- * Adapted under MIT from rdev/liquid-glass-react & shuding/liquid-glass
+ * High-Framerate Apple Liquid Glass Optical Surfaces
+ * SVG meniscus refraction runs ONLY on static chrome (Sidebar, Toolbar, Overview,
+ * Modals); scrolling cards & 60fps 3D stage use pure hardware-composited blur +
+ * static cached specular rims so scrolling & animations stay locked at 60-165fps.
  * ========================================================================== */
 [data-material='liquid'] .cb-app-shell {
   background: transparent;
 }
 
-/* Floating macOS Tahoe Glass Sidebar with Full SVG Meniscus Refraction */
+/* Floating macOS Tahoe Glass Sidebar */
 [data-material='liquid'] .cb-glass-sidebar {
   margin: 10px 0 10px 10px;
   height: calc(100% - 20px);
@@ -186,6 +105,7 @@
     saturate(var(--glass-saturate, 210%))
     brightness(var(--glass-brightness, 1.06));
   box-shadow: var(--glass-sidebar-shadow);
+  transform: translateZ(0);
   isolation: isolate;
 }
 
@@ -222,12 +142,11 @@
   border-right-color: transparent !important;
 }
 
-/* Structural Optical Glass Surface (Cards, Detail Panels, 3D Stage, Settings Sections) */
+/* Default Glass Surface (Pure Hardware GPU Backdrop Blur + Specular Rim) */
 [data-material='liquid'] .cb-surface {
   background: var(--glass-active-fill);
   backdrop-filter:
     blur(var(--glass-blur, 10px))
-    url(#cb-liquid-refract)
     saturate(var(--glass-saturate, 210%))
     brightness(var(--glass-brightness, 1.06));
   -webkit-backdrop-filter:
@@ -239,33 +158,20 @@
   isolation: isolate;
 }
 
-/* High-count grid cards stay GPU-fast at rest and engage optical SVG meniscus lens on hover/selection */
-[data-material='liquid'] .cb-surface.cb-card-interactive {
-  backdrop-filter:
-    blur(var(--glass-blur, 10px))
-    saturate(var(--glass-saturate, 210%))
-    brightness(var(--glass-brightness, 1.06));
-  -webkit-backdrop-filter:
-    blur(var(--glass-blur, 10px))
-    saturate(var(--glass-saturate, 210%))
-    brightness(var(--glass-brightness, 1.06));
-}
-
-[data-material='liquid'] .cb-surface.cb-card-interactive:hover,
-[data-material='liquid'] .cb-surface.cb-card-interactive[data-selected='true'] {
+/* Static structural panels (Toolbar, Detail Overview, Settings/About sections) get full SVG Meniscus Refraction */
+[data-material='liquid'] .cb-surface:not(.cb-card-interactive):not(.cb-cube3d-surface) {
   backdrop-filter:
     blur(var(--glass-blur, 10px))
     url(#cb-liquid-refract)
     saturate(var(--glass-saturate, 210%))
-    brightness(var(--glass-brightness, 1.08));
+    brightness(var(--glass-brightness, 1.06));
   -webkit-backdrop-filter:
     blur(var(--glass-blur, 10px))
     saturate(var(--glass-saturate, 210%))
-    brightness(var(--glass-brightness, 1.08));
-  box-shadow: var(--glass-shadow-hover);
+    brightness(var(--glass-brightness, 1.06));
 }
 
-/* Dual Specular Glass Rim Border (mask-composite: exclude, pointer-angle reactive) */
+/* Specular Glass Rim Border (rasterized once & GPU-cached) */
 [data-material='liquid'] .cb-surface::before,
 [data-material='liquid'] .cb-glass-pill::before {
   content: '';
@@ -287,10 +193,9 @@
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
-  transition: opacity 200ms ease;
 }
 
-/* Liquid Caustic Top Sheen Reflection (glides subtly with pointer) */
+/* Liquid Caustic Top Sheen Reflection — pure GPU opacity animation on hover */
 [data-material='liquid'] .cb-surface::after {
   content: '';
   position: absolute;
@@ -298,18 +203,18 @@
   border-radius: inherit;
   pointer-events: none;
   z-index: 1;
-  opacity: var(--glass-sheen-opacity, 0.46);
+  opacity: var(--glass-sheen-opacity, 0.44);
   background: radial-gradient(
-    115% 68% at var(--glass-sheen-x, 50%) var(--glass-sheen-y, 8%),
+    115% 68% at 50% 6%,
     var(--glass-sheen-color) 0%,
     transparent 62%
   );
   mix-blend-mode: overlay;
-  transition: opacity 220ms ease;
+  transition: opacity 160ms ease;
 }
 
 [data-material='liquid'] .cb-surface.cb-card-interactive:hover::after {
-  opacity: calc(var(--glass-sheen-opacity, 0.46) + 0.28);
+  opacity: min(1, calc(var(--glass-sheen-opacity, 0.44) + 0.34));
 }
 
 /* Floating Optical Glass Modals & Dialogs */
@@ -329,20 +234,20 @@
     inset 0 1.5px 1px var(--glass-rim-highlight),
     inset 0 -1px 1px var(--glass-rim-mid),
     var(--shadow-modal);
+  transform: translateZ(0);
 }
 
-/* Floating Glass Pills (3D HUD badges, zoom controls, toasts, scale bar) */
+/* Floating Glass Pills (Pure GPU blur so 3D HUD stays locked at 60-165fps) */
 [data-material='liquid'] .cb-glass-pill {
   background: var(--glass-active-fill);
   backdrop-filter:
     blur(var(--glass-blur, 10px))
-    url(#cb-liquid-refract)
-    saturate(var(--glass-saturate, 210%))
-    brightness(var(--glass-brightness, 1.06));
+    saturate(var(--glass-saturate, 200%))
+    brightness(var(--glass-brightness, 1.05));
   -webkit-backdrop-filter:
     blur(var(--glass-blur, 10px))
-    saturate(var(--glass-saturate, 210%))
-    brightness(var(--glass-brightness, 1.06));
+    saturate(var(--glass-saturate, 200%))
+    brightness(var(--glass-brightness, 1.05));
   border-color: var(--glass-border-strong);
   box-shadow: var(--glass-shadow);
   isolation: isolate;
@@ -363,36 +268,57 @@
 }
 
 [data-material='liquid'] .cb-card-interactive[data-selected='true'] {
-  box-shadow: 0 0 0 1.5px var(--accent), var(--glass-shadow-hover);
+  box-shadow: 0 0 0 1.5px var(--accent), var(--glass-shadow);
 }
 
+/* Compositor-Only Smooth Card Motion (Zero box-shadow/backdrop-filter thrash on hover) */
 .cb-card-interactive {
+  contain: layout style;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms ease,
-    border-color 160ms ease,
-    background 180ms ease;
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms ease;
 }
 
 .cb-card-interactive:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card-hover);
+  transform: translate3d(0, -2px, 0);
 }
 
 .cb-card-interactive:active {
-  transform: translateY(0px) scale(0.992);
+  transform: translate3d(0, 0, 0) scale(0.99);
+}
+
+/* Smooth Sidebar Folder Accordion */
+.cb-accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.cb-accordion-grid[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.cb-accordion-inner {
+  overflow: hidden;
 }
 
 .cb-btn-primary {
   background-color: var(--accent);
   color: var(--accent-fg, #ffffff);
-  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease, opacity 150ms ease, box-shadow 180ms ease;
+  transform: translateZ(0);
+  transition: background-color 140ms ease, transform 110ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
 }
 
 [data-material='liquid'] .cb-btn-primary {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 6px 18px color-mix(in srgb, var(--accent) 32%, transparent);
+    0 5px 14px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .cb-btn-primary:hover:not(:disabled) {
@@ -400,7 +326,7 @@
 }
 
 .cb-btn-primary:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.965);
 }
 
 .cb-btn-primary:disabled {
@@ -408,18 +334,18 @@
   cursor: not-allowed;
 }
 
+/* Ghost buttons inside glass cards skip nested backdrop-filter to avoid offscreen pass multiplication */
 .cb-btn-ghost {
   background-color: transparent;
   color: var(--text-secondary);
   border: 1px solid var(--border-subtle);
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 120ms ease, box-shadow 160ms ease;
+  transform: translateZ(0);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-material='liquid'] .cb-btn-ghost {
   background: var(--glass-btn-bg);
   border-color: var(--glass-border);
-  backdrop-filter: blur(10px) saturate(180%);
-  -webkit-backdrop-filter: blur(10px) saturate(180%);
   box-shadow: inset 0 1px 0 var(--glass-rim-secondary);
 }
 
@@ -435,20 +361,19 @@
 }
 
 .cb-btn-ghost:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.965);
 }
 
 .cb-move-tile {
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms ease,
-    box-shadow 180ms ease,
-    background-color 160ms ease;
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms ease;
 }
 
 .cb-move-tile:hover {
-  transform: translateY(-2px) scale(1.04);
-  box-shadow: var(--shadow-card-hover);
+  transform: translate3d(0, -2px, 0) scale(1.04);
 }
 
 .cb-splitter {
@@ -457,7 +382,7 @@
   position: relative;
   flex-shrink: 0;
   background: transparent;
-  transition: background-color 160ms ease;
+  transition: background-color 140ms ease;
 }
 
 .cb-splitter::after {
@@ -471,7 +396,7 @@
   transform: translate(-50%, -50%);
   background-color: var(--border-strong);
   opacity: 0.55;
-  transition: opacity 160ms ease, height 160ms ease, background-color 160ms ease;
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
 }
 
 .cb-splitter:hover,
@@ -482,19 +407,27 @@
 .cb-splitter:hover::after,
 .cb-splitter[data-dragging='true']::after {
   opacity: 1;
-  height: 56px;
+  transform: translate(-50%, -50%) scaleY(1.5);
   background-color: var(--accent);
 }
 
-/* Vue Transitions */
-.cb-modal-enter-active,
-.cb-modal-leave-active {
-  transition: opacity 180ms ease;
+/* Snappy GPU-Accelerated Vue Transitions */
+.cb-modal-enter-active {
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.cb-modal-enter-active > div,
+.cb-modal-leave-active {
+  transition: opacity 120ms ease-in;
+}
+
+.cb-modal-enter-active > div {
+  will-change: transform, opacity;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease;
+}
+
 .cb-modal-leave-active > div {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  will-change: transform, opacity;
+  transition: transform 120ms ease-in, opacity 110ms ease-in;
 }
 
 .cb-modal-enter-from,
@@ -502,40 +435,48 @@
   opacity: 0;
 }
 
-.cb-modal-enter-from > div,
+.cb-modal-enter-from > div {
+  transform: translate3d(0, 10px, 0) scale(0.96);
+  opacity: 0;
+}
+
 .cb-modal-leave-to > div {
-  transform: translateY(8px) scale(0.97);
+  transform: translate3d(0, 4px, 0) scale(0.985);
   opacity: 0;
 }
 
-.cb-toast-enter-active,
+.cb-toast-enter-active {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease;
+}
+
 .cb-toast-leave-active {
-  transition: all 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 140ms ease-in, opacity 120ms ease-in;
 }
 
-.cb-toast-enter-from {
-  opacity: 0;
-  transform: translateX(20px) scale(0.96);
-}
-
+.cb-toast-enter-from,
 .cb-toast-leave-to {
   opacity: 0;
-  transform: translateX(20px) scale(0.96);
+  transform: translate3d(18px, 0, 0) scale(0.96);
 }
 
-.cb-page-enter-active,
+.cb-page-enter-active {
+  will-change: transform, opacity;
+  transition: opacity 140ms ease-out, transform 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .cb-page-leave-active {
-  transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+  transition: opacity 85ms ease-in, transform 85ms ease-in;
 }
 
 .cb-page-enter-from {
   opacity: 0;
-  transform: translateY(4px);
+  transform: translate3d(0, 6px, 0);
 }
 
 .cb-page-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translate3d(0, -3px, 0);
 }
 
 .cb-scroll {

@@ -375,58 +375,62 @@ async function handleDrop(targetStateId: number) {
 
     <!-- Add State Modal -->
     <Teleport to="body">
-      <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showAddStateModal = false">
-        <div class="cb-glass-modal w-full max-w-md rounded-2xl p-5">
-          <div class="flex items-center justify-between border-b pb-3">
-            <h3 class="text-base font-semibold">添加新魔方状态</h3>
-            <button type="button" class="rounded p-1 hover:bg-black/5" @click="showAddStateModal = false">
-              <X class="h-4 w-4" style="color: var(--text-muted)" />
-            </button>
-          </div>
-          <div class="mt-4 space-y-3">
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称 *</label>
-              <input v-model="newStateName" type="text" placeholder="例如：COLL-U1 蝴蝶变体" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+      <Transition name="cb-modal">
+        <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showAddStateModal = false">
+          <div class="cb-glass-modal w-full max-w-md rounded-2xl p-5">
+            <div class="flex items-center justify-between border-b pb-3">
+              <h3 class="text-base font-semibold">添加新魔方状态</h3>
+              <button type="button" class="rounded p-1 hover:bg-black/5" @click="showAddStateModal = false">
+                <X class="h-4 w-4" style="color: var(--text-muted)" />
+              </button>
             </div>
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">短编号（可选）</label>
-              <input v-model="newStateCode" type="text" placeholder="例如：COLL-U1" class="w-full rounded-lg border px-3 py-2 font-mono text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            <div class="mt-4 space-y-3">
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称 *</label>
+                <input v-model="newStateName" type="text" placeholder="例如：COLL-U1 蝴蝶变体" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">短编号（可选）</label>
+                <input v-model="newStateCode" type="text" placeholder="例如：COLL-U1" class="w-full rounded-lg border px-3 py-2 font-mono text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
+                <input v-model="newStateDesc" type="text" placeholder="简短的贴纸特征观察提示" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
             </div>
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
-              <input v-model="newStateDesc" type="text" placeholder="简短的贴纸特征观察提示" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            <div class="mt-5 flex justify-end gap-2">
+              <button type="button" class="cb-btn-ghost rounded-lg px-4 py-2 text-sm" @click="showAddStateModal = false">取消</button>
+              <button type="button" class="cb-btn-primary rounded-lg px-4 py-2 text-sm font-medium" @click="createNewState">创建状态</button>
             </div>
-          </div>
-          <div class="mt-5 flex justify-end gap-2">
-            <button type="button" class="cb-btn-ghost rounded-lg px-4 py-2 text-sm" @click="showAddStateModal = false">取消</button>
-            <button type="button" class="cb-btn-primary rounded-lg px-4 py-2 text-sm font-medium" @click="createNewState">创建状态</button>
           </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
 
     <!-- Batch Add to Set Modal -->
     <Teleport to="body">
-      <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showBatchSetModal = false">
-        <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
-          <h3 class="text-base font-semibold">将选中状态添加到状态集</h3>
-          <div class="mt-4 space-y-1.5">
-            <label
-              v-for="s in customSetsInModule"
-              :key="s.id"
-              class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-              style="border-color: var(--border-subtle)"
-            >
-              <input v-model="targetBatchSetId" type="radio" :value="s.id" />
-              <span>{{ s.name }}</span>
-            </label>
-          </div>
-          <div class="mt-5 flex justify-end gap-2">
-            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showBatchSetModal = false">取消</button>
-            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="handleBatchAddToSet">确定添加</button>
+      <Transition name="cb-modal">
+        <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showBatchSetModal = false">
+          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
+            <h3 class="text-base font-semibold">将选中状态添加到状态集</h3>
+            <div class="mt-4 space-y-1.5">
+              <label
+                v-for="s in customSetsInModule"
+                :key="s.id"
+                class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                style="border-color: var(--border-subtle)"
+              >
+                <input v-model="targetBatchSetId" type="radio" :value="s.id" />
+                <span>{{ s.name }}</span>
+              </label>
+            </div>
+            <div class="mt-5 flex justify-end gap-2">
+              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showBatchSetModal = false">取消</button>
+              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="handleBatchAddToSet">确定添加</button>
+            </div>
           </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
   </section>
 </template>

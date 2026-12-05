@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
@@ -231,8 +231,9 @@ describe('UI component smoke tests', () => {
     expect(aboutWrapper.text()).toContain('liquid-glass-react')
   })
 
-  it('LiquidGlassDefs mounts optical SVG refraction filter with RGB chromatic aberration and responds to intensity presets', async () => {
+  it('LiquidGlassDefs uses fast single-pass refraction by default without global pointermove thrashing, and enables RGB dispersion in vivid mode', async () => {
     localStorage.clear()
+    const addListenerSpy = vi.spyOn(window, 'addEventListener')
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingStore()
@@ -240,14 +241,23 @@ describe('UI component smoke tests', () => {
     expect(settings.surfaceMaterial).toBe('liquid')
     expect(settings.glassIntensity).toBe('apple')
     const wrapper = mount(LiquidGlassDefs, { global: { plugins: [pinia] } })
+
+    // Must NOT attach global window pointermove listener that mutates root CSS vars on every mouse tick
+    const pointerMoveCalls = addListenerSpy.mock.calls.filter(([evt]) => evt === 'pointermove')
+    expect(pointerMoveCalls.length).toBe(0)
+    addListenerSpy.mockRestore()
+
     const filter = wrapper.find('filter#cb-liquid-refract')
     expect(filter.exists()).toBe(true)
-    expect(wrapper.findAll('feDisplacementMap').length).toBe(3)
-    expect(wrapper.findAll('feBlend[mode="screen"]').length).toBe(2)
+    // Default 'apple' preset uses fast 1-pass meniscus displacement for 60fps+ smoothness
+    expect(wrapper.findAll('feDisplacementMap').length).toBe(1)
 
     const initialScale = Number(wrapper.find('feDisplacementMap').attributes('scale'))
     settings.setGlassIntensity('vivid')
     await flushPromises()
+    // 'vivid' preset upgrades to 3-channel RGB chromatic dispersion
+    expect(wrapper.findAll('feDisplacementMap').length).toBe(3)
+    expect(wrapper.findAll('feBlend[mode="screen"]').length).toBe(2)
     const vividScale = Number(wrapper.find('feDisplacementMap').attributes('scale'))
     expect(vividScale).toBeGreaterThan(initialScale)
     expect(document.documentElement.getAttribute('data-glass-intensity')).toBe('vivid')
@@ -256,5 +266,6 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     await settingsWrapper.find('button[data-testid="glass-intensity-subtle"]').trigger('click')
     expect(settings.glassIntensity).toBe('subtle')
+    expect(wrapper.findAll('feDisplacementMap').length).toBe(1)
   })
 })

@@ -137,11 +137,12 @@ function handleSave() {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-      @click.self="emit('close')"
-    >
+    <Transition name="cb-modal">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        @click.self="emit('close')"
+      >
       <div class="cb-glass-modal w-full max-w-lg rounded-2xl p-5">
         <div class="flex items-center justify-between border-b pb-3">
           <h3 class="text-base font-semibold" style="color: var(--text-primary)">魔方图例编辑器</h3>
@@ -225,5 +226,6 @@ function handleSave() {
         </div>
       </div>
     </div>
+    </Transition>
   </Teleport>
 </template>

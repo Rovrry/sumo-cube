@@ -41,14 +41,8 @@ onBeforeUnmount(() => {
   <div class="cb-app-shell relative flex h-screen w-screen overflow-hidden">
     <LiquidGlassDefs v-if="settings.surfaceMaterial === 'liquid'" />
 
-    <!-- Luminous ambient backdrop layer so Apple Liquid Glass visibly refracts & lenses background light -->
-    <div v-if="settings.surfaceMaterial === 'liquid'" class="cb-ambient-wallpaper" aria-hidden="true">
-      <div class="cb-ambient-orb cb-ambient-orb--1" />
-      <div class="cb-ambient-orb cb-ambient-orb--2" />
-      <div class="cb-ambient-orb cb-ambient-orb--3" />
-      <div class="cb-ambient-orb cb-ambient-orb--4" />
-      <div class="cb-ambient-ribbon" />
-    </div>
+    <!-- Single static GPU-cached luminous ambient layer (zero runtime blur/animation cost) -->
+    <div v-if="settings.surfaceMaterial === 'liquid'" class="cb-ambient-wallpaper" aria-hidden="true" />
 
     <DesktopSidebar class="relative z-10" />
     <main class="relative z-10 flex h-full min-w-0 flex-1 overflow-hidden">

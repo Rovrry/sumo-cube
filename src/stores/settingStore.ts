@@ -119,10 +119,12 @@ export const useSettingStore = defineStore('setting', () => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(GRAPHIC_SCALE_KEY, scale)
   }
 
-  function setDetailPaneWidth(width: number) {
+  function setDetailPaneWidth(width: number, persist = true) {
     const clamped = Math.min(MAX_DETAIL_WIDTH, Math.max(MIN_DETAIL_WIDTH, Math.round(width)))
     detailPaneWidth.value = clamped
-    if (typeof localStorage !== 'undefined') localStorage.setItem(DETAIL_WIDTH_KEY, String(clamped))
+    if (persist && typeof localStorage !== 'undefined') {
+      localStorage.setItem(DETAIL_WIDTH_KEY, String(clamped))
+    }
   }
 
   function toggleDetailExpanded(force?: boolean) {

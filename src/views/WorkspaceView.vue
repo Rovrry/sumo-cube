@@ -7,18 +7,34 @@ import { DEFAULT_DETAIL_WIDTH, useSettingStore } from '@/stores/settingStore'
 const settings = useSettingStore()
 const containerRef = ref<HTMLDivElement | null>(null)
 const isDragging = ref(false)
+let dragRafId = 0
+let pendingClientX = 0
 
-function handlePointerMove(e: PointerEvent) {
+function flushDragWidth() {
+  dragRafId = 0
   if (!isDragging.value || !containerRef.value) return
   const rect = containerRef.value.getBoundingClientRect()
-  const proposed = rect.right - e.clientX
+  const proposed = rect.right - pendingClientX
   const maxAllowed = Math.max(420, Math.floor(rect.width - 260))
-  settings.setDetailPaneWidth(Math.min(proposed, maxAllowed))
+  settings.setDetailPaneWidth(Math.min(proposed, maxAllowed), false)
+}
+
+function handlePointerMove(e: PointerEvent) {
+  if (!isDragging.value) return
+  pendingClientX = e.clientX
+  if (!dragRafId && typeof requestAnimationFrame !== 'undefined') {
+    dragRafId = requestAnimationFrame(flushDragWidth)
+  }
 }
 
 function stopDrag() {
   if (!isDragging.value) return
+  if (dragRafId && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(dragRafId)
+    dragRafId = 0
+  }
   isDragging.value = false
+  settings.setDetailPaneWidth(settings.detailPaneWidth, true)
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
   window.removeEventListener('pointermove', handlePointerMove)
@@ -56,6 +72,6 @@ onBeforeUnmount(() => {
       @dblclick="resetWidth"
     />
 
-    <StateDetailPane />
+    <StateDetailPane :resizing="isDragging" />
   </div>
 </template>

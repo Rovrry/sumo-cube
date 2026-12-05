@@ -360,52 +360,56 @@ function toggleThemeMode() {
                 />
               </div>
 
-              <!-- Nested Sub-Modules (F2L, OLL, PLL) -->
-              <div v-if="expandedFolders[entry.name]" class="mt-1 space-y-1 pl-3">
-                <div
-                  v-for="mod in entry.modules"
-                  :key="mod.id"
-                  class="group rounded-lg px-2.5 py-1.5 transition-colors"
-                  :style="
-                    route.path === '/' && library.selectedModuleId === mod.id
-                      ? { background: 'var(--accent-soft)' }
-                      : undefined
-                  "
-                >
-                  <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(mod.id!)">
-                    <div class="flex min-w-0 items-center gap-2">
-                      <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
-                      <span
-                        class="truncate text-xs font-semibold"
-                        :style="{
-                          color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
-                        }"
-                      >
-                        {{ mod.name }}
-                      </span>
-                    </div>
-                    <div class="flex items-center gap-1">
-                      <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
-                        {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
-                      </span>
-                      <button
-                        type="button"
-                        class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
-                        title="编辑子模块"
-                        @click.stop="openEditModule(mod)"
-                      >
-                        <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
-                      </button>
-                    </div>
-                  </div>
-                  <div class="mt-1 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+              <!-- Nested Sub-Modules (F2L, OLL, PLL) with Smooth Grid Accordion -->
+              <div class="cb-accordion-grid" :data-open="expandedFolders[entry.name] ? 'true' : 'false'">
+                <div class="cb-accordion-inner">
+                  <div class="mt-1 space-y-1 pl-3">
                     <div
-                      class="h-full rounded-full transition-all duration-300"
-                      :style="{
-                        width: `${library.getModuleProgress(mod.id!).percent}%`,
-                        backgroundColor: mod.color
-                      }"
-                    />
+                      v-for="mod in entry.modules"
+                      :key="mod.id"
+                      class="group rounded-lg px-2.5 py-1.5 transition-colors"
+                      :style="
+                        route.path === '/' && library.selectedModuleId === mod.id
+                          ? { background: 'var(--accent-soft)' }
+                          : undefined
+                      "
+                    >
+                      <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(mod.id!)">
+                        <div class="flex min-w-0 items-center gap-2">
+                          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
+                          <span
+                            class="truncate text-xs font-semibold"
+                            :style="{
+                              color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
+                            }"
+                          >
+                            {{ mod.name }}
+                          </span>
+                        </div>
+                        <div class="flex items-center gap-1">
+                          <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
+                            {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
+                          </span>
+                          <button
+                            type="button"
+                            class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                            title="编辑子模块"
+                            @click.stop="openEditModule(mod)"
+                          >
+                            <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
+                          </button>
+                        </div>
+                      </div>
+                      <div class="mt-1 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                        <div
+                          class="h-full rounded-full transition-all duration-300"
+                          :style="{
+                            width: `${library.getModuleProgress(mod.id!).percent}%`,
+                            backgroundColor: mod.color
+                          }"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

@@ -16,6 +16,10 @@ const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
 
+defineProps<{
+  resizing?: boolean
+}>()
+
 const SCALE_OPTIONS: Array<{ id: GraphicScale; label: string }> = [
   { id: 'sm', label: '小' },
   { id: 'md', label: '中' },
@@ -191,8 +195,11 @@ async function dropFormula(targetId: number) {
 
 <template>
   <aside
-    class="cb-scroll flex h-full flex-col overflow-y-auto transition-[width] duration-150"
-    :class="settings.detailExpanded ? 'min-w-0 flex-1' : 'shrink-0'"
+    class="cb-scroll flex h-full flex-col overflow-y-auto"
+    :class="[
+      settings.detailExpanded ? 'min-w-0 flex-1' : 'shrink-0',
+      resizing ? '' : 'transition-[width] duration-200 ease-out'
+    ]"
     :style="
       settings.detailExpanded
         ? undefined
@@ -416,25 +423,27 @@ async function dropFormula(targetId: number) {
 
     <!-- Edit State Meta Modal -->
     <Teleport to="body">
-      <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showEditMeta = false">
-        <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
-          <h3 class="text-base font-semibold">编辑状态信息</h3>
-          <div class="mt-4 space-y-3">
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称</label>
-              <input v-model="metaName" type="text" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+      <Transition name="cb-modal">
+        <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showEditMeta = false">
+          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
+            <h3 class="text-base font-semibold">编辑状态信息</h3>
+            <div class="mt-4 space-y-3">
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称</label>
+                <input v-model="metaName" type="text" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
+                <textarea v-model="metaDesc" rows="3" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+              </div>
             </div>
-            <div>
-              <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
-              <textarea v-model="metaDesc" rows="3" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+            <div class="mt-5 flex justify-end gap-2">
+              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showEditMeta = false">取消</button>
+              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="saveMeta">保存</button>
             </div>
-          </div>
-          <div class="mt-5 flex justify-end gap-2">
-            <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showEditMeta = false">取消</button>
-            <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="saveMeta">保存</button>
           </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
   </aside>
 </template>
