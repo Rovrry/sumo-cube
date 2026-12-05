@@ -9,10 +9,18 @@ function nowIso(): string {
 }
 
 export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
-  const existingModules = await db.modules.where('cubeMode').equals(cubeMode).count()
-  if (existingModules > 0) return
-
   if (cubeMode !== '3x3') return
+
+  const existingModules = await db.modules.where('cubeMode').equals(cubeMode).count()
+  if (existingModules > 0) {
+    // Non-destructive upgrade: when a newer official preset version ships (e.g. adding 层先法 LBL),
+    // automatically append missing official modules/states while preserving all user edits.
+    const versionRow = await db.settings.get('preset_cfop3x3_version')
+    if (versionRow?.value !== CFOP_3X3_PRESET_VERSION) {
+      await restoreMissingPresets()
+    }
+    return
+  }
 
   await db.transaction(
     'rw',

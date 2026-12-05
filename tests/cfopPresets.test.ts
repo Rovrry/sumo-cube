@@ -3,20 +3,24 @@ import { CFOP_3X3_PRESET } from '@/data/presets'
 import { validateFormula } from '@/core/formulaValidator'
 import { sanitizeSvg } from '@/core/svgSanitizer'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
-import { createSolvedCube, getCaseStateFromAlgorithm } from '@/core/cubeSimulator'
+import { createSolvedCube, expandFormulaMoves, getCaseStateFromAlgorithm } from '@/core/cubeSimulator'
+import { applyMoveToCubies, buildCaseCubiesFromFormula, isCubiesSolved } from '@/core/cube3dEngine'
 
-describe('CFOP 3x3 119-case community preset pack', () => {
-  it('contains exact module counts: 41 F2L, 57 OLL, and 21 PLL (119 total)', () => {
+describe('CFOP + LBL 3x3 community preset pack', () => {
+  it('contains exact module counts: 21 LBL, 41 F2L, 57 OLL, and 21 PLL (140 total)', () => {
+    const lbl = CFOP_3X3_PRESET.modules.find((m) => m.key === 'LBL')
     const f2l = CFOP_3X3_PRESET.modules.find((m) => m.key === 'F2L')
     const oll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'OLL')
     const pll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'PLL')
 
+    expect(lbl?.states.length).toBe(21)
+    expect(lbl?.groups.length).toBe(7)
     expect(f2l?.states.length).toBe(41)
     expect(oll?.states.length).toBe(57)
     expect(pll?.states.length).toBe(21)
   })
 
-  it('has unique presetKeys and codes, valid groups, valid formulas, and safe SVGs for all 119 cases', () => {
+  it('has unique presetKeys and codes, valid groups, valid formulas, safe SVGs, and 3D solvability for all 140 cases', () => {
     const seenPresetKeys = new Set<string>()
     let formulaCount = 0
 
@@ -43,13 +47,20 @@ describe('CFOP 3x3 119-case community preset pack', () => {
         for (const formula of state.formulas) {
           const check = validateFormula(formula.content, '3x3')
           expect(check.valid, `${state.presetKey} invalid formula "${formula.content}": ${check.error}`).toBe(true)
+
+          // Every preset formula must solve cleanly on the 3D cubie engine
+          let cubies = buildCaseCubiesFromFormula(formula.content, 3)
+          for (const mv of expandFormulaMoves(formula.content)) {
+            cubies = applyMoveToCubies(cubies, mv, 3)
+          }
+          expect(isCubiesSolved(cubies), `${state.presetKey} failed 3D engine round-trip`).toBe(true)
           formulaCount++
         }
       }
     }
 
-    expect(seenPresetKeys.size).toBe(119)
-    expect(formulaCount).toBeGreaterThanOrEqual(150)
+    expect(seenPresetKeys.size).toBe(140)
+    expect(formulaCount).toBeGreaterThanOrEqual(180)
   })
 
   it('mathematically proves every OLL and PLL primary algorithm preserves F2L and solves its layer role', () => {

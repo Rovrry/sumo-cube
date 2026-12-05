@@ -10,6 +10,8 @@ export type AccentTheme = 'mono' | 'cobalt' | 'teal' | 'indigo' | 'amber'
 
 export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 
+export type Cube3dStageSize = 'sm' | 'md' | 'lg'
+
 export interface ModuleRecord {
   id?: number
   name: string
@@ -121,7 +123,7 @@ export interface PresetStateSeed {
 }
 
 export interface PresetModuleSeed {
-  key: 'F2L' | 'OLL' | 'PLL'
+  key: 'LBL' | 'F2L' | 'OLL' | 'PLL'
   name: string
   desc: string
   color: string

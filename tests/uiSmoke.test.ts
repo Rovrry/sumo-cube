@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
+import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -136,5 +137,35 @@ describe('UI component smoke tests', () => {
 
     await items[1].trigger('click')
     expect(items[1].attributes('data-active-step')).toBe('true')
+  })
+
+  it('Cube3DPlayer renders 3D canvas, supports speed & zoom adjustment, step timeline, and 4x4 fallback', async () => {
+    setActivePinia(createPinia())
+    const settings = useSettingStore()
+    const wrapper = mount(Cube3DPlayer, {
+      props: {
+        formula: "U R U' R'",
+        mode: '3x3'
+      }
+    })
+
+    expect(wrapper.find('canvas[data-testid="cube3d-canvas"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="cube3d-step-chip"]').length).toBe(4)
+
+    await wrapper.find('button[data-testid="cube3d-speed-0.5"]').trigger('click')
+    expect(settings.cube3dSpeed).toBe(0.5)
+
+    const initialZoom = settings.cube3dZoom
+    await wrapper.find('button[data-testid="cube3d-zoom-in"]').trigger('click')
+    expect(settings.cube3dZoom).toBeGreaterThan(initialZoom)
+
+    await wrapper.find('button[data-testid="cube3d-stage-lg"]').trigger('click')
+    expect(settings.cube3dStageSize).toBe('lg')
+
+    const wrapper4x4 = mount(Cube3DPlayer, {
+      props: { formula: 'Rw U Rw\'', mode: '4x4' }
+    })
+    expect(wrapper4x4.text()).toContain('2×2')
+    expect(wrapper4x4.text()).toContain('3×3')
   })
 })

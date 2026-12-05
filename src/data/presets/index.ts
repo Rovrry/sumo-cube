@@ -1,16 +1,26 @@
 import type { PresetPackDefinition } from '@/types/domain'
 import { generateModuleIconSvg } from '@/core/cfopSvgGenerator'
+import { CFOP_LBL_STATES, LBL_GROUPS } from '@/data/presets/cfop3x3/lbl'
 import { CFOP_F2L_STATES, F2L_GROUPS } from '@/data/presets/cfop3x3/f2l'
 import { CFOP_OLL_STATES, OLL_GROUPS } from '@/data/presets/cfop3x3/oll'
 import { CFOP_PLL_STATES, PLL_GROUPS } from '@/data/presets/cfop3x3/pll'
 
-export const CFOP_3X3_PRESET_VERSION = '1.0.0'
+export const CFOP_3X3_PRESET_VERSION = '1.1.0'
 
 export const CFOP_3X3_PRESET: PresetPackDefinition = {
   id: 'cfop-3x3-community',
   version: CFOP_3X3_PRESET_VERSION,
   cubeMode: '3x3',
   modules: [
+    {
+      key: 'LBL',
+      name: '层先法',
+      desc: '官方新手七步层先法（Layer-by-Layer，21 个核心入门公式）',
+      color: '#0D9488',
+      iconSvg: generateModuleIconSvg('LBL'),
+      groups: [...LBL_GROUPS],
+      states: CFOP_LBL_STATES
+    },
     {
       key: 'F2L',
       name: 'F2L',

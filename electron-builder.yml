@@ -26,8 +26,8 @@ linux:
   synopsis: Offline Rubik's Cube algorithm library for Linux desktop
   description: >-
     Open-source offline Rubik's Cube algorithm library for Linux desktop,
-    preloaded with complete 3x3 CFOP (41 F2L, 57 OLL, 21 PLL) algorithms,
-    safe SVG legend editor, and graphic move notation. Inspired by Kidd-ing/CubeBase (MIT).
+    preloaded with official Layer-by-Layer (21 LBL) and complete 3x3 CFOP (41 F2L, 57 OLL, 21 PLL) algorithms,
+    interactive 3D animated cube player, safe SVG legend editor, and graphic move notation. Inspired by Kidd-ing/CubeBase (MIT).
   desktop:
     Name: CubeBase Linux
     GenericName: Rubik's Cube Algorithm Library

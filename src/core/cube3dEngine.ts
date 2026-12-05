@@ -1,0 +1,394 @@
+import { expandFormulaMoves, FACE_HEX, invertMoveToken, type FaceColor } from '@/core/cubeSimulator'
+
+export type Axis3D = 'x' | 'y' | 'z'
+export type FaceDirKey = 'px' | 'nx' | 'py' | 'ny' | 'pz' | 'nz'
+
+export interface Vec3 {
+  x: number
+  y: number
+  z: number
+}
+
+export interface Cubie3D {
+  id: string
+  x: number
+  y: number
+  z: number
+  stickers: Partial<Record<FaceDirKey, FaceColor>>
+}
+
+export interface Move3DSpec {
+  axis: Axis3D
+  /** Target radians for one full execution (e.g. -PI/2, +PI/2, -PI, +PI) */
+  angle: number
+  /** Quarter turns signed (+1 = +90deg, -1 = -90deg, +2/-2 = 180deg) */
+  quarterTurns: number
+  match: (cubie: Cubie3D, size: 2 | 3) => boolean
+}
+
+export interface ProjectedQuad {
+  points: Array<[number, number]>
+  fill: string
+  stroke: string
+  strokeWidth: number
+  depth: number
+  isSticker: boolean
+}
+
+export interface ProjectOptions {
+  size: 2 | 3
+  width: number
+  height: number
+  yaw: number
+  pitch: number
+  zoom: number
+  activeMove?: {
+    token: string
+    progress: number
+  } | null
+}
+
+const FACE_NORMALS: Record<FaceDirKey, Vec3> = {
+  px: { x: 1, y: 0, z: 0 },
+  nx: { x: -1, y: 0, z: 0 },
+  py: { x: 0, y: 1, z: 0 },
+  ny: { x: 0, y: -1, z: 0 },
+  pz: { x: 0, y: 0, z: 1 },
+  nz: { x: 0, y: 0, z: -1 }
+}
+
+const FACE_BASIS: Record<FaceDirKey, { u: Vec3; v: Vec3 }> = {
+  px: { u: { x: 0, y: 0, z: -1 }, v: { x: 0, y: 1, z: 0 } },
+  nx: { u: { x: 0, y: 0, z: 1 }, v: { x: 0, y: 1, z: 0 } },
+  py: { u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: -1 } },
+  ny: { u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: 1 } },
+  pz: { u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 } },
+  nz: { u: { x: -1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 } }
+}
+
+export function easeInOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t))
+  return clamped < 0.5 ? 4 * clamped * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 3) / 2
+}
+
+export function rotateVec3(v: Vec3, axis: Axis3D, angle: number): Vec3 {
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  if (axis === 'x') {
+    return { x: v.x, y: v.y * c - v.z * s, z: v.y * s + v.z * c }
+  }
+  if (axis === 'y') {
+    return { x: v.x * c + v.z * s, y: v.y, z: -v.x * s + v.z * c }
+  }
+  return { x: v.x * c - v.y * s, y: v.x * s + v.y * c, z: v.z }
+}
+
+function snapCoord(val: number): number {
+  return Math.round(val * 2) / 2
+}
+
+function normalToFaceKey(n: Vec3): FaceDirKey {
+  const rx = Math.round(n.x)
+  const ry = Math.round(n.y)
+  const rz = Math.round(n.z)
+  if (rx === 1) return 'px'
+  if (rx === -1) return 'nx'
+  if (ry === 1) return 'py'
+  if (ry === -1) return 'ny'
+  if (rz === 1) return 'pz'
+  return 'nz'
+}
+
+export function createSolvedCubies(size: 2 | 3 = 3): Cubie3D[] {
+  const coords = size === 2 ? [-0.5, 0.5] : [-1, 0, 1]
+  const maxC = coords[coords.length - 1]
+  const minC = coords[0]
+  const cubies: Cubie3D[] = []
+
+  for (const x of coords) {
+    for (const y of coords) {
+      for (const z of coords) {
+        const stickers: Partial<Record<FaceDirKey, FaceColor>> = {}
+        if (x === maxC) stickers.px = 'R'
+        if (x === minC) stickers.nx = 'L'
+        if (y === maxC) stickers.py = 'U'
+        if (y === minC) stickers.ny = 'D'
+        if (z === maxC) stickers.pz = 'F'
+        if (z === minC) stickers.nz = 'B'
+        cubies.push({ id: `${x}_${y}_${z}`, x, y, z, stickers })
+      }
+    }
+  }
+  return cubies
+}
+
+export function cloneCubies(cubies: Cubie3D[]): Cubie3D[] {
+  return cubies.map((c) => ({ ...c, stickers: { ...c.stickers } }))
+}
+
+export function parseMoveFor3D(token: string, size: 2 | 3 = 3): Move3DSpec | null {
+  if (!token) return null
+  const base = token[0]
+  const suffix = token.slice(1)
+
+  let axis: Axis3D
+  let baseQuarter: number // +1 = +90deg around +axis, -1 = -90deg around +axis
+  let match: (c: Cubie3D, s: 2 | 3) => boolean
+
+  const hi = size === 2 ? 0.5 : 1
+  const lo = -hi
+
+  switch (base) {
+    case 'R':
+      axis = 'x'; baseQuarter = -1; match = (c) => c.x >= hi - 0.1; break
+    case 'L':
+      axis = 'x'; baseQuarter = 1; match = (c) => c.x <= lo + 0.1; break
+    case 'U':
+      axis = 'y'; baseQuarter = -1; match = (c) => c.y >= hi - 0.1; break
+    case 'D':
+      axis = 'y'; baseQuarter = 1; match = (c) => c.y <= lo + 0.1; break
+    case 'F':
+      axis = 'z'; baseQuarter = -1; match = (c) => c.z >= hi - 0.1; break
+    case 'B':
+      axis = 'z'; baseQuarter = 1; match = (c) => c.z <= lo + 0.1; break
+    case 'M':
+      if (size !== 3) return null
+      axis = 'x'; baseQuarter = 1; match = (c) => Math.abs(c.x) < 0.1; break
+    case 'E':
+      if (size !== 3) return null
+      axis = 'y'; baseQuarter = 1; match = (c) => Math.abs(c.y) < 0.1; break
+    case 'S':
+      if (size !== 3) return null
+      axis = 'z'; baseQuarter = -1; match = (c) => Math.abs(c.z) < 0.1; break
+    case 'r':
+      if (size !== 3) return null
+      axis = 'x'; baseQuarter = -1; match = (c) => c.x >= -0.1; break
+    case 'l':
+      if (size !== 3) return null
+      axis = 'x'; baseQuarter = 1; match = (c) => c.x <= 0.1; break
+    case 'u':
+      if (size !== 3) return null
+      axis = 'y'; baseQuarter = -1; match = (c) => c.y >= -0.1; break
+    case 'd':
+      if (size !== 3) return null
+      axis = 'y'; baseQuarter = 1; match = (c) => c.y <= 0.1; break
+    case 'f':
+      if (size !== 3) return null
+      axis = 'z'; baseQuarter = -1; match = (c) => c.z >= -0.1; break
+    case 'b':
+      if (size !== 3) return null
+      axis = 'z'; baseQuarter = 1; match = (c) => c.z <= 0.1; break
+    case 'x':
+      axis = 'x'; baseQuarter = -1; match = () => true; break
+    case 'y':
+      axis = 'y'; baseQuarter = -1; match = () => true; break
+    case 'z':
+      axis = 'z'; baseQuarter = -1; match = () => true; break
+    default:
+      return null
+  }
+
+  let mult = 1
+  if (suffix === "'") mult = -1
+  else if (suffix === '2') mult = 2
+  else if (suffix === "2'") mult = -2
+  else if (suffix !== '') return null
+
+  const quarterTurns = baseQuarter * mult
+  return {
+    axis,
+    quarterTurns,
+    angle: (quarterTurns * Math.PI) / 2,
+    match
+  }
+}
+
+export function applyMoveToCubies(cubies: Cubie3D[], token: string, size: 2 | 3 = 3): Cubie3D[] {
+  const spec = parseMoveFor3D(token, size)
+  if (!spec) return cloneCubies(cubies)
+
+  return cubies.map((cubie) => {
+    if (!spec.match(cubie, size)) {
+      return { ...cubie, stickers: { ...cubie.stickers } }
+    }
+    const pos = rotateVec3({ x: cubie.x, y: cubie.y, z: cubie.z }, spec.axis, spec.angle)
+    const nextStickers: Partial<Record<FaceDirKey, FaceColor>> = {}
+    for (const [dirKey, color] of Object.entries(cubie.stickers) as Array<[FaceDirKey, FaceColor]>) {
+      const rotatedNormal = rotateVec3(FACE_NORMALS[dirKey], spec.axis, spec.angle)
+      nextStickers[normalToFaceKey(rotatedNormal)] = color
+    }
+    return {
+      id: cubie.id,
+      x: snapCoord(pos.x),
+      y: snapCoord(pos.y),
+      z: snapCoord(pos.z),
+      stickers: nextStickers
+    }
+  })
+}
+
+/**
+ * Returns the initial pre-algorithm case state (inverse of formula applied to solved cube)
+ * so playing the formula forward solves the cube step-by-step.
+ */
+export function buildCaseCubiesFromFormula(formula: string, size: 2 | 3 = 3): Cubie3D[] {
+  const moves = expandFormulaMoves(formula)
+  const inverted = moves.slice().reverse().map(invertMoveToken)
+  let state = createSolvedCubies(size)
+  for (const m of inverted) {
+    state = applyMoveToCubies(state, m, size)
+  }
+  return state
+}
+
+/**
+ * Checks whether every exterior face has a single uniform sticker color
+ * (orientation-invariant, so algorithms containing x/y/z or wide turns still verify cleanly).
+ */
+export function isCubiesSolved(cubies: Cubie3D[]): boolean {
+  const dirs: FaceDirKey[] = ['px', 'nx', 'py', 'ny', 'pz', 'nz']
+  for (const dir of dirs) {
+    let expected: FaceColor | null = null
+    for (const c of cubies) {
+      const col = c.stickers[dir]
+      if (!col) continue
+      if (expected === null) expected = col
+      else if (col !== expected) return false
+    }
+  }
+  return true
+}
+
+function shadeHex(hex: string, factor: number): string {
+  const clean = hex.replace('#', '')
+  const r = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * factor)))
+  const g = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(2, 4), 16) * factor)))
+  const b = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(4, 6), 16) * factor)))
+  return `rgb(${r}, ${g}, ${b})`
+}
+
+function applyCameraRotation(v: Vec3, yaw: number, pitch: number): Vec3 {
+  const afterYaw = rotateVec3(v, 'y', yaw)
+  return rotateVec3(afterYaw, 'x', pitch)
+}
+
+const LIGHT_DIR: Vec3 = (() => {
+  const lx = 0.45
+  const ly = 0.72
+  const lz = 0.53
+  const len = Math.hypot(lx, ly, lz)
+  return { x: lx / len, y: ly / len, z: lz / len }
+})()
+
+const PLASTIC_HEX = '#1E2028'
+const PLASTIC_STROKE = '#09090B'
+
+/**
+ * Project all visible cubie body faces and stickers to sorted 2D canvas quads.
+ */
+export function projectCubiesToQuads(cubies: Cubie3D[], opts: ProjectOptions): ProjectedQuad[] {
+  const { size, width, height, yaw, pitch, zoom, activeMove } = opts
+  const spec = activeMove ? parseMoveFor3D(activeMove.token, size) : null
+  const animAngle = spec && activeMove ? spec.angle * easeInOutCubic(activeMove.progress) : 0
+
+  const cameraDist = size === 2 ? 6.4 : 8.2
+  const baseScale = Math.min(width, height) * (size === 2 ? 1.55 : 1.38) * Math.max(0.5, Math.min(2.2, zoom))
+  const cx = width / 2
+  const cy = height / 2
+  const half = 0.485
+  const stickerHalf = 0.405
+
+  const quads: ProjectedQuad[] = []
+  const dirs: FaceDirKey[] = ['px', 'nx', 'py', 'ny', 'pz', 'nz']
+
+  const projectPoint = (p: Vec3): { sx: number; sy: number; z: number } => {
+    const denom = Math.max(1.2, cameraDist - p.z)
+    const f = baseScale / denom
+    return {
+      sx: cx + p.x * f,
+      sy: cy - p.y * f,
+      z: p.z
+    }
+  }
+
+  for (const cubie of cubies) {
+    const isMoving = Boolean(spec && spec.match(cubie, size) && Math.abs(animAngle) > 0.0001)
+    const transformWorld = (local: Vec3): Vec3 => {
+      const world = {
+        x: cubie.x + local.x,
+        y: cubie.y + local.y,
+        z: cubie.z + local.z
+      }
+      const moved = isMoving && spec ? rotateVec3(world, spec.axis, animAngle) : world
+      return applyCameraRotation(moved, yaw, pitch)
+    }
+
+    const transformNormal = (n: Vec3): Vec3 => {
+      const moved = isMoving && spec ? rotateVec3(n, spec.axis, animAngle) : n
+      return applyCameraRotation(moved, yaw, pitch)
+    }
+
+    for (const dir of dirs) {
+      const normalCam = transformNormal(FACE_NORMALS[dir])
+      // Back-face culling in camera space (camera looks toward -Z from +cameraDist)
+      const faceCenterWorld = {
+        x: FACE_NORMALS[dir].x * half,
+        y: FACE_NORMALS[dir].y * half,
+        z: FACE_NORMALS[dir].z * half
+      }
+      const centerCam = transformWorld(faceCenterWorld)
+      const viewVec = { x: -centerCam.x, y: -centerCam.y, z: cameraDist - centerCam.z }
+      const dotView = normalCam.x * viewVec.x + normalCam.y * viewVec.y + normalCam.z * viewVec.z
+      if (dotView <= 0) continue
+
+      const { u, v } = FACE_BASIS[dir]
+      const n = FACE_NORMALS[dir]
+      const lightDot = Math.max(0, normalCam.x * LIGHT_DIR.x + normalCam.y * LIGHT_DIR.y + normalCam.z * LIGHT_DIR.z)
+      const shadeFactor = 0.72 + lightDot * 0.34
+
+      // 1. Dark plastic cubie body face
+      const cornersLocal: Vec3[] = [
+        { x: n.x * half - u.x * half - v.x * half, y: n.y * half - u.y * half - v.y * half, z: n.z * half - u.z * half - v.z * half },
+        { x: n.x * half + u.x * half - v.x * half, y: n.y * half + u.y * half - v.y * half, z: n.z * half + u.z * half - v.z * half },
+        { x: n.x * half + u.x * half + v.x * half, y: n.y * half + u.y * half + v.y * half, z: n.z * half + u.z * half + v.z * half },
+        { x: n.x * half - u.x * half + v.x * half, y: n.y * half - u.y * half + v.y * half, z: n.z * half - u.z * half + v.z * half }
+      ]
+      const projectedBody = cornersLocal.map((pt) => projectPoint(transformWorld(pt)))
+      const bodyDepth = (projectedBody[0].z + projectedBody[1].z + projectedBody[2].z + projectedBody[3].z) / 4
+
+      quads.push({
+        points: projectedBody.map((p) => [p.sx, p.sy]),
+        fill: shadeHex(PLASTIC_HEX, 0.8 + lightDot * 0.35),
+        stroke: PLASTIC_STROKE,
+        strokeWidth: 1,
+        depth: bodyDepth,
+        isSticker: false
+      })
+
+      // 2. Inset colored sticker (if exterior face)
+      const stickerColor = cubie.stickers[dir]
+      if (stickerColor) {
+        const sLift = half + 0.008
+        const sLocal: Vec3[] = [
+          { x: n.x * sLift - u.x * stickerHalf - v.x * stickerHalf, y: n.y * sLift - u.y * stickerHalf - v.y * stickerHalf, z: n.z * sLift - u.z * stickerHalf - v.z * stickerHalf },
+          { x: n.x * sLift + u.x * stickerHalf - v.x * stickerHalf, y: n.y * sLift + u.y * stickerHalf - v.y * stickerHalf, z: n.z * sLift + u.z * stickerHalf - v.z * stickerHalf },
+          { x: n.x * sLift + u.x * stickerHalf + v.x * stickerHalf, y: n.y * sLift + u.y * stickerHalf + v.y * stickerHalf, z: n.z * sLift + u.z * stickerHalf + v.z * stickerHalf },
+          { x: n.x * sLift - u.x * stickerHalf + v.x * stickerHalf, y: n.y * sLift - u.y * stickerHalf + v.y * stickerHalf, z: n.z * sLift - u.z * stickerHalf + v.z * stickerHalf }
+        ]
+        const projectedSticker = sLocal.map((pt) => projectPoint(transformWorld(pt)))
+        quads.push({
+          points: projectedSticker.map((p) => [p.sx, p.sy]),
+          fill: shadeHex(FACE_HEX[stickerColor], shadeFactor),
+          stroke: 'rgba(15, 23, 42, 0.32)',
+          strokeWidth: 0.75,
+          depth: bodyDepth + 0.015,
+          isSticker: true
+        })
+      }
+    }
+  }
+
+  // Painter's algorithm: draw farthest quads first (lowest camera Z -> highest camera Z)
+  quads.sort((a, b) => a.depth - b.depth)
+  return quads
+}

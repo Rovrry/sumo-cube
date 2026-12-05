@@ -4,15 +4,19 @@ import { db } from '@/db'
 import { resolveCanonicalMove } from '@/config/cubeModes'
 import { getBundledMoveSvg } from '@/core/moveAssets'
 import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
-import type { AccentTheme, CubeMode, GraphicScale, LetterImageRecord, ThemeMode } from '@/types/domain'
+import type { AccentTheme, Cube3dStageSize, CubeMode, GraphicScale, LetterImageRecord, ThemeMode } from '@/types/domain'
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
 const ACCENT_KEY = 'cubebase-accent-theme'
 const GRAPHIC_SCALE_KEY = 'cubebase-graphic-scale'
 const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
+const CUBE3D_SPEED_KEY = 'cubebase-3d-speed'
+const CUBE3D_ZOOM_KEY = 'cubebase-3d-zoom'
+const CUBE3D_STAGE_KEY = 'cubebase-3d-stage'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
+const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
 
 export const MIN_DETAIL_WIDTH = 360
 export const MAX_DETAIL_WIDTH = 1080
@@ -31,12 +35,22 @@ function readStoredWidth(): number {
   return Math.min(MAX_DETAIL_WIDTH, Math.max(MIN_DETAIL_WIDTH, Math.round(parsed)))
 }
 
+function readStoredNumber(key: string, min: number, max: number, fallback: number): number {
+  if (typeof localStorage === 'undefined') return fallback
+  const parsed = Number(localStorage.getItem(key))
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, parsed))
+}
+
 export const useSettingStore = defineStore('setting', () => {
   const themeMode = ref<ThemeMode>(readStored(THEME_MODE_KEY, ['light', 'dark'] as const, 'light'))
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
   const detailPaneWidth = ref<number>(readStoredWidth())
   const detailExpanded = ref<boolean>(false)
+  const cube3dSpeed = ref<number>(readStoredNumber(CUBE3D_SPEED_KEY, 0.25, 2.5, 1.0))
+  const cube3dZoom = ref<number>(readStoredNumber(CUBE3D_ZOOM_KEY, 0.6, 1.8, 1.0))
+  const cube3dStageSize = ref<Cube3dStageSize>(readStored(CUBE3D_STAGE_KEY, VALID_STAGES, 'md'))
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -84,6 +98,23 @@ export const useSettingStore = defineStore('setting', () => {
 
   function toggleDetailExpanded(force?: boolean) {
     detailExpanded.value = typeof force === 'boolean' ? force : !detailExpanded.value
+  }
+
+  function setCube3dSpeed(speed: number) {
+    const clamped = Math.round(Math.min(2.5, Math.max(0.25, speed)) * 100) / 100
+    cube3dSpeed.value = clamped
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CUBE3D_SPEED_KEY, String(clamped))
+  }
+
+  function setCube3dZoom(zoom: number) {
+    const clamped = Math.round(Math.min(1.8, Math.max(0.6, zoom)) * 100) / 100
+    cube3dZoom.value = clamped
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CUBE3D_ZOOM_KEY, String(clamped))
+  }
+
+  function setCube3dStageSize(stage: Cube3dStageSize) {
+    cube3dStageSize.value = stage
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CUBE3D_STAGE_KEY, stage)
   }
 
   async function loadLetterImages() {
@@ -138,6 +169,9 @@ export const useSettingStore = defineStore('setting', () => {
     graphicScale,
     detailPaneWidth,
     detailExpanded,
+    cube3dSpeed,
+    cube3dZoom,
+    cube3dStageSize,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
@@ -146,6 +180,9 @@ export const useSettingStore = defineStore('setting', () => {
     setGraphicScale,
     setDetailPaneWidth,
     toggleDetailExpanded,
+    setCube3dSpeed,
+    setCube3dZoom,
+    setCube3dStageSize,
     loadLetterImages,
     saveCustomLetterImage,
     resetCustomLetterImage,

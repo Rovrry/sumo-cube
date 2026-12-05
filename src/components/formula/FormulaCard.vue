@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Check, CheckCircle2, Copy, Edit3, Eye, GripVertical, Trash2 } from 'lucide-vue-next'
+import { Box, Check, CheckCircle2, Copy, Edit3, Eye, GripVertical, Trash2 } from 'lucide-vue-next'
 import type { CubeMode, FormulaRecord, GripHand } from '@/types/domain'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 
 defineProps<{
   formula: FormulaRecord
   mode: CubeMode
+  active3d?: boolean
   showGraphicsDefault?: boolean
 }>()
 
@@ -15,6 +16,7 @@ const emit = defineEmits<{
   (e: 'edit'): void
   (e: 'delete'): void
   (e: 'copy', text: string): void
+  (e: 'preview-3d'): void
 }>()
 
 const showGraphic = ref(true)
@@ -41,8 +43,12 @@ async function copyFormula(text: string) {
     class="cb-card-interactive group relative rounded-xl border p-4"
     :style="{
       background: 'var(--bg-surface)',
-      borderColor: formula.mastered && !formula.isScramble ? '#10B981' : 'var(--border-subtle)',
-      boxShadow: 'var(--shadow-card)'
+      borderColor: active3d
+        ? 'var(--accent)'
+        : formula.mastered && !formula.isScramble
+          ? '#10B981'
+          : 'var(--border-subtle)',
+      boxShadow: active3d ? '0 0 0 1px var(--accent), var(--shadow-card)' : 'var(--shadow-card)'
     }"
   >
     <div class="flex items-start justify-between gap-3">
@@ -78,6 +84,21 @@ async function copyFormula(text: string) {
       </div>
 
       <div class="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+          :style="
+            active3d
+              ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+              : { background: 'var(--bg-surface-muted)', color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }
+          "
+          title="在上方 3D 魔方中动画演示该公式"
+          @click="emit('preview-3d')"
+        >
+          <Box class="h-3.5 w-3.5" />
+          <span>3D 演示</span>
+        </button>
+
         <button
           type="button"
           class="rounded-md p-1.5 transition-colors hover:bg-black/5"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
+import { computed, nextTick, ref, watch } from 'vue'
+import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -9,6 +9,7 @@ import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import LegendPainterModal from '@/components/legend/LegendPainterModal.vue'
 import FormulaCard from '@/components/formula/FormulaCard.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
+import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 
 const library = useLibraryStore()
@@ -29,6 +30,9 @@ const showEditMeta = ref(false)
 const metaName = ref('')
 const metaDesc = ref('')
 const dragFormulaId = ref<number | null>(null)
+const show3dPlayer = ref(true)
+const selected3dFormulaId = ref<number | null>(null)
+const player3dRef = ref<InstanceType<typeof Cube3DPlayer> | null>(null)
 
 const currentState = computed(() =>
   library.states.find((s) => s.id === library.selectedStateId) ?? null
@@ -39,6 +43,27 @@ const currentSet = computed(() =>
 const stateFormulas = computed(() =>
   currentState.value?.id ? library.getFormulasByState(currentState.value.id) : []
 )
+const active3dFormula = computed(() => {
+  if (stateFormulas.value.length === 0) return null
+  return stateFormulas.value.find((f) => f.id === selected3dFormulaId.value) ?? stateFormulas.value[0]
+})
+
+watch(
+  () => [currentState.value?.id, stateFormulas.value.length] as const,
+  () => {
+    if (!stateFormulas.value.some((f) => f.id === selected3dFormulaId.value)) {
+      selected3dFormulaId.value = stateFormulas.value[0]?.id ?? null
+    }
+  },
+  { immediate: true }
+)
+
+async function previewFormulaIn3D(formula: FormulaRecord) {
+  selected3dFormulaId.value = formula.id ?? null
+  show3dPlayer.value = true
+  await nextTick()
+  player3dRef.value?.playFromStart()
+}
 const belongsSets = computed(() =>
   currentState.value?.id ? library.getSetsForState(currentState.value.id) : []
 )
@@ -185,18 +210,29 @@ async function dropFormula(targetId: number) {
       <!-- Top Focus Mode Bar -->
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs" style="color: var(--text-muted)">
-          {{ settings.detailExpanded ? '专注复原大屏模式 · 可点击下方公式步骤逐一打卡' : '拖动左侧分隔条可自由拉宽右侧详情区' }}
+          {{ settings.detailExpanded ? '专注复原大屏模式 · 支持 3D 实时演练与步骤打卡' : '拖动左侧分隔条可自由拉宽右侧详情区' }}
         </span>
-        <button
-          type="button"
-          class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium"
-          :title="settings.detailExpanded ? '恢复三栏分栏视图' : '放大右侧详情区，方便新手对照图表复原'"
-          @click="settings.toggleDetailExpanded()"
-        >
-          <Minimize2 v-if="settings.detailExpanded" class="h-3.5 w-3.5" />
-          <Maximize2 v-else class="h-3.5 w-3.5" />
-          <span>{{ settings.detailExpanded ? '恢复分栏' : '放大对照' }}</span>
-        </button>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium"
+            :style="show3dPlayer ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined"
+            @click="show3dPlayer = !show3dPlayer"
+          >
+            <Box class="h-3.5 w-3.5" />
+            <span>{{ show3dPlayer ? '隐藏 3D' : '显示 3D' }}</span>
+          </button>
+          <button
+            type="button"
+            class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium"
+            :title="settings.detailExpanded ? '恢复三栏分栏视图' : '放大右侧详情区，方便新手对照图表复原'"
+            @click="settings.toggleDetailExpanded()"
+          >
+            <Minimize2 v-if="settings.detailExpanded" class="h-3.5 w-3.5" />
+            <Maximize2 v-else class="h-3.5 w-3.5" />
+            <span>{{ settings.detailExpanded ? '恢复分栏' : '放大对照' }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- State Overview Card -->
@@ -289,6 +325,16 @@ async function dropFormula(targetId: number) {
         </div>
       </div>
 
+      <!-- 3D Cube Interactive Animator -->
+      <Cube3DPlayer
+        v-if="show3dPlayer && active3dFormula"
+        ref="player3dRef"
+        :formula="active3dFormula.formatted"
+        :mode="library.activeMode"
+        :is-scramble="active3dFormula.isScramble"
+        :title="currentState.code"
+      />
+
       <!-- Formulas Header + Graphic Scale Switcher -->
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-3">
@@ -338,10 +384,12 @@ async function dropFormula(targetId: number) {
           <FormulaCard
             :formula="formula"
             :mode="library.activeMode"
+            :active3d="show3dPlayer && active3dFormula?.id === formula.id"
             @toggle-mastered="library.toggleFormulaMastered(formula.id!)"
             @edit="openEditFormula(formula)"
             @delete="removeFormula(formula)"
             @copy="copyFormulaText"
+            @preview-3d="previewFormulaIn3D(formula)"
           />
         </div>
       </div>

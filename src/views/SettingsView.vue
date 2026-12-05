@@ -121,7 +121,7 @@ async function handleRestoreMissingPresets() {
   const res = await restoreMissingPresets()
   await library.loadMode(modeStore.currentMode)
   if (res.addedStates === 0 && res.addedSets === 0) {
-    ui.notify('官方 3×3 CFOP 119 态预设均已完整存在，无需补充', 'info')
+    ui.notify('官方 3×3 预设（层先法 + CFOP 共 140 态）均已完整存在，无需补充', 'info')
   } else {
     ui.notify(`已补充 ${res.addedStates} 个缺失预设状态与 ${res.addedSets} 个分组（保留了你的全部自定义修改）`, 'success')
   }
@@ -253,7 +253,7 @@ async function handleResetLetterIcon(letter: string) {
             <Save class="h-3.5 w-3.5" />立即创建本地快照
           </button>
           <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleRestoreMissingPresets">
-            <RefreshCw class="h-3.5 w-3.5" />补充缺失的官方 CFOP 预设
+            <RefreshCw class="h-3.5 w-3.5" />补充缺失的官方预设（层先法 + CFOP）
           </button>
           <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10" @click="handleResetCurrentMode">
             <RotateCcw class="h-3.5 w-3.5" />重置当前阶数 ({{ MODE_LABELS[modeStore.currentMode] }})
