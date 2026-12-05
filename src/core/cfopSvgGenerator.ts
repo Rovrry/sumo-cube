@@ -1,0 +1,305 @@
+import type { CubeMode } from '@/types/domain'
+import {
+  FACE_HEX,
+  getCaseStateFromAlgorithm,
+  type FaceColor
+} from '@/core/cubeSimulator'
+import template2x2Global from '@/assets/legend-templates/2x2/2x2-global.svg?raw'
+import template2x2Top from '@/assets/legend-templates/2x2/2x2-top.svg?raw'
+import template4x4Global from '@/assets/legend-templates/4x4/4x4-global.svg?raw'
+import template4x4Top from '@/assets/legend-templates/4x4/4x4-top.svg?raw'
+
+const GRAY_STICKER = '#CBD5E1'
+const DARK_STICKER = '#475569'
+const STROKE_COLOR = '#1E293B'
+
+/**
+ * Generate a crisp 3x3 OLL top-view SVG directly from the primary algorithm.
+ * U face (9 tiles) + 12 side bars (B, R, F, L) highlight Yellow ('U') stickers.
+ */
+export function generateOllSvgFromAlg(algorithm: string): string {
+  const s = getCaseStateFromAlgorithm(algorithm)
+  const yellow = FACE_HEX.U
+
+  const uTiles: string[] = []
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      const idx = r * 3 + c
+      const x = 18 + c * 28
+      const y = 18 + r * 28
+      const fill = s[idx] === 'U' ? yellow : DARK_STICKER
+      uTiles.push(
+        `<rect x="${x}" y="${y}" width="26" height="26" rx="4" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.8" data-cell="U${idx}"/>`
+      )
+    }
+  }
+
+  // Side bars around U face:
+  // Top edge = B face top row (left-to-right viewing from U: B[2]=47, B[1]=46, B[0]=45)
+  // Right edge = R face top row (top-to-bottom: R[2]=11, R[1]=10, R[0]=9)
+  // Bottom edge = F face top row (left-to-right: F[0]=18, F[1]=19, F[2]=20)
+  // Left edge = L face top row (top-to-bottom: L[0]=36, L[1]=37, L[2]=38)
+  const sideBars: string[] = []
+  const topIds = [47, 46, 45]
+  const rightIds = [11, 10, 9]
+  const bottomIds = [18, 19, 20]
+  const leftIds = [36, 37, 38]
+
+  for (let i = 0; i < 3; i++) {
+    const fillTop = s[topIds[i]] === 'U' ? yellow : '#E2E8F0'
+    sideBars.push(
+      `<rect x="${20 + i * 28}" y="7" width="22" height="7" rx="2.5" fill="${fillTop}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="BT${i}"/>`
+    )
+    const fillBottom = s[bottomIds[i]] === 'U' ? yellow : '#E2E8F0'
+    sideBars.push(
+      `<rect x="${20 + i * 28}" y="106" width="22" height="7" rx="2.5" fill="${fillBottom}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="FT${i}"/>`
+    )
+    const fillLeft = s[leftIds[i]] === 'U' ? yellow : '#E2E8F0'
+    sideBars.push(
+      `<rect x="7" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${fillLeft}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="LT${i}"/>`
+    )
+    const fillRight = s[rightIds[i]] === 'U' ? yellow : '#E2E8F0'
+    sideBars.push(
+      `<rect x="106" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${fillRight}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="RT${i}"/>`
+    )
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${sideBars.join('')}${uTiles.join('')}</svg>`
+}
+
+/**
+ * Generate a crisp 3x3 PLL top-view SVG with full side colors + permutation arrows.
+ * Arrow indices use 0..8 grid positions on U face:
+ *   0 1 2
+ *   3 4 5
+ *   6 7 8
+ */
+export function generatePllSvgFromAlg(
+  algorithm: string,
+  arrows: Array<[number, number, boolean?]>
+): string {
+  const s = getCaseStateFromAlgorithm(algorithm)
+
+  const uTiles: string[] = []
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      const idx = r * 3 + c
+      const x = 18 + c * 28
+      const y = 18 + r * 28
+      uTiles.push(
+        `<rect x="${x}" y="${y}" width="26" height="26" rx="4" fill="${FACE_HEX.U}" stroke="${STROKE_COLOR}" stroke-width="1.8" data-cell="U${idx}"/>`
+      )
+    }
+  }
+
+  const sideBars: string[] = []
+  const topIds = [47, 46, 45]
+  const rightIds = [11, 10, 9]
+  const bottomIds = [18, 19, 20]
+  const leftIds = [36, 37, 38]
+
+  for (let i = 0; i < 3; i++) {
+    sideBars.push(
+      `<rect x="${20 + i * 28}" y="7" width="22" height="7" rx="2.5" fill="${FACE_HEX[s[topIds[i]]]}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="BT${i}"/>`
+    )
+    sideBars.push(
+      `<rect x="${20 + i * 28}" y="106" width="22" height="7" rx="2.5" fill="${FACE_HEX[s[bottomIds[i]]]}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="FT${i}"/>`
+    )
+    sideBars.push(
+      `<rect x="7" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${FACE_HEX[s[leftIds[i]]]}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="LT${i}"/>`
+    )
+    sideBars.push(
+      `<rect x="106" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${FACE_HEX[s[rightIds[i]]]}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="RT${i}"/>`
+    )
+  }
+
+  const centerOf = (cell: number): [number, number] => {
+    const r = Math.floor(cell / 3)
+    const c = cell % 3
+    return [31 + c * 28, 31 + r * 28]
+  }
+
+  const arrowEls = arrows
+    .map(([from, to, bidir]) => {
+      const [x1, y1] = centerOf(from)
+      const [x2, y2] = centerOf(to)
+      const dx = x2 - x1
+      const dy = y2 - y1
+      const len = Math.hypot(dx, dy) || 1
+      const padStart = bidir ? 7 : 5
+      const padEnd = 8
+      const sx = (x1 + (dx / len) * padStart).toFixed(1)
+      const sy = (y1 + (dy / len) * padStart).toFixed(1)
+      const ex = (x2 - (dx / len) * padEnd).toFixed(1)
+      const ey = (y2 - (dy / len) * padEnd).toFixed(1)
+      const markerStart = bidir ? ' marker-start="url(#pll-arrow-start)"' : ''
+      return `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#0F172A" stroke-width="3.2" stroke-linecap="round"${markerStart} marker-end="url(#pll-arrow-end)"/>`
+    })
+    .join('')
+
+  const defs = `<defs><marker id="pll-arrow-end" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto"><path d="M0,0.6 L5.2,3 L0,5.4 Z" fill="#0F172A"/></marker><marker id="pll-arrow-start" markerWidth="6" markerHeight="6" refX="1.5" refY="3" orient="auto"><path d="M6,0.6 L0.8,3 L6,5.4 Z" fill="#0F172A"/></marker></defs>`
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${defs}${sideBars.join('')}${uTiles.join('')}${arrowEls}</svg>`
+}
+
+/**
+ * Helper for isometric 3x3 cube projection (U, F, R faces visible).
+ */
+function isoPoint(u: number, f: number, r: number): [number, number] {
+  // Center of cube top vertex (0,0,0) = center of top-back corner
+  const ox = 60
+  const oy = 14
+  const dx = 14.5
+  const dy = 8.4
+  const dz = 16.5
+  const x = ox + (r - f) * dx
+  const y = oy + (r + f) * dy + u * dz
+  return [x, y]
+}
+
+function polyStr(pts: Array<[number, number]>): string {
+  return pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+}
+
+function f2lColorForSticker(
+  state: FaceColor[],
+  stickerIndex: number,
+  isTargetSlot: boolean
+): string {
+  const c = state[stickerIndex]
+  // Highlight White (D), Green (F), Red (R) belonging to the FR slot or target pieces; mute U yellow & solved other slots gently
+  if (isTargetSlot) return FACE_HEX[c]
+  if (c === 'U') return '#94A3B8'
+  return FACE_HEX[c]
+}
+
+/**
+ * Generate a crisp 3x3 isometric F2L SVG directly from the primary algorithm.
+ * Emphasizes the Front (Green) + Right (Red) + Top (U) view for the FR slot.
+ */
+export function generateF2lSvgFromAlg(algorithm: string): string {
+  const s = getCaseStateFromAlgorithm(algorithm)
+  const polys: string[] = []
+
+  // U face: f in [0..2] (back->front), r in [0..2] (left->right)
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const idx = row * 3 + col
+      const p0 = isoPoint(0, row, col)
+      const p1 = isoPoint(0, row, col + 1)
+      const p2 = isoPoint(0, row + 1, col + 1)
+      const p3 = isoPoint(0, row + 1, col)
+      const c = s[idx]
+      const fill = c === 'U' ? '#94A3B8' : FACE_HEX[c]
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${idx}"/>`
+      )
+    }
+  }
+
+  // F face (left-front visible face): u in [0..2] (top->bottom), col in [0..2] (left->right)
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const idx = 18 + u * 3 + col
+      const p0 = isoPoint(u, 3, col)
+      const p1 = isoPoint(u, 3, col + 1)
+      const p2 = isoPoint(u + 1, 3, col + 1)
+      const p3 = isoPoint(u + 1, 3, col)
+      const isTarget = col === 2 && u >= 1
+      const fill = f2lColorForSticker(s, idx, isTarget)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${u * 3 + col}"/>`
+      )
+    }
+  }
+
+  // R face (right-front visible face): u in [0..2] (top->bottom), col in [0..2] (front->back)
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const idx = 9 + u * 3 + col
+      const fCoord = 3 - col
+      const p0 = isoPoint(u, fCoord, 3)
+      const p1 = isoPoint(u, fCoord - 1, 3)
+      const p2 = isoPoint(u + 1, fCoord - 1, 3)
+      const p3 = isoPoint(u + 1, fCoord, 3)
+      const isTarget = col === 0 && u >= 1
+      const fill = f2lColorForSticker(s, idx, isTarget)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${u * 3 + col}"/>`
+      )
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+}
+
+export function generateModuleIconSvg(moduleKey: 'F2L' | 'OLL' | 'PLL'): string {
+  if (moduleKey === 'F2L') {
+    return generateF2lSvgFromAlg("U R U' R'")
+  }
+  if (moduleKey === 'OLL') {
+    return generateOllSvgFromAlg("R U R' U R U2 R'")
+  }
+  return generatePllSvgFromAlg("R U R' U' R' F R2 U' R' U' R U R' F'", [
+    [2, 8, true],
+    [3, 5, true]
+  ])
+}
+
+function generateBlank3x3TopTemplate(): string {
+  const tiles: string[] = []
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      const idx = r * 3 + c
+      tiles.push(
+        `<rect x="${18 + c * 28}" y="${18 + r * 28}" width="26" height="26" rx="4" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.8" data-cell="U${idx}"/>`
+      )
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    tiles.push(`<rect x="${20 + i * 28}" y="7" width="22" height="7" rx="2.5" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="BT${i}"/>`)
+    tiles.push(`<rect x="${20 + i * 28}" y="106" width="22" height="7" rx="2.5" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="FT${i}"/>`)
+    tiles.push(`<rect x="7" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="LT${i}"/>`)
+    tiles.push(`<rect x="106" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="RT${i}"/>`)
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${tiles.join('')}</svg>`
+}
+
+function generateBlank3x3GlobalTemplate(): string {
+  const polys: string[] = []
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const p0 = isoPoint(0, row, col)
+      const p1 = isoPoint(0, row, col + 1)
+      const p2 = isoPoint(0, row + 1, col + 1)
+      const p3 = isoPoint(0, row + 1, col)
+      polys.push(`<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${row * 3 + col}"/>`)
+    }
+  }
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const p0 = isoPoint(u, 3, col)
+      const p1 = isoPoint(u, 3, col + 1)
+      const p2 = isoPoint(u + 1, 3, col + 1)
+      const p3 = isoPoint(u + 1, 3, col)
+      polys.push(`<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${u * 3 + col}"/>`)
+    }
+  }
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const fCoord = 3 - col
+      const p0 = isoPoint(u, fCoord, 3)
+      const p1 = isoPoint(u, fCoord - 1, 3)
+      const p2 = isoPoint(u + 1, fCoord - 1, 3)
+      const p3 = isoPoint(u + 1, fCoord, 3)
+      polys.push(`<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${GRAY_STICKER}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${u * 3 + col}"/>`)
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+}
+
+export function getBlankLegendTemplate(mode: CubeMode, variant: 'top' | 'global'): string {
+  if (mode === '2x2') return variant === 'top' ? template2x2Top : template2x2Global
+  if (mode === '4x4') return variant === 'top' ? template4x4Top : template4x4Global
+  return variant === 'top' ? generateBlank3x3TopTemplate() : generateBlank3x3GlobalTemplate()
+}
