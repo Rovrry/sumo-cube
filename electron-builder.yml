@@ -1,0 +1,49 @@
+appId: io.github.cubebase-linux.app
+productName: CubeBase Linux
+copyright: Copyright (c) 2026 CubeBase Linux Contributors (MIT License)
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - LICENSE
+  - NOTICE.md
+  - package.json
+extraResources:
+  - from: build/icons/icon.png
+    to: icon.png
+linux:
+  target:
+    - deb
+  arch:
+    - x64
+  icon: build/icons/icon.png
+  category: Education;Utility
+  maintainer: CubeBase Linux Contributors <maintainers@cubebase-linux.invalid>
+  vendor: CubeBase Linux Contributors
+  synopsis: Offline Rubik's Cube algorithm library for Linux desktop
+  description: >-
+    Open-source offline Rubik's Cube algorithm library for Linux desktop,
+    preloaded with complete 3x3 CFOP (41 F2L, 57 OLL, 21 PLL) algorithms,
+    safe SVG legend editor, and graphic move notation. Inspired by Kidd-ing/CubeBase (MIT).
+  desktop:
+    entry:
+      Name: CubeBase Linux
+      GenericName: Rubik's Cube Algorithm Library
+      Comment: Offline Rubik's Cube algorithm library (CFOP & custom sets)
+      Categories: Education;Utility;
+      StartupWMClass: cubebase-linux
+deb:
+  packageName: cubebase-linux
+  priority: optional
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
