@@ -37,6 +37,7 @@ linux:
 deb:
   packageName: cubebase-linux
   priority: optional
+  afterInstall: build/linux/postinst.sh
   depends:
     - libgtk-3-0t64 | libgtk-3-0
     - libnotify4
