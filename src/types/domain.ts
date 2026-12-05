@@ -14,6 +14,8 @@ export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
 export type SurfaceMaterial = 'liquid' | 'classic'
 
+export type GlassIntensity = 'subtle' | 'apple' | 'vivid'
+
 export interface ModuleRecord {
   id?: number
   name: string

@@ -160,7 +160,7 @@ async function handleDrop(targetStateId: number) {
 <template>
   <section class="flex h-full min-w-0 flex-1 flex-col border-r" style="border-color: var(--border-subtle)">
     <!-- Header Toolbar -->
-    <div class="cb-surface border-x-0 border-t-0 px-5 py-3.5" style="box-shadow: none">
+    <div class="cb-surface cb-glass-toolbar border-x-0 border-t-0 px-5 py-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
@@ -209,11 +209,8 @@ async function handleDrop(targetStateId: number) {
             :key="tab.id"
             type="button"
             class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :style="
-              filterMode === tab.id
-                ? { background: 'var(--bg-surface)', color: 'var(--accent)', boxShadow: 'var(--shadow-card)' }
-                : { color: 'var(--text-muted)' }
-            "
+            :class="filterMode === tab.id ? 'cb-glass-active-tab' : ''"
+            :style="filterMode === tab.id ? undefined : { color: 'var(--text-muted)' }"
             @click="filterMode = tab.id as 'all' | 'mastered' | 'unmastered'"
           >
             {{ tab.label }}
@@ -309,18 +306,12 @@ async function handleDrop(targetStateId: number) {
           v-for="st in filteredStates"
           :key="st.id"
           draggable="true"
-          class="cb-card-interactive group relative cursor-pointer rounded-xl border p-3"
-          :style="{
-            background: 'var(--bg-surface)',
-            borderColor:
-              (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
-                ? 'var(--accent)'
-                : 'var(--border-subtle)',
-            boxShadow:
-              !multiSelect && library.selectedStateId === st.id
-                ? '0 0 0 1px var(--accent), var(--shadow-card)'
-                : 'var(--shadow-card)'
-          }"
+          class="cb-surface cb-card-interactive group relative cursor-pointer rounded-2xl border p-3"
+          :data-selected="
+            (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
+              ? 'true'
+              : 'false'
+          "
           @click="handleCardClick(st.id!)"
           @dragstart="handleDragStart(st.id!)"
           @dragover.prevent
@@ -338,9 +329,9 @@ async function handleDrop(targetStateId: number) {
               <p class="mt-1 line-clamp-2 text-[11px] leading-snug" style="color: var(--text-muted)">
                 {{ st.desc || '暂无描述' }}
               </p>
-              <div class="mt-2 flex items-center justify-between text-[11px]" style="color: var(--text-muted)">
-                <span class="font-mono">{{ st.code }}</span>
-                <span>{{ library.getFormulasByState(st.id!).length }} 条公式</span>
+              <div class="mt-2 flex items-center justify-between gap-1 text-[11px]" style="color: var(--text-muted)">
+                <span class="truncate whitespace-nowrap font-mono">{{ st.code }}</span>
+                <span class="shrink-0 whitespace-nowrap">{{ library.getFormulasByState(st.id!).length }} 条公式</span>
               </div>
             </div>
           </div>
@@ -352,14 +343,12 @@ async function handleDrop(targetStateId: number) {
           v-for="st in filteredStates"
           :key="st.id"
           draggable="true"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 transition-all"
-          :style="{
-            background: 'var(--bg-surface)',
-            borderColor:
-              (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
-                ? 'var(--accent)'
-                : 'var(--border-subtle)'
-          }"
+          class="cb-surface cb-card-interactive flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition-all"
+          :data-selected="
+            (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
+              ? 'true'
+              : 'false'
+          "
           @click="handleCardClick(st.id!)"
           @dragstart="handleDragStart(st.id!)"
           @dragover.prevent
@@ -386,8 +375,8 @@ async function handleDrop(targetStateId: number) {
 
     <!-- Add State Modal -->
     <Teleport to="body">
-      <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showAddStateModal = false">
-        <div class="w-full max-w-md rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
+      <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showAddStateModal = false">
+        <div class="cb-glass-modal w-full max-w-md rounded-2xl p-5">
           <div class="flex items-center justify-between border-b pb-3">
             <h3 class="text-base font-semibold">添加新魔方状态</h3>
             <button type="button" class="rounded p-1 hover:bg-black/5" @click="showAddStateModal = false">
@@ -418,8 +407,8 @@ async function handleDrop(targetStateId: number) {
 
     <!-- Batch Add to Set Modal -->
     <Teleport to="body">
-      <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showBatchSetModal = false">
-        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
+      <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showBatchSetModal = false">
+        <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
           <h3 class="text-base font-semibold">将选中状态添加到状态集</h3>
           <div class="mt-4 space-y-1.5">
             <label

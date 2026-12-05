@@ -542,15 +542,15 @@ defineExpose({
 
         <!-- Floating Hint & Step Badge -->
         <div
-          class="pointer-events-none absolute left-2.5 top-2 rounded-md px-2 py-0.5 text-[10px]"
-          style="background: var(--bg-surface); color: var(--text-muted); opacity: 0.9"
+          class="cb-glass-pill pointer-events-none absolute left-2.5 top-2 rounded-lg px-2 py-0.5 text-[10px]"
+          style="color: var(--text-muted)"
         >
           拖拽 360° 旋转 · 滚轮缩放
         </div>
 
         <div
-          class="pointer-events-none absolute right-2.5 top-2 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
-          style="background: var(--bg-surface); color: var(--accent); border: 1px solid var(--border-subtle)"
+          class="cb-glass-pill pointer-events-none absolute right-2.5 top-2 rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold"
+          style="color: var(--accent)"
         >
           <span v-if="activeAnim">执行中：{{ activeAnim.token }}</span>
           <span v-else-if="moves.length > 0">{{ stepIndex }} / {{ moves.length }} 步</span>
@@ -558,10 +558,7 @@ defineExpose({
         </div>
 
         <!-- Floating Zoom & Reset Controls -->
-        <div
-          class="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg border px-1.5 py-1 shadow-sm"
-          style="background: var(--bg-surface); border-color: var(--border-subtle)"
-        >
+        <div class="cb-glass-pill absolute bottom-2 right-2 flex items-center gap-1 rounded-xl px-1.5 py-1">
           <button
             type="button"
             data-testid="cube3d-zoom-out"

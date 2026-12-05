@@ -341,7 +341,7 @@ async function dropFormula(targetId: number) {
           <h4 class="text-sm font-semibold" style="color: var(--text-primary)">
             公式列表（{{ stateFormulas.length }}）
           </h4>
-          <div class="flex items-center gap-1 rounded-lg border p-0.5" style="background: var(--bg-surface); border-color: var(--border-subtle)">
+          <div class="cb-glass-pill flex items-center gap-1 rounded-xl p-0.5">
             <span class="px-1.5 text-[11px]" style="color: var(--text-muted)">图谱大小</span>
             <button
               v-for="opt in SCALE_OPTIONS"
@@ -416,8 +416,8 @@ async function dropFormula(targetId: number) {
 
     <!-- Edit State Meta Modal -->
     <Teleport to="body">
-      <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="showEditMeta = false">
-        <div class="w-full max-w-sm rounded-xl p-5" style="background: var(--bg-surface); border: 1px solid var(--border-subtle)">
+      <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showEditMeta = false">
+        <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
           <h3 class="text-base font-semibold">编辑状态信息</h3>
           <div class="mt-4 space-y-3">
             <div>

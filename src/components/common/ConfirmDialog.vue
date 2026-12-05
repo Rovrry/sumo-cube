@@ -13,10 +13,7 @@ const ui = useUiStore()
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
         @click.self="ui.resolveConfirm(false)"
       >
-      <div
-        class="w-full max-w-md rounded-xl p-6"
-        style="background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-modal)"
-      >
+      <div class="cb-glass-modal w-full max-w-md rounded-2xl p-6">
         <div class="flex items-start gap-3">
           <div
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"

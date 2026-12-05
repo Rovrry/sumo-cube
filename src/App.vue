@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { RouterView } from 'vue-router'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
+import LiquidGlassDefs from '@/components/common/LiquidGlassDefs.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -37,9 +38,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="cb-app-shell flex h-screen w-screen overflow-hidden">
-    <DesktopSidebar />
-    <main class="flex h-full min-w-0 flex-1 overflow-hidden">
+  <div class="cb-app-shell relative flex h-screen w-screen overflow-hidden">
+    <LiquidGlassDefs v-if="settings.surfaceMaterial === 'liquid'" />
+
+    <!-- Luminous ambient backdrop layer so Apple Liquid Glass visibly refracts & lenses background light -->
+    <div v-if="settings.surfaceMaterial === 'liquid'" class="cb-ambient-wallpaper" aria-hidden="true">
+      <div class="cb-ambient-orb cb-ambient-orb--1" />
+      <div class="cb-ambient-orb cb-ambient-orb--2" />
+      <div class="cb-ambient-orb cb-ambient-orb--3" />
+      <div class="cb-ambient-orb cb-ambient-orb--4" />
+      <div class="cb-ambient-ribbon" />
+    </div>
+
+    <DesktopSidebar class="relative z-10" />
+    <main class="relative z-10 flex h-full min-w-0 flex-1 overflow-hidden">
       <RouterView v-slot="{ Component }">
         <Transition name="cb-page" mode="out-in">
           <component :is="Component" />

@@ -6,6 +6,7 @@ describe('Electron IPC security and platformBridge', () => {
   it('allows only approved HTTPS open-source attribution URLs', () => {
     expect(isAllowedExternalUrl('https://github.com/Kidd-ing/CubeBase')).toBe(true)
     expect(isAllowedExternalUrl('https://github.com/bazingamc/cubebridge')).toBe(true)
+    expect(isAllowedExternalUrl('https://github.com/rdev/liquid-glass-react')).toBe(true)
     expect(isAllowedExternalUrl('https://opensource.org/licenses/MIT')).toBe(true)
 
     expect(isAllowedExternalUrl('http://github.com/Kidd-ing/CubeBase')).toBe(false)

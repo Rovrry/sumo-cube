@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -8,6 +9,8 @@ import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import DeveloperView from '@/views/DeveloperView.vue'
 import AboutView from '@/views/AboutView.vue'
+import SettingsView from '@/views/SettingsView.vue'
+import LiquidGlassDefs from '@/components/common/LiquidGlassDefs.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -225,5 +228,33 @@ describe('UI component smoke tests', () => {
     expect(aboutWrapper.find('[data-testid="uninstall-guide"]').exists()).toBe(true)
     expect(aboutWrapper.text()).toContain('sudo apt remove -y cubebase-linux')
     expect(aboutWrapper.text()).toContain('sudo apt purge')
+    expect(aboutWrapper.text()).toContain('liquid-glass-react')
+  })
+
+  it('LiquidGlassDefs mounts optical SVG refraction filter with RGB chromatic aberration and responds to intensity presets', async () => {
+    localStorage.clear()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingStore()
+
+    expect(settings.surfaceMaterial).toBe('liquid')
+    expect(settings.glassIntensity).toBe('apple')
+    const wrapper = mount(LiquidGlassDefs, { global: { plugins: [pinia] } })
+    const filter = wrapper.find('filter#cb-liquid-refract')
+    expect(filter.exists()).toBe(true)
+    expect(wrapper.findAll('feDisplacementMap').length).toBe(3)
+    expect(wrapper.findAll('feBlend[mode="screen"]').length).toBe(2)
+
+    const initialScale = Number(wrapper.find('feDisplacementMap').attributes('scale'))
+    settings.setGlassIntensity('vivid')
+    await flushPromises()
+    const vividScale = Number(wrapper.find('feDisplacementMap').attributes('scale'))
+    expect(vividScale).toBeGreaterThan(initialScale)
+    expect(document.documentElement.getAttribute('data-glass-intensity')).toBe('vivid')
+
+    const settingsWrapper = mount(SettingsView, { global: { plugins: [pinia] } })
+    await flushPromises()
+    await settingsWrapper.find('button[data-testid="glass-intensity-subtle"]').trigger('click')
+    expect(settings.glassIntensity).toBe('subtle')
   })
 })

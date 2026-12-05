@@ -8,7 +8,7 @@ import type { AppRuntimeInfo } from '@/types/domain'
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '0.4.0',
+  version: '0.5.0',
   platform: 'linux',
   isElectron: false
 })
@@ -97,7 +97,7 @@ async function copyCmd(cmd: string) {
           >
             <div class="text-xs font-semibold" style="color: var(--text-primary)">{{ step.title }}</div>
             <p class="mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ step.desc }}</p>
-            <div class="mt-2 flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5" style="background: var(--bg-surface); border-color: var(--border-subtle)">
+            <div class="cb-glass-pill mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5">
               <code class="select-all overflow-x-auto font-mono text-xs" style="color: var(--text-primary)">{{ step.cmd }}</code>
               <button
                 type="button"
@@ -128,7 +128,7 @@ async function copyCmd(cmd: string) {
           <strong style="color: var(--text-primary)">Kidd-ing / CubeBase（魔小库）</strong> 的启发与帮助。
         </p>
         <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary)">
-          面向 Linux 桌面环境，我们打造了液态玻璃材质、交互式 3D 魔方动画演示、新手官方七步层先法与完整 CFOP 119 态公式库，并预留了面向 <code>bazingamc/cubebridge</code> 的智能魔方开发者对接窗口。
+          面向 Linux 桌面环境，我们打造了参考 <code>rdev/liquid-glass-react</code>（MIT 协议）适配的苹果风光学液态玻璃折射引擎（SDF 透镜位移贴图 + RGB 棱镜色散 + 鼠标跟随镜面高光描边）、交互式 3D 魔方动画演示、新手官方七步层先法与完整 CFOP 119 态公式库，并预留了面向 <code>bazingamc/cubebridge</code> 的智能魔方开发者对接窗口。
         </p>
         <div class="mt-4 flex flex-wrap gap-2.5">
           <button
@@ -137,6 +137,13 @@ async function copyCmd(cmd: string) {
             @click="openLink('https://github.com/Kidd-ing/CubeBase')"
           >
             <ExternalLink class="h-3.5 w-3.5" />访问上游仓库 Kidd-ing/CubeBase
+          </button>
+          <button
+            type="button"
+            class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+            @click="openLink('https://github.com/rdev/liquid-glass-react')"
+          >
+            <ExternalLink class="h-3.5 w-3.5" />液态玻璃光学参考 rdev/liquid-glass-react
           </button>
           <button
             type="button"

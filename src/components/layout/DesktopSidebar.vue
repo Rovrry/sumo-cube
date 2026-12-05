@@ -277,11 +277,8 @@ function toggleThemeMode() {
           :key="m"
           type="button"
           class="rounded-md py-1.5 text-xs font-semibold transition-all"
-          :style="
-            modeStore.currentMode === m
-              ? { background: 'var(--bg-surface)', color: 'var(--accent)', boxShadow: 'var(--shadow-card)' }
-              : { color: 'var(--text-muted)' }
-          "
+          :class="modeStore.currentMode === m ? 'cb-glass-active-tab' : ''"
+          :style="modeStore.currentMode === m ? undefined : { color: 'var(--text-muted)' }"
           @click="switchMode(m)"
         >
           {{ MODE_SHORT_LABELS[m] }}
@@ -565,7 +562,7 @@ function toggleThemeMode() {
     <Teleport to="body">
       <Transition name="cb-modal">
         <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showModuleModal = false">
-          <div class="cb-surface w-full max-w-sm rounded-xl p-5">
+          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
             <div class="mt-4 space-y-3">
               <div>
@@ -603,7 +600,7 @@ function toggleThemeMode() {
     <Teleport to="body">
       <Transition name="cb-modal">
         <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" @click.self="showSetModal = false">
-          <div class="cb-surface w-full max-w-sm rounded-xl p-5">
+          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
             <div class="mt-4 space-y-3">
               <div>

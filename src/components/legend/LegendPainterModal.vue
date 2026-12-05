@@ -139,13 +139,10 @@ function handleSave() {
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
       @click.self="emit('close')"
     >
-      <div
-        class="w-full max-w-lg rounded-xl p-5"
-        style="background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-modal)"
-      >
+      <div class="cb-glass-modal w-full max-w-lg rounded-2xl p-5">
         <div class="flex items-center justify-between border-b pb-3">
           <h3 class="text-base font-semibold" style="color: var(--text-primary)">魔方图例编辑器</h3>
           <button type="button" class="rounded p-1 hover:bg-black/5" @click="emit('close')">

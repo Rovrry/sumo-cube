@@ -40,15 +40,10 @@ async function copyFormula(text: string) {
 
 <template>
   <div
-    class="cb-card-interactive group relative rounded-xl border p-4"
+    class="cb-surface cb-card-interactive group relative rounded-2xl border p-4"
+    :data-selected="active3d ? 'true' : 'false'"
     :style="{
-      background: 'var(--bg-surface)',
-      borderColor: active3d
-        ? 'var(--accent)'
-        : formula.mastered && !formula.isScramble
-          ? '#10B981'
-          : 'var(--border-subtle)',
-      boxShadow: active3d ? '0 0 0 1px var(--accent), var(--shadow-card)' : 'var(--shadow-card)'
+      borderColor: !active3d && formula.mastered && !formula.isScramble ? '#10B981' : undefined
     }"
   >
     <div class="flex items-start justify-between gap-3">

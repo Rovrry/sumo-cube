@@ -64,10 +64,7 @@ function selectState(stateId: number) {
         class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-20 backdrop-blur-sm"
         @click.self="ui.searchOpen = false"
       >
-      <div
-        class="w-full max-w-xl overflow-hidden rounded-xl"
-        style="background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-modal)"
-      >
+      <div class="cb-glass-modal w-full max-w-xl overflow-hidden rounded-2xl">
         <div class="flex items-center gap-3 border-b px-4 py-3">
           <Search class="h-4 w-4 shrink-0" style="color: var(--text-muted)" />
           <input

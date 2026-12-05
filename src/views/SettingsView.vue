@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Download, RefreshCw, RotateCcw, Save, Trash2, Upload } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, getModeLetters } from '@/config/cubeModes'
+import { LIQUID_GLASS_PRESET_LIST } from '@/core/liquidGlassShader'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -241,6 +242,40 @@ async function handleResetLetterIcon(letter: string) {
             </div>
           </div>
 
+          <div v-if="settings.surfaceMaterial === 'liquid'" class="md:col-span-2">
+            <div class="text-xs font-medium" style="color: var(--text-secondary)">
+              苹果液态玻璃折射强度（光学透镜 + 镜面棱边高光）
+            </div>
+            <div class="mt-2 grid gap-2 sm:grid-cols-3">
+              <button
+                v-for="preset in LIQUID_GLASS_PRESET_LIST"
+                :key="preset.id"
+                type="button"
+                :data-testid="`glass-intensity-${preset.id}`"
+                class="rounded-xl border px-3.5 py-2.5 text-left transition-all"
+                :class="settings.glassIntensity === preset.id ? 'cb-glass-active-tab' : 'cb-btn-ghost'"
+                :style="{
+                  borderColor: settings.glassIntensity === preset.id ? 'var(--accent)' : undefined
+                }"
+                @click="settings.setGlassIntensity(preset.id)"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold" style="color: var(--text-primary)">{{ preset.label }}</span>
+                  <span
+                    v-if="preset.id === 'apple'"
+                    class="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                    style="background: var(--accent-soft); color: var(--accent)"
+                  >
+                    推荐
+                  </span>
+                </div>
+                <p class="mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
+                  {{ preset.desc }}
+                </p>
+              </button>
+            </div>
+          </div>
+
           <div class="md:col-span-2">
             <div class="text-xs font-medium" style="color: var(--text-secondary)">强调色</div>
             <div class="mt-2 flex flex-wrap gap-2">
@@ -249,9 +284,10 @@ async function handleResetLetterIcon(letter: string) {
                 :key="item.id"
                 type="button"
                 class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
+                :class="settings.accentTheme === item.id ? '' : 'cb-btn-ghost'"
                 :style="{
-                  borderColor: settings.accentTheme === item.id ? 'var(--accent)' : 'var(--border-subtle)',
-                  background: settings.accentTheme === item.id ? 'var(--accent-soft)' : 'var(--bg-surface)'
+                  borderColor: settings.accentTheme === item.id ? 'var(--accent)' : undefined,
+                  background: settings.accentTheme === item.id ? 'var(--accent-soft)' : undefined
                 }"
                 @click="settings.setAccentTheme(item.id)"
               >
@@ -326,8 +362,9 @@ async function handleResetLetterIcon(letter: string) {
               v-for="m in ALL_MODES"
               :key="m"
               type="button"
-              class="rounded-md px-2.5 py-1 text-xs font-medium"
-              :style="activeLetterMode === m ? { background: 'var(--bg-surface)', color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
+              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+              :class="activeLetterMode === m ? 'cb-glass-active-tab' : ''"
+              :style="activeLetterMode === m ? undefined : { color: 'var(--text-muted)' }"
               @click="activeLetterMode = m"
             >
               {{ MODE_LABELS[m] }}

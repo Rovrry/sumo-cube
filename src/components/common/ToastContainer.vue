@@ -11,8 +11,8 @@ const ui = useUiStore()
       <div
         v-for="item in ui.toasts"
         :key="item.id"
-        class="pointer-events-auto flex items-center gap-2.5 rounded-lg px-4 py-2.5 text-sm font-medium shadow-lg"
-        style="background: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary)"
+        class="cb-glass-pill pointer-events-auto flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-medium"
+        style="color: var(--text-primary)"
       >
         <CheckCircle2 v-if="item.type === 'success'" class="h-4 w-4 shrink-0 text-emerald-500" />
         <AlertTriangle v-else-if="item.type === 'warning'" class="h-4 w-4 shrink-0 text-amber-500" />
