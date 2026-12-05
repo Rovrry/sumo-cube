@@ -1,0 +1,157 @@
+export type CubeMode = '2x2' | '3x3' | '4x4'
+
+export type GripHand = 'top' | 'middle' | 'bottom' | ''
+
+export type EntityType = 'builtIn' | 'custom'
+
+export type ThemeMode = 'light' | 'dark'
+
+export type AccentTheme = 'teal' | 'cobalt' | 'indigo' | 'amber'
+
+export interface ModuleRecord {
+  id?: number
+  name: string
+  desc: string
+  type: EntityType
+  sort: number
+  cubeMode: CubeMode
+  color: string
+  iconSvg?: string
+  createTime: string
+}
+
+export interface SetRecord {
+  id?: number
+  moduleId: number
+  name: string
+  desc: string
+  type: EntityType
+  sort: number
+  cubeMode: CubeMode
+  createTime: string
+}
+
+export interface StateRecord {
+  id?: number
+  code: string
+  name: string
+  desc: string
+  image: string
+  imageType: 'svg' | 'png' | 'jpeg' | 'webp' | ''
+  cubeMode: CubeMode
+  presetKey?: string
+  createTime: string
+}
+
+export interface StateSetRelRecord {
+  id?: number
+  stateId: number
+  setId: number
+  sort: number
+  cubeMode: CubeMode
+}
+
+export interface FormulaRecord {
+  id?: number
+  stateId: number
+  content: string
+  formatted: string
+  hand: GripHand
+  remark: string
+  mastered: boolean
+  isScramble: boolean
+  sort: number
+  cubeMode: CubeMode
+  createTime: string
+}
+
+export interface LetterImageRecord {
+  key: string
+  mode: CubeMode
+  letter: string
+  image: string
+  imageType: 'svg' | 'png' | 'jpeg' | 'webp'
+  updateTime: string
+}
+
+export interface BackupRecord {
+  id?: number
+  name: string
+  note: string
+  dataJson: string
+  createdAt: string
+}
+
+export interface SettingRecord {
+  key: string
+  value: string
+}
+
+export interface ExportPayloadV1 {
+  schemaVersion: 1
+  app: 'cubebase-linux'
+  exportedAt: string
+  data: {
+    modules: ModuleRecord[]
+    sets: SetRecord[]
+    states: StateRecord[]
+    stateSetRel: StateSetRelRecord[]
+    formulas: FormulaRecord[]
+    letterImages: LetterImageRecord[]
+  }
+}
+
+export interface PresetFormulaSeed {
+  content: string
+  hand?: GripHand
+  remark?: string
+  isScramble?: boolean
+}
+
+export interface PresetStateSeed {
+  presetKey: string
+  code: string
+  name: string
+  desc: string
+  group: string
+  imageSvg: string
+  formulas: PresetFormulaSeed[]
+}
+
+export interface PresetModuleSeed {
+  key: 'F2L' | 'OLL' | 'PLL'
+  name: string
+  desc: string
+  color: string
+  iconSvg: string
+  groups: string[]
+  states: PresetStateSeed[]
+}
+
+export interface PresetPackDefinition {
+  id: string
+  version: string
+  cubeMode: CubeMode
+  modules: PresetModuleSeed[]
+}
+
+export interface AppRuntimeInfo {
+  appName: string
+  version: string
+  platform: string
+  electronVersion?: string
+  isElectron: boolean
+}
+
+export interface CubebaseElectronAPI {
+  exportJsonFile: (suggestedName: string, content: string) => Promise<{ canceled: boolean; filePath?: string }>
+  importJsonFile: () => Promise<{ canceled: boolean; content?: string; fileName?: string }>
+  getAppInfo: () => Promise<AppRuntimeInfo>
+  openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
+}
+
+declare global {
+  interface Window {
+    cubebaseAPI?: CubebaseElectronAPI
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "cubebase-linux",
+  "version": "0.1.0",
+  "description": "Open-source offline Rubik's Cube algorithm library for Linux desktop, inspired by Kidd-ing/CubeBase",
+  "license": "MIT",
+  "author": "CubeBase Linux Contributors",
+  "homepage": "https://github.com/Kidd-ing/CubeBase",
+  "main": "dist-electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev:vite": "vite",
+    "dev": "concurrently -k \"pnpm run dev:vite\" \"wait-on http://127.0.0.1:5173 && pnpm run build:electron && electron .\"",
+    "build:electron": "esbuild electron/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.cjs",
+    "build": "vite build && pnpm run build:electron",
+    "build:deb": "pnpm run check:privacy && pnpm run validate:presets && pnpm run build && electron-builder --linux deb --x64",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "validate:presets": "node scripts/validate-presets.mjs"
+  },
+  "dependencies": {
+    "browser-image-compression": "^2.0.2",
+    "dexie": "^4.0.10",
+    "lucide-vue-next": "^0.469.0",
+    "pinia": "^2.3.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.4.6",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.0",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.2",
+    "fake-indexeddb": "^6.0.0",
+    "jsdom": "^25.0.1",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8",
+    "vue-tsc": "^2.2.0",
+    "wait-on": "^8.0.1"
+  }
+}

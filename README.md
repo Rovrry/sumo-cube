@@ -1,0 +1,38 @@
+# CubeBase Linux
+
+面向 Linux 桌面用户的纯离线、全开源魔方公式库桌面应用（MIT 协议）。
+
+本项目在设计理念与图形素材上致敬并参考了开源 Android 应用 **[Kidd-ing/CubeBase](https://github.com/Kidd-ing/CubeBase)**（MIT License），面向 Linux 宽屏桌面重新构建现代三栏工作台界面、增强 SVG 安全净化、预置完整三阶 CFOP 119 态魔方社区主流公式，并提供标准 `.deb` 安装包构建能力。
+
+## 核心特性
+
+- **纯离线本地持久化**：基于 Electron + Vue 3 + TypeScript + Dexie（IndexedDB），零联网依赖、零遥测、零账号登录。
+- **四级清晰数据架构**：`阶数模式 (2×2 / 3×3 / 4×4) → 模块 → 状态集 → 唯一共享状态实体 → 多条公式`，支持跨状态集共享状态、“移出当前集”与“彻底删除”分离语义。
+- **开箱即用 CFOP 119 态公式库**：内置完整 3×3 CFOP（41 F2L + 57 OLL + 21 PLL）社区高频公式、形态分组状态集与程序化高清矢量图例。
+- **双模式公式展示与输入**：字母公式自动校验/格式化，实时映射为 2×2/3×3/4×4 动作 SVG 图形序列，支持键盘直接输入与快捷按键面板。
+- **桌面工作台体验**：三栏宽屏布局、浅色/深色与精选强调色主题、`Ctrl+K` 全局搜索、交互式 SVG 图例填色器、本地备份快照与 JSON 导入导出。
+- **安全与隐私优先**：Electron 沙箱与严格离线 CSP、白名单 SVG 净化防护 XSS、自动化隐私扫描门禁。
+
+## 开发与构建
+
+```bash
+# 安装依赖
+pnpm install
+
+# 启动开发环境（Vite + Electron）
+pnpm run dev
+
+# 运行全量测试与门禁检查
+pnpm run check:privacy
+pnpm run validate:presets
+pnpm run typecheck
+pnpm test
+
+# 构建 Linux amd64 .deb 安装包（输出至 release/）
+pnpm run build:deb
+```
+
+## 开源致谢
+
+- 特别致谢 **[Kidd-ing/CubeBase](https://github.com/Kidd-ing/CubeBase)**（MIT License）提供优秀的魔方公式库产品理念与 2×2/3×3/4×4 动作 SVG 素材，详见 [NOTICE.md](NOTICE.md)。
+- 本项目基于 [MIT License](LICENSE) 全开源。
