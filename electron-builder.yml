@@ -14,10 +14,11 @@ extraResources:
   - from: build/icons/icon.png
     to: icon.png
 linux:
+  executableName: cubebase-linux
   target:
-    - deb
-  arch:
-    - x64
+    - target: deb
+      arch:
+        - x64
   icon: build/icons/icon.png
   category: Education;Utility
   maintainer: CubeBase Linux Contributors <maintainers@cubebase-linux.invalid>
