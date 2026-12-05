@@ -1,0 +1,72 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+
+export interface ToastItem {
+  id: number
+  type: 'success' | 'info' | 'warning' | 'error'
+  message: string
+}
+
+export interface ConfirmOptions {
+  title: string
+  message: string
+  confirmText?: string
+  cancelText?: string
+  danger?: boolean
+}
+
+export const useUiStore = defineStore('ui', () => {
+  const toasts = ref<ToastItem[]>([])
+  const searchOpen = ref(false)
+
+  const confirmState = ref<{
+    visible: boolean
+    options: ConfirmOptions
+    resolver: ((ok: boolean) => void) | null
+  }>({
+    visible: false,
+    options: { title: '', message: '' },
+    resolver: null
+  })
+
+  let toastSeq = 1
+
+  function notify(message: string, type: ToastItem['type'] = 'info', durationMs = 2600) {
+    const id = toastSeq++
+    toasts.value.push({ id, type, message })
+    setTimeout(() => {
+      toasts.value = toasts.value.filter((t) => t.id !== id)
+    }, durationMs)
+  }
+
+  function confirm(options: ConfirmOptions): Promise<boolean> {
+    return new Promise((resolve) => {
+      confirmState.value = {
+        visible: true,
+        options: {
+          confirmText: '确定',
+          cancelText: '取消',
+          danger: false,
+          ...options
+        },
+        resolver: resolve
+      }
+    })
+  }
+
+  function resolveConfirm(ok: boolean) {
+    const fn = confirmState.value.resolver
+    confirmState.value.visible = false
+    confirmState.value.resolver = null
+    fn?.(ok)
+  }
+
+  return {
+    toasts,
+    searchOpen,
+    confirmState,
+    notify,
+    confirm,
+    resolveConfirm
+  }
+})

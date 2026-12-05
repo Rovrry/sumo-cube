@@ -1,0 +1,150 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { db } from '@/db'
+import { initSeedData, restoreMissingPresets } from '@/db/seed'
+import { exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
+import { useLibraryStore } from '@/stores/libraryStore'
+
+describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    await db.delete()
+    await db.open()
+  })
+
+  it('seeds 3 built-in modules, sets, and all 119 CFOP states idempotently', async () => {
+    await initSeedData('3x3')
+    await initSeedData('3x3') // second call must be idempotent
+
+    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(3)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(119)
+    expect(await db.formulas.where('cubeMode').equals('3x3').count()).toBeGreaterThanOrEqual(150)
+
+    const store = useLibraryStore()
+    await store.loadMode('3x3')
+    expect(store.modules.length).toBe(3)
+    expect(store.states.length).toBe(119)
+  })
+
+  it('distinguishes remove from custom set vs permanent delete from all-states set', async () => {
+    await initSeedData('3x3')
+    const store = useLibraryStore()
+    await store.loadMode('3x3')
+
+    const ollMod = store.modules.find((m) => m.name === 'OLL')!
+    const allSet = store.sets.find((s) => s.moduleId === ollMod.id && s.type === 'builtIn')!
+    const customSet = store.sets.find((s) => s.moduleId === ollMod.id && s.type === 'custom')!
+
+    const statesInCustom = store.getStatesBySet(customSet.id!)
+    expect(statesInCustom.length).toBeGreaterThan(0)
+    const target = statesInCustom[0]
+
+    // Remove from custom set: state & formulas remain in "全部状态"
+    await store.removeStateFromSet(target.id!, customSet.id!)
+    expect(store.getStatesBySet(customSet.id!).some((s) => s.id === target.id)).toBe(false)
+    expect(store.getStatesBySet(allSet.id!).some((s) => s.id === target.id)).toBe(true)
+    expect(store.getFormulasByState(target.id!).length).toBeGreaterThan(0)
+
+    // Delete permanently: state, all relations, and all formulas are removed
+    await store.deleteStatePermanently(target.id!)
+    expect(store.getStatesBySet(allSet.id!).some((s) => s.id === target.id)).toBe(false)
+    expect(store.getFormulasByState(target.id!).length).toBe(0)
+  })
+
+  it('rolls up mastery strictly from non-scramble formulas only', async () => {
+    await initSeedData('3x3')
+    const store = useLibraryStore()
+    await store.loadMode('3x3')
+
+    const pllMod = store.modules.find((m) => m.name === 'PLL')!
+    const allSet = store.sets.find((s) => s.moduleId === pllMod.id && s.type === 'builtIn')!
+    const tPerm = store.getStatesBySet(allSet.id!).find((s) => s.code === 'PLL-T')!
+
+    // Add a scramble formula and mark it mastered -> state must NOT become mastered
+    const scrambleId = await store.addFormula(tPerm.id!, {
+      content: "R U R' U'",
+      hand: 'middle',
+      remark: 'setup',
+      isScramble: true
+    })
+    await store.toggleFormulaMastered(scrambleId)
+    expect(store.isStateMastered(tPerm.id!)).toBe(false)
+    expect(store.getModuleProgress(pllMod.id!).mastered).toBe(0)
+
+    // Mark a real non-scramble formula mastered -> state & module progress update
+    const realFormula = store.getFormulasByState(tPerm.id!).find((f) => !f.isScramble)!
+    await store.toggleFormulaMastered(realFormula.id!)
+    expect(store.isStateMastered(tPerm.id!)).toBe(true)
+    expect(store.getModuleProgress(pllMod.id!).mastered).toBe(1)
+    expect(store.getModuleProgress(pllMod.id!).total).toBe(21)
+  })
+
+  it('restores missing presets without overwriting user edits to existing preset states', async () => {
+    await initSeedData('3x3')
+    const store = useLibraryStore()
+    await store.loadMode('3x3')
+
+    const tPerm = store.states.find((s) => s.code === 'PLL-T')!
+    const uaPerm = store.states.find((s) => s.code === 'PLL-Ua')!
+
+    await store.updateState(tPerm.id!, { name: 'My Custom T-Perm' })
+    await store.deleteStatePermanently(uaPerm.id!)
+    expect(store.states.length).toBe(118)
+
+    const result = await restoreMissingPresets()
+    expect(result.addedStates).toBe(1)
+
+    await store.loadMode('3x3')
+    expect(store.states.length).toBe(119)
+    expect(store.states.find((s) => s.code === 'PLL-T')?.name).toBe('My Custom T-Perm')
+    expect(store.states.find((s) => s.code === 'PLL-Ua')).toBeTruthy()
+  })
+
+  it('creates automatic pre-import snapshot, sanitizes malicious SVG payloads, and adapts legacy backups', async () => {
+    await initSeedData('3x3')
+    const exported = await exportAllDataJson()
+    const parsed = JSON.parse(exported)
+    expect(parsed.schemaVersion).toBe(1)
+
+    // Inject malicious SVG into a legacy-style payload (no schemaVersion)
+    const legacyPayload = {
+      modules: [
+        {
+          id: 10,
+          name: 'CustomMod',
+          desc: 'Legacy',
+          type: 'custom',
+          sort: 0,
+          iconSvg: '<svg xmlns="http://www.w3.org/2000/svg" onload="evil()"><script>alert(1)</script><rect width="10" height="10"/></svg>'
+        }
+      ],
+      sets: [{ id: 20, moduleId: 10, name: '全部状态', desc: '', type: 'builtIn', sort: 0 }],
+      states: [
+        {
+          id: 30,
+          name: 'Legacy State',
+          desc: 'from android',
+          image: '<svg xmlns="http://www.w3.org/2000/svg" onclick="pwn()"><script>bad()</script><circle cx="5" cy="5" r="4"/></svg>',
+          imageType: 'svg'
+        }
+      ],
+      stateSetRel: [{ id: 40, stateId: 30, setId: 20, sort: 0 }],
+      formulas: [{ id: 50, stateId: 30, content: "R U R' U'", formatted: "R U R' U'", hand: 'middle', remark: '', mastered: true, sort: 0 }],
+      letterImages: []
+    }
+
+    const res = await importDataJsonWithSnapshot(JSON.stringify(legacyPayload))
+    expect(res.legacyAdapted).toBe(true)
+    expect(res.importedStates).toBe(1)
+    expect(res.snapshotId).toBeGreaterThan(0)
+
+    const backups = await db.backups.toArray()
+    expect(backups.length).toBe(1)
+
+    const importedState = (await db.states.toArray())[0]
+    expect(importedState.image.toLowerCase()).not.toContain('<script')
+    expect(importedState.image.toLowerCase()).not.toContain('onclick')
+    expect(importedState.image).toContain('<circle')
+  })
+})
