@@ -1,12 +1,14 @@
 /**
- * Extensible AI Solve Analysis Engine & Scaffold (v0.9.0).
+ * L1–L3 Layered AI Solve Analysis Engine (v0.9.5).
  *
- * Architecture:
- * - `AiSolveAnalysisProvider` defines a clean pluggable contract so future local LLMs (Ollama)
- *   or user-configured AI endpoints can drop in seamlessly without refactoring UI components.
- * - `LocalCfopHeuristicProvider` ships built-in 100% offline: it simulates the solve on the
- *   real 3D cubie engine (color-neutral across all 6 faces) to split Cross / F2L / OLL / PLL,
- *   diagnose F2L timing bottlenecks, spot move cancellations, and prescribe targeted drills.
+ * Hybrid zero-hallucination architecture:
+ * - L1 (Process & Observation Pauses): Real 3D color-neutral CFOP phase splitting (Cross / F2L / OLL / PLL)
+ *   + adaptive observation pause detection (default >= max(350ms, 2.5x avg step interval), tunable 200-1200ms).
+ * - L2 (Execution Fluency & Mistake Counting): Backtrack reversals (R R'), unmerged same-face turns (U U),
+ *   excessive AUF hesitation spins, cube rotations (x/y/z), net vs overall TPS, and 0-100 fluency score.
+ * - L3 (Coaching Summary, Optimizations & Targeted Drills): Combines deterministic L1+L2 hard metrics with
+ *   optional external LLM coaching (OpenAI-compatible / Claude Anthropic native / local Ollama), degrading
+ *   cleanly to full offline L1–L3 coaching when unconfigured or offline.
  */
 
 import {
@@ -20,7 +22,75 @@ import { expandFormulaMoves, type FaceColor } from '@/core/cubeSimulator'
 
 export type CfopPhaseId = 'cross' | 'f2l' | 'oll' | 'pll'
 export type PhaseRating = 'excellent' | 'good' | 'slow' | 'bottleneck' | 'skipped'
-export type AiProviderKind = 'local-cfop-heuristic' | 'external-llm-scaffold'
+export type AiApiProtocol = 'openai-compat' | 'anthropic' | 'ollama'
+export type PauseThresholdMode = 'auto' | 'manual'
+
+export interface AiModelPreset {
+  id: string
+  label: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  defaultModel: string
+  requiresKey: boolean
+  hint: string
+}
+
+export const AI_MODEL_PRESETS: readonly AiModelPreset[] = [
+  {
+    id: 'ollama-local',
+    label: '本地 Ollama（免 Key）',
+    protocol: 'ollama',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    defaultModel: 'qwen2.5:7b',
+    requiresKey: false,
+    hint: '本机运行 Ollama 后零费用离线调用，隐私完全本地化'
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    protocol: 'openai-compat',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+    requiresKey: true,
+    hint: 'OpenAI 兼容接口，中文魔方复盘与手法分析性价比高'
+  },
+  {
+    id: 'qwen-dashscope',
+    label: '通义千问 DashScope',
+    protocol: 'openai-compat',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+    requiresKey: true,
+    hint: '阿里云百炼 OpenAI 兼容模式'
+  },
+  {
+    id: 'claude-anthropic',
+    label: 'Claude (Anthropic 原生)',
+    protocol: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-4-20250514',
+    requiresKey: true,
+    hint: 'Anthropic 原生 /v1/messages 协议（x-api-key）'
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    protocol: 'openai-compat',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    requiresKey: true,
+    hint: 'OpenAI 官方接口'
+  },
+  {
+    id: 'custom',
+    label: '自定义兼容端点',
+    protocol: 'openai-compat',
+    baseUrl: '',
+    defaultModel: '',
+    requiresKey: true,
+    hint: '支持 SiliconFlow / Kimi / LM Studio / vLLM 等任意兼容端点'
+  }
+]
 
 export interface SolveAnalysisInput {
   title: string
@@ -30,6 +100,10 @@ export interface SolveAnalysisInput {
   totalDurationMs: number
   /** Optional real millisecond offsets captured per move from a smart cube */
   moveTimestampsMs?: number[]
+  /** Pause threshold mode (default auto = max(350ms, 2.5x avg step)) */
+  pauseThresholdMode?: PauseThresholdMode
+  /** Manual pause threshold in ms (200-1200) when pauseThresholdMode === 'manual' */
+  customPauseThresholdMs?: number
 }
 
 export interface CfopPhaseBreakdown {
@@ -38,11 +112,49 @@ export interface CfopPhaseBreakdown {
   moves: string[]
   moveCount: number
   durationMs: number
+  pauseMs: number
   sharePercent: number
   tps: number
   idealShareRange: [number, number]
   rating: PhaseRating
   note: string
+}
+
+export interface PauseEvent {
+  moveIndex: number
+  phase: CfopPhaseId
+  durationMs: number
+  beforeMove: string
+  afterMove: string
+}
+
+export interface L1ProcessAnalysis {
+  timingSource: 'smart-cube-timestamps' | 'estimated-by-moves'
+  detectedCrossColor: FaceColor | null
+  phases: CfopPhaseBreakdown[]
+  effectivePauseThresholdMs: number
+  totalPauseMs: number
+  pauseSharePercent: number
+  pauseCount: number
+  longestPauseMs: number
+  pauseEvents: PauseEvent[]
+  /** Optional enriched L1 observation commentary returned by external LLM */
+  llmInsight?: string
+}
+
+export interface L2ExecutionAnalysis {
+  fluencyScore: number
+  overallTps: number
+  executionTps: number
+  tpsStabilityLabel: string
+  rotationCount: number
+  backtrackCount: number
+  unmergedSameFaceCount: number
+  excessiveAufCount: number
+  totalErrorCount: number
+  errorDetails: string[]
+  /** Optional enriched L2 fingertrick/error commentary returned by external LLM */
+  llmInsight?: string
 }
 
 export interface OptimizationSuggestion {
@@ -61,32 +173,33 @@ export interface TargetedDrillPlan {
   goal: string
 }
 
-export interface AiSolveAnalysisReport {
-  providerId: AiProviderKind
+export interface L3SummaryOptimization {
+  bottleneckPhase: CfopPhaseId | null
+  summary: string
+  optimizationTips: OptimizationSuggestion[]
+  targetedDrills: TargetedDrillPlan[]
+}
+
+export interface AiLlmMeta {
+  usedExternalLlm: boolean
   providerLabel: string
+  protocol?: AiApiProtocol
+  model?: string
+  latencyMs?: number
+  fallbackReason?: string
+}
+
+export interface AiSolveAnalysisReport {
   generatedAt: string
   solveTitle: string
   totalDurationMs: number
   totalMoves: number
-  overallTps: number
   solved: boolean
-  timingSource: 'smart-cube-timestamps' | 'estimated-by-moves'
-  detectedCrossColor: FaceColor | null
-  bottleneckPhase: CfopPhaseId | null
-  summary: string
-  phases: CfopPhaseBreakdown[]
-  optimizationTips: OptimizationSuggestion[]
-  targetedDrills: TargetedDrillPlan[]
-  /** Reserved structured prompt payload for future LLM / local Ollama integration */
-  llmPromptScaffold: string
-}
-
-export interface AiSolveAnalysisProvider {
-  readonly id: AiProviderKind
-  readonly label: string
-  readonly ready: boolean
-  readonly description: string
-  analyze: (input: SolveAnalysisInput) => Promise<AiSolveAnalysisReport>
+  l1: L1ProcessAnalysis
+  l2: L2ExecutionAnalysis
+  l3: L3SummaryOptimization
+  llmMeta: AiLlmMeta
+  llmPromptPayload: string
 }
 
 interface OrientationFaces {
@@ -152,11 +265,9 @@ function inspectOrientationProgress(
         bottomEdgesOk += 1
       }
     } else if (keys.length === 3 && hasB) {
-      const allMatch = keys.every((k) => c.stickers[k] === centers[k])
-      if (allMatch) bottomCornersOk += 1
+      if (keys.every((k) => c.stickers[k] === centers[k])) bottomCornersOk += 1
     } else if (keys.length === 2 && !hasB && !hasT) {
-      const allMatch = keys.every((k) => c.stickers[k] === centers[k])
-      if (allMatch) midEdgesOk += 1
+      if (keys.every((k) => c.stickers[k] === centers[k])) midEdgesOk += 1
     }
   }
 
@@ -167,21 +278,70 @@ function inspectOrientationProgress(
   return { crossSolved, f2lSolved, ollSolved, bottomColor: bColor }
 }
 
+function moveQuarterSigned(token: string): number {
+  const suffix = token.slice(1)
+  if (suffix === "'") return -1
+  if (suffix === '2' || suffix === "2'") return 2
+  return 1
+}
+
+function isImmediateInverse(a: string, b: string): boolean {
+  if (!a || !b || a[0] !== b[0]) return false
+  const qa = moveQuarterSigned(a)
+  const qb = moveQuarterSigned(b)
+  return (qa + qb + 4) % 4 === 0
+}
+
 /**
- * Finds adjacent redundant moves (e.g., `U` followed by `U'`, or `R` followed by `R` without merging into `R2`)
- * that indicate lookahead pauses or fingertrick hesitation.
+ * L2 helper: analyzes move sequence for backtrack reversals, unmerged same-face turns,
+ * excessive U-spin AUF hesitation, and cube rotations.
  */
-export function detectMoveInefficiencies(moves: readonly string[]): string[] {
-  const issues: string[] = []
-  for (let i = 1; i < moves.length; i++) {
-    const prev = moves[i - 1]
+export function analyzeMoveMistakesAndRotations(moves: readonly string[]): {
+  rotationCount: number
+  backtrackCount: number
+  unmergedSameFaceCount: number
+  excessiveAufCount: number
+  totalErrorCount: number
+  errorDetails: string[]
+} {
+  let rotationCount = 0
+  let backtrackCount = 0
+  let unmergedSameFaceCount = 0
+  let excessiveAufCount = 0
+  const errorDetails: string[] = []
+
+  for (let i = 0; i < moves.length; i++) {
     const curr = moves[i]
-    if (!prev || !curr) continue
-    if (prev[0] === curr[0] && !/^[xyz]/.test(prev[0])) {
-      issues.push(`第 ${i}–${i + 1} 步出现同面连续转动（${prev} ${curr}）`)
+    if (/^[xyz]/.test(curr)) {
+      rotationCount += 1
+    }
+    if (i > 0) {
+      const prev = moves[i - 1]
+      if (prev[0] === curr[0] && !/^[xyz]/.test(curr[0])) {
+        if (isImmediateInverse(prev, curr)) {
+          backtrackCount += 1
+          errorDetails.push(`第 ${i}–${i + 1} 步出现回退撤销（${prev} → ${curr}）`)
+        } else {
+          unmergedSameFaceCount += 1
+          errorDetails.push(`第 ${i}–${i + 1} 步同面未合并（${prev} ${curr}）`)
+        }
+      }
+    }
+    if (i >= 2 && moves[i - 2][0] === 'U' && moves[i - 1][0] === 'U' && curr[0] === 'U') {
+      excessiveAufCount += 1
+      errorDetails.push(`第 ${i - 1}–${i + 1} 步连续 3 次顶层找槽/AUF 试探（${moves[i - 2]} ${moves[i - 1]} ${curr}）`)
     }
   }
-  return issues
+
+  const totalErrorCount = backtrackCount + unmergedSameFaceCount + excessiveAufCount
+  return {
+    rotationCount,
+    backtrackCount,
+    unmergedSameFaceCount,
+    excessiveAufCount,
+    totalErrorCount,
+    errorDetails
+  }
 }
 
 function ratePhase(id: CfopPhaseId, sharePct: number, moveCount: number, durationMs: number): PhaseRating {
@@ -204,14 +364,16 @@ function ratePhase(id: CfopPhaseId, sharePct: number, moveCount: number, duratio
     if (sharePct <= 28) return 'slow'
     return 'bottleneck'
   }
-  // pll
   if (sharePct <= 19) return 'excellent'
   if (sharePct <= 25) return 'good'
   if (sharePct <= 31) return 'slow'
   return 'bottleneck'
 }
 
-export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysisReport {
+/**
+ * Deterministic 0ms local L1 + L2 + fallback L3 analyzer.
+ */
+export function analyzeSolveL1L3Local(input: SolveAnalysisInput): AiSolveAnalysisReport {
   const scrambleMoves = expandFormulaMoves(input.scramble)
   const inspectionMoves = expandFormulaMoves(input.inspection || '')
   const solutionMoves = expandFormulaMoves(input.solution)
@@ -219,12 +381,11 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
   const totalMoves = solutionMoves.length
   const overallTps = totalMoves > 0 ? Math.round((totalMoves / (totalDurationMs / 1000)) * 100) / 100 : 0
 
-  // Replay scramble + inspection on 3D cubies
+  // Replay scramble + inspection + solution on real 3D cubies
   let state = createSolvedCubies(3)
   for (const m of scrambleMoves) state = applyMoveToCubies(state, m, 3)
   for (const m of inspectionMoves) state = applyMoveToCubies(state, m, 3)
 
-  // Step through solution moves and record milestone indices for every orientation (color-neutral!)
   const states: Cubie3D[][] = [state]
   for (const m of solutionMoves) {
     state = applyMoveToCubies(state, m, 3)
@@ -232,8 +393,7 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
   }
   const solved = isCubiesSolved(state)
 
-  // Pick the orientation whose F2L (or Cross if unsolved) finishes earliest/cleanest
-  let bestOrientation: OrientationFaces = ORIENTATIONS[0]
+  // Detect color-neutral CFOP milestones across all 6 bottom orientations
   let bestCrossIdx = -1
   let bestF2lIdx = -1
   let bestOllIdx = -1
@@ -262,16 +422,13 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
 
     if (score > bestScore) {
       bestScore = score
-      bestOrientation = orient
       bestCrossIdx = crossIdx
       bestF2lIdx = f2lIdx
       bestOllIdx = ollIdx
       bestCrossColor = bColor
     }
   }
-  void bestOrientation
 
-  // Fallback proportional split when solve is custom/partial or non-CFOP
   const hasRealCfopSplit = bestF2lIdx > 0
   const crossEnd = hasRealCfopSplit
     ? Math.max(0, bestCrossIdx > 0 && bestCrossIdx <= bestF2lIdx ? bestCrossIdx : Math.min(bestF2lIdx, Math.round(totalMoves * 0.16)))
@@ -293,10 +450,50 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
     { id: 'pll', label: 'PLL 顶层归位', start: ollEnd, end: pllEnd, ideal: [18, 23] }
   ]
 
-  // Compute per-phase duration using real smart-cube timestamps when available, else proportional to move count
+  const phaseForMoveIndex = (idx: number): CfopPhaseId => {
+    if (idx < crossEnd) return 'cross'
+    if (idx < f2lEnd) return 'f2l'
+    if (idx < ollEnd) return 'oll'
+    return 'pll'
+  }
+
+  // L1 Pause & Per-Move Timing Analysis
   const hasRealTimestamps =
     Array.isArray(input.moveTimestampsMs) && input.moveTimestampsMs.length === totalMoves && totalMoves > 0
   const ts = input.moveTimestampsMs ?? []
+
+  const avgStepMs = totalMoves > 0 ? totalDurationMs / totalMoves : 200
+  const effectivePauseThresholdMs =
+    input.pauseThresholdMode === 'manual' && typeof input.customPauseThresholdMs === 'number'
+      ? Math.max(200, Math.min(1200, Math.round(input.customPauseThresholdMs)))
+      : Math.max(350, Math.round(avgStepMs * 2.5))
+
+  const pauseEvents: PauseEvent[] = []
+  const phasePauseMap: Record<CfopPhaseId, number> = { cross: 0, f2l: 0, oll: 0, pll: 0 }
+  const deltas: number[] = []
+
+  if (hasRealTimestamps) {
+    for (let i = 0; i < totalMoves; i++) {
+      const prevT = i === 0 ? 0 : ts[i - 1]
+      const delta = Math.max(0, Math.round(ts[i] - prevT))
+      deltas.push(delta)
+      if (i > 0 && delta >= effectivePauseThresholdMs) {
+        const ph = phaseForMoveIndex(i)
+        pauseEvents.push({
+          moveIndex: i + 1,
+          phase: ph,
+          durationMs: delta,
+          beforeMove: solutionMoves[i - 1],
+          afterMove: solutionMoves[i]
+        })
+        phasePauseMap[ph] += delta
+      }
+    }
+  }
+
+  const totalPauseMs = pauseEvents.reduce((acc, e) => acc + e.durationMs, 0)
+  const pauseSharePercent = totalDurationMs > 0 ? Math.round((totalPauseMs / totalDurationMs) * 1000) / 10 : 0
+  const longestPauseMs = pauseEvents.length > 0 ? Math.max(...pauseEvents.map((e) => e.durationMs)) : 0
 
   const getSliceDurationMs = (start: number, end: number): number => {
     const count = Math.max(0, end - start)
@@ -312,6 +509,7 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
   const phases: CfopPhaseBreakdown[] = slices.map((s) => {
     const moves = solutionMoves.slice(s.start, s.end)
     const durationMs = getSliceDurationMs(s.start, s.end)
+    const pauseMs = phasePauseMap[s.id]
     const sharePercent = totalDurationMs > 0 ? Math.round((durationMs / totalDurationMs) * 1000) / 10 : 0
     const tps = durationMs > 0 ? Math.round((moves.length / (durationMs / 1000)) * 100) / 100 : 0
     const rating = ratePhase(s.id, sharePercent, moves.length, durationMs)
@@ -321,18 +519,11 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
       note = s.id === 'pll' ? '触发跳 PLL（OLLCP / ZBLL 一步归位）' : '本阶段 0 步跳过'
     } else if (s.id === 'f2l') {
       note =
-        sharePercent > 55
-          ? `F2L 耗时占比 ${sharePercent}%（高于推荐区间 46%–52%），建议重点强化观察连贯性`
-          : `F2L 共 ${moves.length} 步，耗时 ${(durationMs / 1000).toFixed(2)}s（占比 ${sharePercent}%），节奏紧凑`
-    } else if (s.id === 'cross') {
-      note =
-        moves.length > 8
-          ? `十字用了 ${moves.length} 步（理想 ≤ 8 步），可在 15 秒观察期提前规划完整底十字`
-          : `十字 ${moves.length} 步完成，效率优秀`
-    } else if (s.id === 'oll') {
-      note = `顶层翻色 ${moves.length} 步，耗时 ${(durationMs / 1000).toFixed(2)}s`
+        pauseMs > 0
+          ? `F2L 耗时 ${(durationMs / 1000).toFixed(2)}s（其中观察停顿 ${(pauseMs / 1000).toFixed(2)}s）`
+          : `F2L 共 ${moves.length} 步，耗时 ${(durationMs / 1000).toFixed(2)}s（占比 ${sharePercent}%）`
     } else {
-      note = `顶层归位 ${moves.length} 步，耗时 ${(durationMs / 1000).toFixed(2)}s`
+      note = `${moves.length} 步 · ${(durationMs / 1000).toFixed(2)}s（${tps} TPS）`
     }
 
     return {
@@ -341,6 +532,7 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
       moves,
       moveCount: moves.length,
       durationMs,
+      pauseMs,
       sharePercent,
       tps,
       idealShareRange: s.ideal,
@@ -349,7 +541,40 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
     }
   })
 
-  // Identify primary bottleneck phase (prioritize bottleneck/slow ratings, then largest deviation above ideal upper bound)
+  // L2 Execution Fluency & Mistakes
+  const mistakes = analyzeMoveMistakesAndRotations(solutionMoves)
+  const netExecMs = Math.max(100, totalDurationMs - totalPauseMs)
+  const executionTps = totalMoves > 0 ? Math.round((totalMoves / (netExecMs / 1000)) * 100) / 100 : 0
+
+  // Compute TPS rhythm smoothness from per-move interval CV when timestamps exist
+  let rhythmPenalty = 0
+  let tpsStabilityLabel = hasRealTimestamps ? '节奏流畅' : '按步骤结构评估'
+  if (deltas.length >= 4) {
+    const mean = deltas.reduce((a, b) => a + b, 0) / deltas.length
+    const variance = deltas.reduce((a, b) => a + (b - mean) ** 2, 0) / deltas.length
+    const cv = mean > 0 ? Math.sqrt(variance) / mean : 0
+    if (cv > 1.0) {
+      rhythmPenalty = 18
+      tpsStabilityLabel = '波动较大（停顿断层明显）'
+    } else if (cv > 0.65) {
+      rhythmPenalty = 9
+      tpsStabilityLabel = '中等波动（偶发观察卡顿）'
+    } else {
+      tpsStabilityLabel = '连贯稳定（手速均匀）'
+    }
+  }
+
+  const rawFluency =
+    100 -
+    mistakes.backtrackCount * 12 -
+    mistakes.unmergedSameFaceCount * 6 -
+    mistakes.excessiveAufCount * 8 -
+    Math.max(0, mistakes.rotationCount - 3) * 4 -
+    Math.round(pauseSharePercent * 0.45) -
+    rhythmPenalty
+  const fluencyScore = totalMoves === 0 ? 0 : Math.max(20, Math.min(100, rawFluency))
+
+  // L3 Bottleneck & Local Coaching Synthesis
   let bottleneckPhase: CfopPhaseId | null = null
   let worstExcess = -Infinity
   for (const ph of phases) {
@@ -361,108 +586,102 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
     }
   }
 
-  // Generate actionable optimization suggestions
-  const optimizationTips: OptimizationSuggestion[] = []
   const f2lPhase = phases.find((p) => p.id === 'f2l')!
   const crossPhase = phases.find((p) => p.id === 'cross')!
   const ollPhase = phases.find((p) => p.id === 'oll')!
   const pllPhase = phases.find((p) => p.id === 'pll')!
 
-  if (f2lPhase.moveCount > 0) {
-    if (f2lPhase.sharePercent > 52 || f2lPhase.moveCount > 28) {
-      optimizationTips.push({
-        id: 'tip-f2l-lookahead',
-        phase: 'f2l',
-        title: `重点压缩 F2L 时长（当前 ${(f2lPhase.durationMs / 1000).toFixed(2)}s · 占总时长 ${f2lPhase.sharePercent}%）`,
-        detail: `本把 F2L 消耗 ${f2lPhase.moveCount} 步。建议在入当前槽时提前用余光追踪下一组角棱，减少无意义 U 调整与整体换手（y / y'），并优先将前两组入到后槽（BL / BR）保留前方视野。`,
-        impact: 'high'
-      })
-    } else {
-      optimizationTips.push({
-        id: 'tip-f2l-efficiency',
-        phase: 'f2l',
-        title: `F2L 节奏良好（${(f2lPhase.durationMs / 1000).toFixed(2)}s · ${f2lPhase.moveCount} 步）`,
-        detail: '前两层占比控制在合理区间，可进一步尝试在最后两组 F2L 衔接控顶（Edge Control / Winter Variation）提升跳 OLL 概率。',
-        impact: 'medium'
-      })
-    }
-  }
-
-  if (crossPhase.moveCount > 8 || crossPhase.sharePercent > 16) {
+  const optimizationTips: OptimizationSuggestion[] = []
+  if (pauseEvents.length > 0) {
     optimizationTips.push({
-      id: 'tip-cross-plan',
-      phase: 'cross',
-      title: `精简 Cross 底十字步数（当前 ${crossPhase.moveCount} 步）`,
-      detail: '任意 3×3 打乱的底十字均可在 8 步以内解决。建议闭眼练习“观察期记住全部十字步骤”，并顺带追踪第一组 F2L 角棱位置。',
+      id: 'tip-l1-pauses',
+      phase: f2lPhase.pauseMs >= crossPhase.pauseMs ? 'f2l' : 'general',
+      title: `L1 检测到 ${pauseEvents.length} 次观察停顿（累计 ${(totalPauseMs / 1000).toFixed(2)}s，占 ${pauseSharePercent}%）`,
+      detail: `最长停顿 ${(longestPauseMs / 1000).toFixed(2)}s（位于第 ${pauseEvents.reduce((a, b) => (b.durationMs > a.durationMs ? b : a)).moveIndex} 步前）。降速 15% 练习预判下一组槽位，比盲目拉高爆发手速更能直接提速。`,
       impact: 'high'
     })
   }
-
-  const redundancies = detectMoveInefficiencies(solutionMoves)
-  if (redundancies.length > 0) {
+  if (f2lPhase.moveCount > 0 && (f2lPhase.sharePercent > 52 || f2lPhase.moveCount > 28)) {
     optimizationTips.push({
-      id: 'tip-move-cancel',
+      id: 'tip-f2l-lookahead',
+      phase: 'f2l',
+      title: `重点压缩 F2L 时长（${(f2lPhase.durationMs / 1000).toFixed(2)}s · 占 ${f2lPhase.sharePercent}%）`,
+      detail: `F2L 消耗 ${f2lPhase.moveCount} 步。优先将前两组入至后槽（BL / BR）保留前方视野，并减少入槽前的试探性 U 转。`,
+      impact: 'high'
+    })
+  }
+  if (mistakes.totalErrorCount > 0) {
+    optimizationTips.push({
+      id: 'tip-l2-errors',
       phase: 'general',
-      title: `检测到 ${redundancies.length} 处可消步/犹豫冗余转动`,
-      detail: `${redundancies.slice(0, 3).join('；')}。这类同面连续操作通常来自顶层观察停顿，提前判断 AUF 与换手方向可直接省去无效步数。`,
+      title: `L2 检出 ${mistakes.totalErrorCount} 次手法失误（回退 ${mistakes.backtrackCount} · 未合并 ${mistakes.unmergedSameFaceCount} · 多余 AUF ${mistakes.excessiveAufCount}）`,
+      detail: `${mistakes.errorDetails.slice(0, 3).join('；')}。建议放慢单步确认指法起点，消除“转错再转回”的无效消耗。`,
+      impact: 'high'
+    })
+  }
+  if (mistakes.rotationCount > 3) {
+    optimizationTips.push({
+      id: 'tip-l2-rotations',
+      phase: 'f2l',
+      title: `整体换手偏多（共 ${mistakes.rotationCount} 次 x/y/z 旋转）`,
+      detail: '过多整体翻面会打断手指节奏并增加重抓时间，建议练习左手槽位与后槽非换手入槽公式。',
       impact: 'medium'
     })
   }
-
-  if (pllPhase.rating === 'skipped') {
+  if (crossPhase.moveCount > 8) {
     optimizationTips.push({
-      id: 'tip-pll-skip',
-      phase: 'pll',
-      title: '顶层实现跳 PLL（OLLCP / ZBLL 级别收尾）',
-      detail: '顶层在 OLL 阶段直接完成全六面归位，省去了一整套 PLL 识别与执行耗时。',
-      impact: 'low'
+      id: 'tip-cross-plan',
+      phase: 'cross',
+      title: `Cross 底十字步数可进一步精简（当前 ${crossPhase.moveCount} 步）`,
+      detail: '3×3 底十字理论上界为 8 步，可在观察期先在脑中模拟完整十字路线并顺带锁定第一组 F2L。',
+      impact: 'medium'
     })
-  } else if (ollPhase.sharePercent + pllPhase.sharePercent > 40) {
+  }
+  if (optimizationTips.length === 0) {
     optimizationTips.push({
-      id: 'tip-ll-recog',
-      phase: ollPhase.sharePercent >= pllPhase.sharePercent ? 'oll' : 'pll',
-      title: `顶层（OLL + PLL）合计占比 ${Math.round((ollPhase.sharePercent + pllPhase.sharePercent) * 10) / 10}%，提速空间明显`,
-      detail: '建议固定两面判断法（2-Sided PLL Recognition），减少做 U 转看四面的停顿时间，同时训练高频公式的连贯指法。',
-      impact: 'high'
+      id: 'tip-balanced',
+      phase: 'f2l',
+      title: `手法连贯度 ${fluencyScore}/100，整体节奏紧凑`,
+      detail: '未检出明显回退失误，可尝试在最后一组 F2L 衔接控顶（Edge Control / ZBLS）冲刺更高上限。',
+      impact: 'low'
     })
   }
 
-  // Targeted practice drills linked directly to Formula Library modules
   const targetedDrills: TargetedDrillPlan[] = []
-  if (f2lPhase.sharePercent >= 50 || f2lPhase.moveCount > 24 || bottleneckPhase === 'f2l') {
+  if (f2lPhase.sharePercent >= 50 || f2lPhase.pauseMs > 800 || bottleneckPhase === 'f2l') {
     targetedDrills.push({
-      id: 'drill-f2l-slow',
-      title: 'F2L 慢转无停顿（Lookahead）专项',
+      id: 'drill-f2l-lookahead',
+      title: 'F2L 零停顿慢转观察（Lookahead）专项',
       targetModule: 'F2L',
-      reason: `本次 F2L 用时 ${(f2lPhase.durationMs / 1000).toFixed(2)}s（${f2lPhase.sharePercent}%）`,
-      goal: '放慢转速至 3–4 TPS，强迫自己在完成第 1 组入槽前锁定第 2 组位置，连续 20 把零停顿。'
+      reason: `F2L 用时 ${(f2lPhase.durationMs / 1000).toFixed(2)}s（占比 ${f2lPhase.sharePercent}%）`,
+      goal: '限定节拍 3–4 TPS 连续复原 15 把，在当前槽最后两步即锁定下一组角棱，力争 F2L 停顿占比压至 15% 以下。'
     })
   }
   if (ollPhase.moveCount > 10 || bottleneckPhase === 'oll') {
     targetedDrills.push({
-      id: 'drill-oll-recog',
-      title: 'OLL 57 态快速识别与手法巩固',
+      id: 'drill-oll-speed',
+      title: 'OLL 57 态瞬时识别与手法提速',
       targetModule: 'OLL',
-      reason: `本次 OLL 用时 ${(ollPhase.durationMs / 1000).toFixed(2)}s（${ollPhase.moveCount} 步）`,
-      goal: '每天抽取 10 个易混淆 OLL 形态进行 0.5 秒内瞬时识别 + 单次连贯执行训练。'
+      reason: `OLL 阶段 ${ollPhase.moveCount} 步 · ${(ollPhase.durationMs / 1000).toFixed(2)}s`,
+      goal: '在公式库 OLL 模块按形状分组盲抽，要求 0.4 秒内完成判断并零卡顿执行。'
     })
   }
   if (pllPhase.moveCount > 0 && (pllPhase.sharePercent >= 20 || bottleneckPhase === 'pll')) {
     targetedDrills.push({
-      id: 'drill-pll-exec',
-      title: 'PLL 21 态两面识别与 AUF 衔接训练',
+      id: 'drill-pll-2sided',
+      title: 'PLL 两面识别与零犹豫 AUF 衔接',
       targetModule: 'PLL',
-      reason: `本次 PLL 用时 ${(pllPhase.durationMs / 1000).toFixed(2)}s（${pllPhase.moveCount} 步）`,
-      goal: '针对 G-Perm / N-Perm / V-Perm 等长公式进行分组节拍练习，将单条执行压至 1.2 秒内。'
+      reason: `PLL 阶段 ${pllPhase.moveCount} 步 · ${(pllPhase.durationMs / 1000).toFixed(2)}s`,
+      goal: '重点训练仅看前右两面即判别 PLL 形态，避免转 U 观察四面产生停顿。'
     })
   }
   if (targetedDrills.length === 0) {
     targetedDrills.push({
-      id: 'drill-f2l-advanced',
-      title: 'F2L 进阶多角度入槽与控顶练习',
+      id: 'drill-f2l-slot',
+      title: 'F2L 非标槽位与后槽无换手强化',
       targetModule: 'F2L',
-      reason: '整体四阶段配比均衡，可进一步挑战非标槽位无换手解法',
-      goal: '在公式库 F2L 模块中重点巩固“槽内还原”与“连体拆分”分组，冲刺更低步数。'
+      reason: `当前手法连贯评分 ${fluencyScore}/100，可进一步优化换手与步数效率`,
+      goal: '前往公式库 F2L「槽内还原 / 连体拆分」分组强化无 y 转入槽。'
     })
   }
 
@@ -470,64 +689,221 @@ export function analyzeSolveCfopSync(input: SolveAnalysisInput): AiSolveAnalysis
   const bottleneckObj = phases.find((p) => p.id === bottleneckPhase)
   const summary =
     totalMoves === 0
-      ? '暂无可分析的还原步骤，请先模拟一次世界纪录或用智能魔方完成一次复原。'
-      : `本把共 ${totalMoves} 步、耗时 ${(totalDurationMs / 1000).toFixed(2)}s（${overallTps} TPS，识别底十字为${crossColorStr}）。其中 F2L 阶段耗时 ${(f2lPhase.durationMs / 1000).toFixed(2)}s（占比 ${f2lPhase.sharePercent}%，${f2lPhase.moveCount} 步）${
-          bottleneckObj ? `；当前最值得优先优化的环节为「${bottleneckObj.label}」。` : '。'
+      ? '暂无可分析的还原步骤，请先模拟世界纪录或用智能魔方完成一次复原。'
+      : `本把共 ${totalMoves} 步、总耗时 ${(totalDurationMs / 1000).toFixed(2)}s（综合 ${overallTps} TPS / 净手速 ${executionTps} TPS，底十字为${crossColorStr}）。L1 拆解显示 F2L 耗时 ${(f2lPhase.durationMs / 1000).toFixed(2)}s（占比 ${f2lPhase.sharePercent}%）${
+          pauseEvents.length > 0 ? `，共出现 ${pauseEvents.length} 次观察停顿（累计 ${(totalPauseMs / 1000).toFixed(2)}s）` : ''
+        }；L2 手法连贯度 ${fluencyScore}/100、检出 ${mistakes.totalErrorCount} 次操作失误与 ${mistakes.rotationCount} 次整体换手${
+          bottleneckObj ? `。建议优先突破「${bottleneckObj.label}」。` : '。'
         }`
 
-  const llmPromptScaffold = [
-    `[CubeBase AI Solve Analysis Context]`,
-    `Title: ${input.title}`,
-    `Scramble: ${input.scramble}`,
-    input.inspection ? `Inspection: ${input.inspection}` : '',
-    `Solution (${totalMoves} STM, ${(totalDurationMs / 1000).toFixed(2)}s, ${overallTps} TPS): ${input.solution}`,
-    `CFOP Breakdown: ${phases.map((p) => `${p.id.toUpperCase()}=${(p.durationMs / 1000).toFixed(2)}s/${p.moveCount}m/${p.sharePercent}%`).join(', ')}`
-  ]
-    .filter(Boolean)
-    .join('\n')
+  const l1: L1ProcessAnalysis = {
+    timingSource: hasRealTimestamps ? 'smart-cube-timestamps' : 'estimated-by-moves',
+    detectedCrossColor: bestCrossColor,
+    phases,
+    effectivePauseThresholdMs,
+    totalPauseMs,
+    pauseSharePercent,
+    pauseCount: pauseEvents.length,
+    longestPauseMs,
+    pauseEvents
+  }
+
+  const l2: L2ExecutionAnalysis = {
+    fluencyScore,
+    overallTps,
+    executionTps,
+    tpsStabilityLabel,
+    rotationCount: mistakes.rotationCount,
+    backtrackCount: mistakes.backtrackCount,
+    unmergedSameFaceCount: mistakes.unmergedSameFaceCount,
+    excessiveAufCount: mistakes.excessiveAufCount,
+    totalErrorCount: mistakes.totalErrorCount,
+    errorDetails: mistakes.errorDetails
+  }
+
+  const l3: L3SummaryOptimization = {
+    bottleneckPhase,
+    summary,
+    optimizationTips,
+    targetedDrills
+  }
+
+  const promptPayload = buildL1L3PromptPayload(input, l1, l2)
 
   return {
-    providerId: 'local-cfop-heuristic',
-    providerLabel: '本地离线 CFOP 诊断引擎（AI 骨架 v1）',
     generatedAt: new Date().toISOString(),
     solveTitle: input.title,
     totalDurationMs,
     totalMoves,
-    overallTps,
     solved,
-    timingSource: hasRealTimestamps ? 'smart-cube-timestamps' : 'estimated-by-moves',
-    detectedCrossColor: bestCrossColor,
-    bottleneckPhase,
-    summary,
-    phases,
-    optimizationTips,
-    targetedDrills,
-    llmPromptScaffold
+    l1,
+    l2,
+    l3,
+    llmMeta: {
+      usedExternalLlm: false,
+      providerLabel: '本地 L1–L3 离线精准引擎'
+    },
+    llmPromptPayload: promptPayload
   }
 }
 
-export const localCfopAiProvider: AiSolveAnalysisProvider = {
-  id: 'local-cfop-heuristic',
-  label: '本地离线 CFOP 诊断引擎',
-  ready: true,
-  description: '纯离线逐动模拟 3D 魔方状态，自动拆分 Cross / F2L / OLL / PLL 时长与步数，生成优化解法与专项练习。',
-  async analyze(input: SolveAnalysisInput): Promise<AiSolveAnalysisReport> {
-    return analyzeSolveCfopSync(input)
-  }
+export function buildL1L3PromptPayload(
+  input: SolveAnalysisInput,
+  l1: L1ProcessAnalysis,
+  l2: L2ExecutionAnalysis
+): string {
+  const phaseLines = l1.phases
+    .map(
+      (p) =>
+        `- ${p.label}: ${(p.durationMs / 1000).toFixed(2)}s (${p.sharePercent}%), ${p.moveCount}步, ${p.tps} TPS, 停顿 ${(p.pauseMs / 1000).toFixed(2)}s, 公式=[${p.moves.join(' ')}]`
+    )
+    .join('\n')
+
+  const pauseLines =
+    l1.pauseEvents.length > 0
+      ? l1.pauseEvents
+          .slice(0, 8)
+          .map((e) => `第${e.moveIndex}步(${e.phase.toUpperCase()}): ${e.durationMs}ms (${e.beforeMove} -> ${e.afterMove})`)
+          .join('; ')
+      : l1.timingSource === 'estimated-by-moves'
+        ? '无逐动硬件时间戳（为静态公式/世界纪录估算）'
+        : '无超过阈值的明显停顿'
+
+  return [
+    `复原标题: ${input.title}`,
+    `打乱公式: ${input.scramble}`,
+    input.inspection ? `观察旋转: ${input.inspection}` : '',
+    `还原步骤: ${input.solution}`,
+    `总耗时: ${(input.totalDurationMs / 1000).toFixed(2)}s | 总步数: ${expandFormulaMoves(input.solution).length} STM`,
+    ``,
+    `[L1 本地精准测算 - 还原过程与停顿观察]`,
+    phaseLines,
+    `停顿判定阈值: ${l1.effectivePauseThresholdMs}ms | 停顿总次数: ${l1.pauseCount} | 累计停顿: ${(l1.totalPauseMs / 1000).toFixed(2)}s (${l1.pauseSharePercent}%) | 最长停顿: ${(l1.longestPauseMs / 1000).toFixed(2)}s`,
+    `停顿明细: ${pauseLines}`,
+    ``,
+    `[L2 本地精准测算 - 手法连贯性与错误次数]`,
+    `连贯评分: ${l2.fluencyScore}/100 | 综合TPS: ${l2.overallTps} | 净手速TPS: ${l2.executionTps} | 节奏评价: ${l2.tpsStabilityLabel}`,
+    `整体换手(x/y/z): ${l2.rotationCount}次 | 错误总数: ${l2.totalErrorCount}次 (回退撤销=${l2.backtrackCount}, 未合并同面=${l2.unmergedSameFaceCount}, 连续顶层试探=${l2.excessiveAufCount})`,
+    l2.errorDetails.length > 0 ? `失误明细: ${l2.errorDetails.slice(0, 6).join('; ')}` : `失误明细: 无明显回退失误`
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
-export const externalLlmScaffoldProvider: AiSolveAnalysisProvider = {
-  id: 'external-llm-scaffold',
-  label: '外部大模型 / 本地 Ollama 教练（接口骨架已预留）',
-  ready: false,
-  description: '已预留结构化 CFOP 复盘 Prompt 与 Provider 接口，后续接入本地 Ollama 或云端模型后可输出更深度的逐组 F2L 替代解法。',
-  async analyze(input: SolveAnalysisInput): Promise<AiSolveAnalysisReport> {
-    // Gracefully falls back to local heuristic analysis until external provider credentials/endpoint are configured
-    return analyzeSolveCfopSync(input)
-  }
+export const L1_L3_SYSTEM_PROMPT = `你是一名 WCA 专业三阶速拧教练，请基于用户提供的【本地精准测算 L1 还原过程与停顿数据】和【L2 手法连贯与错误统计】，输出简洁、专业、可执行的中文 L1–L3 复盘。
+严禁编造或篡改已提供的步数、毫秒数与错误次数。
+请严格仅输出合法 JSON（不要附加 Markdown 解释），结构如下：
+{
+  "l1Insight": "针对还原过程、F2L时长占比与观察停顿位置的 2-3 句专业点评",
+  "l2Insight": "针对手法连贯性、换手次数与失误原因的 2-3 句专业点评",
+  "l3Summary": "L3 综合总结与最优先提速抓手（2-4 句）",
+  "optimizationTips": [
+    { "phase": "f2l", "title": "简短优化标题", "detail": "具体可执行的替代思路或手法优化建议", "impact": "high" }
+  ],
+  "targetedDrills": [
+    { "title": "专项训练名称", "targetModule": "F2L", "reason": "为什么要练这项", "goal": "可量化训练目标" }
+  ]
 }
+其中 targetModule 只能是 "F2L" | "OLL" | "PLL" | "层先法" 之一，phase 只能是 "cross" | "f2l" | "oll" | "pll" | "general"。`
 
-export const AI_SOLVE_PROVIDERS: readonly AiSolveAnalysisProvider[] = [
-  localCfopAiProvider,
-  externalLlmScaffoldProvider
-]
+/**
+ * Merges external LLM structured JSON output (or graceful plain-text fallback) into our deterministic
+ * local L1–L3 report without ever corrupting exact hard numbers.
+ */
+export function mergeExternalLlmIntoReport(
+  baseReport: AiSolveAnalysisReport,
+  rawLlmContent: string,
+  meta: { protocol: AiApiProtocol; model: string; latencyMs: number }
+): AiSolveAnalysisReport {
+  const trimmed = rawLlmContent.trim()
+  let parsed: Record<string, unknown> | null = null
+
+  // Extract JSON object even if model wraps it in ```json ... ```
+  const jsonMatch = trimmed.match(/\{[\s\S]*\}/)
+  if (jsonMatch) {
+    try {
+      parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>
+    } catch {
+      parsed = null
+    }
+  }
+
+  const next: AiSolveAnalysisReport = {
+    ...baseReport,
+    l1: { ...baseReport.l1 },
+    l2: { ...baseReport.l2 },
+    l3: { ...baseReport.l3 },
+    llmMeta: {
+      usedExternalLlm: true,
+      providerLabel: `外部大模型 (${meta.model})`,
+      protocol: meta.protocol,
+      model: meta.model,
+      latencyMs: meta.latencyMs
+    }
+  }
+
+  if (!parsed) {
+    // Graceful fallback: model replied in plain prose -> place in L3 summary while preserving L1/L2 hard metrics
+    if (trimmed.length > 0) {
+      next.l3.summary = trimmed.slice(0, 1200)
+    }
+    return next
+  }
+
+  if (typeof parsed.l1Insight === 'string' && parsed.l1Insight.trim()) {
+    next.l1.llmInsight = parsed.l1Insight.trim()
+  }
+  if (typeof parsed.l2Insight === 'string' && parsed.l2Insight.trim()) {
+    next.l2.llmInsight = parsed.l2Insight.trim()
+  }
+  if (typeof parsed.l3Summary === 'string' && parsed.l3Summary.trim()) {
+    next.l3.summary = parsed.l3Summary.trim()
+  }
+
+  if (Array.isArray(parsed.optimizationTips) && parsed.optimizationTips.length > 0) {
+    const validPhases = new Set(['cross', 'f2l', 'oll', 'pll', 'general'])
+    const validImpacts = new Set(['high', 'medium', 'low'])
+    const mappedTips: OptimizationSuggestion[] = []
+    parsed.optimizationTips.slice(0, 5).forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return
+      const r = item as Record<string, unknown>
+      const title = typeof r.title === 'string' ? r.title.trim() : ''
+      const detail = typeof r.detail === 'string' ? r.detail.trim() : ''
+      if (!title || !detail) return
+      mappedTips.push({
+        id: `llm-tip-${idx}`,
+        phase: (validPhases.has(String(r.phase)) ? String(r.phase) : 'general') as CfopPhaseId | 'general',
+        title,
+        detail,
+        impact: (validImpacts.has(String(r.impact)) ? String(r.impact) : 'medium') as 'high' | 'medium' | 'low'
+      })
+    })
+    if (mappedTips.length > 0) next.l3.optimizationTips = mappedTips
+  }
+
+  if (Array.isArray(parsed.targetedDrills) && parsed.targetedDrills.length > 0) {
+    const validModules = new Set(['F2L', 'OLL', 'PLL', '层先法'])
+    const mappedDrills: TargetedDrillPlan[] = []
+    parsed.targetedDrills.slice(0, 4).forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return
+      const r = item as Record<string, unknown>
+      const title = typeof r.title === 'string' ? r.title.trim() : ''
+      const goal = typeof r.goal === 'string' ? r.goal.trim() : ''
+      if (!title || !goal) return
+      mappedDrills.push({
+        id: `llm-drill-${idx}`,
+        title,
+        targetModule: (validModules.has(String(r.targetModule)) ? String(r.targetModule) : 'F2L') as
+          | 'F2L'
+          | 'OLL'
+          | 'PLL'
+          | '层先法',
+        reason: typeof r.reason === 'string' && r.reason.trim() ? r.reason.trim() : 'AI 综合 L1–L2 数据推荐',
+        goal
+      })
+    })
+    if (mappedDrills.length > 0) next.l3.targetedDrills = mappedDrills
+  }
+
+  return next
+}

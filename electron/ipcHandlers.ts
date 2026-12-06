@@ -1,7 +1,14 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { App, Dialog, IpcMain, Shell } from 'electron'
+import {
+  getPublicAiConfig,
+  runExternalLlmCompletion,
+  saveAiConfig,
+  testAiGatewayConnection
+} from './aiGateway'
 import { checkLinuxBluetoothStatus } from './bluetoothHelper'
+import type { AiGatewaySavePayload } from '../src/types/domain'
 
 const ALLOWED_EXTERNAL_URLS = new Set([
   'https://github.com/Kidd-ing/CubeBase',
@@ -109,6 +116,22 @@ export function registerIpcHandlers(
 
   ipcMain.handle('cubebase:check-bluetooth-status', async () => {
     return checkLinuxBluetoothStatus()
+  })
+
+  ipcMain.handle('cubebase:ai-get-config', async () => {
+    return getPublicAiConfig(app)
+  })
+
+  ipcMain.handle('cubebase:ai-save-config', async (_event, payload: AiGatewaySavePayload) => {
+    return saveAiConfig(app, payload)
+  })
+
+  ipcMain.handle('cubebase:ai-test-connection', async (_event, override?: Partial<AiGatewaySavePayload>) => {
+    return testAiGatewayConnection(app, override)
+  })
+
+  ipcMain.handle('cubebase:ai-complete', async (_event, systemPrompt: string, userPrompt: string) => {
+    return runExternalLlmCompletion(app, String(systemPrompt ?? ''), String(userPrompt ?? ''))
   })
 
   ipcMain.handle('cubebase:open-external', async (_event, url: string) => {

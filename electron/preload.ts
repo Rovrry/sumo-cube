@@ -28,6 +28,10 @@ const api: CubebaseElectronAPI = {
       ipcRenderer.removeListener('cubebase:phone-gyro-packet', wrapped)
     }
   },
+  getAiConfig: () => ipcRenderer.invoke('cubebase:ai-get-config'),
+  saveAiConfig: (payload) => ipcRenderer.invoke('cubebase:ai-save-config', payload),
+  testAiConnection: (override) => ipcRenderer.invoke('cubebase:ai-test-connection', override),
+  runAiCompletion: (systemPrompt, userPrompt) => ipcRenderer.invoke('cubebase:ai-complete', systemPrompt, userPrompt),
   getAppInfo: () => ipcRenderer.invoke('cubebase:get-app-info'),
   openExternalUrl: (url) => ipcRenderer.invoke('cubebase:open-external', url)
 }

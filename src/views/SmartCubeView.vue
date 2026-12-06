@@ -29,6 +29,7 @@ import {
   WifiOff,
   X
 } from 'lucide-vue-next'
+import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import Cube2DNet from '@/components/smartcube/Cube2DNet.vue'
 import {
   applyMoveToCubies,
@@ -37,7 +38,7 @@ import {
   projectMoveArrows3D,
   type Cubie3D
 } from '@/core/cube3dEngine'
-import { AI_SOLVE_PROVIDERS, type PhaseRating } from '@/core/aiSolveAnalyzer'
+import type { PhaseRating } from '@/core/aiSolveAnalyzer'
 import { expandFormulaMoves, invertMoveToken } from '@/core/cubeSimulator'
 import { formatTimerMs } from '@/core/cubeTimer'
 import { generateQrDataUri } from '@/core/qrCodeSvg'
@@ -69,6 +70,7 @@ const uiStore = useUiStore()
 const activeRightTab = ref<RightStudioTab>('records')
 const selectedUrlIndex = ref(0)
 const showPromptScaffold = ref(false)
+const showAiConfigDrawer = ref(false)
 
 // Camera & 3D stage state
 const DEFAULT_YAW = -0.56
@@ -350,14 +352,23 @@ async function copyText(text: string, label: string): Promise<void> {
 
 async function openAiTabAndAnalyze(): Promise<void> {
   activeRightTab.value = 'ai'
+  if (!smartStore.aiConfigLoaded) {
+    await smartStore.loadAiConfig()
+  }
   if (!smartStore.aiReport) {
     await smartStore.runAiSolveAnalysis()
   }
 }
 
 async function handleRunAiAnalysis(): Promise<void> {
-  await smartStore.runAiSolveAnalysis()
-  uiStore.notify('AI 复原阶段诊断已生成', 'success', 1800)
+  const report = await smartStore.runAiSolveAnalysis()
+  if (report.llmMeta.usedExternalLlm) {
+    uiStore.notify(`外部大模型 (${report.llmMeta.model}) L1–L3 复盘已生成`, 'success', 2200)
+  } else if (report.llmMeta.fallbackReason) {
+    uiStore.notify('外部模型暂不可用，已自动展示本地 L1–L3 精准分析', 'warning', 2800)
+  } else {
+    uiStore.notify('本地 L1–L3 精准分析已生成', 'success', 1800)
+  }
 }
 
 async function jumpToLibraryDrill(targetModule: 'F2L' | 'OLL' | 'PLL' | '层先法'): Promise<void> {
@@ -1109,165 +1120,269 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- TAB 2: AI Solve Analysis & Coaching Scaffold -->
-          <div v-else-if="activeRightTab === 'ai'" data-testid="ai-analysis-panel" class="p-4 flex flex-col gap-3">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <Sparkles class="w-4 h-4 text-[var(--accent)]" />
-                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">AI 复原分析与专项训练</h2>
+          <!-- TAB 2: L1–L3 AI Solve Analysis & External LLM Gateway -->
+          <div v-else-if="activeRightTab === 'ai'" data-testid="ai-analysis-panel" class="p-4 flex flex-col gap-3 max-h-[680px] overflow-y-auto cb-scroll">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <Sparkles class="w-4 h-4 text-[var(--accent)] shrink-0" />
+                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">L1–L3 AI 复原分析</h2>
               </div>
-              <span class="text-[10.5px] px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-muted)]">
-                架构骨架 v1 · 离线就绪
-              </span>
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="text-[10.5px] px-2 py-0.5 rounded-full border font-medium"
+                  :class="
+                    smartStore.aiConfig.enabled
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-muted)]'
+                  "
+                >
+                  {{ smartStore.aiConfig.enabled ? `${smartStore.aiConfig.model || '外部模型'}` : '本地离线引擎' }}
+                </span>
+                <button
+                  type="button"
+                  data-testid="toggle-ai-config-btn"
+                  class="h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+                  :class="
+                    showAiConfigDrawer
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                  "
+                  @click="showAiConfigDrawer = !showAiConfigDrawer"
+                >
+                  <SlidersHorizontal class="w-3 h-3" />
+                  模型配置
+                </button>
+              </div>
             </div>
 
-            <!-- Pluggable AI Engine Selector (Local Heuristic + Reserved LLM Slot) -->
-            <div class="grid grid-cols-2 gap-1.5">
-              <button
-                v-for="prov in AI_SOLVE_PROVIDERS"
-                :key="prov.id"
-                type="button"
-                class="text-left px-2.5 py-2 rounded-xl border transition-colors"
-                :class="
-                  smartStore.aiProviderId === prov.id
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]'
-                "
-                @click="smartStore.aiProviderId = prov.id"
-              >
-                <div class="flex items-center justify-between gap-1">
-                  <span class="text-[11px] font-semibold text-[var(--text-primary)] truncate">
-                    {{ prov.id === 'local-cfop-heuristic' ? '本地 CFOP 诊断' : '外部大模型接口' }}
-                  </span>
-                  <span
-                    class="text-[9.5px] px-1.5 py-0.5 rounded font-medium shrink-0"
-                    :class="prov.ready ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'"
-                  >
-                    {{ prov.ready ? '已就绪' : '骨架预留' }}
-                  </span>
-                </div>
-              </button>
-            </div>
+            <!-- Collapsible External LLM Config Drawer (synced with SettingsView) -->
+            <AiModelConfigCard v-if="showAiConfigDrawer" compact @saved="showAiConfigDrawer = false" />
 
             <button
               type="button"
               data-testid="run-ai-analysis-btn"
-              class="w-full h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+              class="w-full h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-60 shrink-0"
               :disabled="smartStore.aiAnalyzing"
               @click="handleRunAiAnalysis"
             >
               <Sparkles class="w-3.5 h-3.5" />
-              {{ smartStore.aiAnalyzing ? '正在逐动模拟并诊断 CFOP...' : '重新分析当前复原过程' }}
+              {{
+                smartStore.aiAnalyzing
+                  ? smartStore.aiConfig.enabled
+                    ? '正在测算 L1/L2 并请求外部大模型生成 L3...'
+                    : '正在执行本地 L1–L3 精准诊断...'
+                  : '执行 L1–L3 深度分析'
+              }}
             </button>
 
             <template v-if="smartStore.aiReport">
-              <!-- Executive Summary -->
-              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[12px] text-[var(--text-secondary)] leading-relaxed">
-                {{ smartStore.aiReport.summary }}
+              <!-- External LLM Fallback Notice if any -->
+              <div
+                v-if="smartStore.aiReport.llmMeta.fallbackReason"
+                class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed"
+              >
+                {{ smartStore.aiReport.llmMeta.fallbackReason }}
               </div>
 
-              <!-- CFOP 4-Phase Stacked Distribution Bar -->
-              <div class="flex flex-col gap-1.5">
-                <div class="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                  <span class="font-semibold">CFOP 四阶段时长分布</span>
-                  <span class="font-mono">
-                    {{ smartStore.aiReport.timingSource === 'smart-cube-timestamps' ? '实测逐动时间戳' : '按步数比例估算' }}
+              <!-- L1: Process Breakdown & Observation Pause Analysis -->
+              <div data-testid="ai-l1-section" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] font-bold text-[var(--text-primary)]">L1 · 还原过程与停顿观察</span>
+                  <span class="text-[10.5px] font-mono text-[var(--text-muted)]">
+                    {{ smartStore.aiReport.l1.timingSource === 'smart-cube-timestamps' ? '真实逐动时间戳' : '按步数估算' }}
                   </span>
                 </div>
-                <div class="h-3 w-full rounded-full overflow-hidden flex bg-[var(--bg-surface-muted)]">
+
+                <!-- CFOP 4-Phase Stacked Bar -->
+                <div class="h-2.5 w-full rounded-full overflow-hidden flex bg-[var(--bg-surface-muted)]">
                   <div
-                    v-for="ph in smartStore.aiReport.phases"
+                    v-for="ph in smartStore.aiReport.l1.phases"
                     :key="ph.id"
                     :style="{ width: `${Math.max(ph.sharePercent, ph.moveCount > 0 ? 4 : 0)}%`, backgroundColor: PHASE_COLORS[ph.id] }"
                     :title="`${ph.label}: ${(ph.durationMs / 1000).toFixed(2)}s (${ph.sharePercent}%)`"
                   />
                 </div>
 
-                <!-- Per-Phase Breakdown Cards (Highlighting F2L Duration!) -->
-                <div class="grid grid-cols-2 gap-1.5 mt-1">
+                <!-- 4-Phase Cards (F2L Highlighted) -->
+                <div class="grid grid-cols-2 gap-1.5">
                   <div
-                    v-for="ph in smartStore.aiReport.phases"
+                    v-for="ph in smartStore.aiReport.l1.phases"
                     :key="ph.id"
                     :data-testid="`ai-phase-${ph.id}`"
-                    class="rounded-xl border p-2.5 flex flex-col gap-1"
+                    class="rounded-lg border p-2 flex flex-col gap-0.5"
                     :class="
                       ph.id === 'f2l'
                         ? 'border-orange-500/40 bg-orange-500/5'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
                     "
                   >
                     <div class="flex items-center justify-between gap-1">
-                      <span class="text-[11px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                      <span class="text-[10.5px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1">
                         <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: PHASE_COLORS[ph.id] }" />
                         {{ ph.label }}
                       </span>
-                      <span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" :class="ratingBadgeClass(ph.rating)">
+                      <span class="text-[9.5px] px-1.5 py-0.5 rounded font-semibold" :class="ratingBadgeClass(ph.rating)">
                         {{ ratingLabel(ph.rating) }}
                       </span>
                     </div>
                     <div class="flex items-baseline justify-between font-mono">
-                      <span class="text-[14px] font-bold text-[var(--text-primary)]">{{ (ph.durationMs / 1000).toFixed(2) }}s</span>
-                      <span class="text-[11px] text-[var(--text-muted)]">{{ ph.sharePercent }}% · {{ ph.moveCount }}步</span>
-                    </div>
-                    <div class="text-[10px] text-[var(--text-muted)] font-mono">
-                      {{ ph.tps }} TPS · 推荐 {{ ph.idealShareRange[0] }}%–{{ ph.idealShareRange[1] }}%
+                      <span class="text-[13px] font-bold text-[var(--text-primary)]">{{ (ph.durationMs / 1000).toFixed(2) }}s</span>
+                      <span class="text-[10.5px] text-[var(--text-muted)]">{{ ph.sharePercent }}% · {{ ph.moveCount }}步</span>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <!-- Optimization Suggestions -->
-              <div class="flex flex-col gap-1.5">
-                <span class="text-[11.5px] font-semibold text-[var(--text-primary)]">优化解法建议</span>
-                <div
-                  v-for="tip in smartStore.aiReport.optimizationTips"
-                  :key="tip.id"
-                  class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11.5px]"
-                >
-                  <div class="font-semibold text-[var(--text-primary)]">{{ tip.title }}</div>
-                  <p class="text-[var(--text-secondary)] mt-0.5 leading-relaxed">{{ tip.detail }}</p>
+                <!-- L1 Pause Telemetry Strip -->
+                <div class="grid grid-cols-3 gap-1.5 pt-1 border-t border-[var(--border-subtle)] text-center">
+                  <div class="rounded-lg bg-[var(--bg-surface)] px-2 py-1.5 border border-[var(--border-subtle)]">
+                    <div class="text-[10px] text-[var(--text-muted)]">观察停顿总时长</div>
+                    <div class="font-mono text-[12px] font-bold text-[var(--text-primary)] mt-0.5">
+                      {{ (smartStore.aiReport.l1.totalPauseMs / 1000).toFixed(2) }}s
+                    </div>
+                  </div>
+                  <div class="rounded-lg bg-[var(--bg-surface)] px-2 py-1.5 border border-[var(--border-subtle)]">
+                    <div class="text-[10px] text-[var(--text-muted)]">停顿次数 / 占比</div>
+                    <div class="font-mono text-[12px] font-bold text-[var(--text-primary)] mt-0.5">
+                      {{ smartStore.aiReport.l1.pauseCount }}次 · {{ smartStore.aiReport.l1.pauseSharePercent }}%
+                    </div>
+                  </div>
+                  <div class="rounded-lg bg-[var(--bg-surface)] px-2 py-1.5 border border-[var(--border-subtle)]">
+                    <div class="text-[10px] text-[var(--text-muted)]">最长停顿 (阈值{{ smartStore.aiReport.l1.effectivePauseThresholdMs }}ms)</div>
+                    <div class="font-mono text-[12px] font-bold text-[var(--accent)] mt-0.5">
+                      {{ (smartStore.aiReport.l1.longestPauseMs / 1000).toFixed(2) }}s
+                    </div>
+                  </div>
                 </div>
+
+                <p
+                  v-if="smartStore.aiReport.l1.llmInsight"
+                  class="rounded-lg bg-[var(--accent-soft)] px-2.5 py-2 text-[11.5px] text-[var(--text-primary)] leading-relaxed"
+                >
+                  <strong>AI L1 点评：</strong>{{ smartStore.aiReport.l1.llmInsight }}
+                </p>
               </div>
 
-              <!-- Targeted Practice Drills Linked to Formula Library -->
-              <div class="flex flex-col gap-1.5">
-                <span class="text-[11.5px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1">
-                  <Target class="w-3.5 h-3.5 text-[var(--accent)]" />
-                  针对性练习方案（直达公式库）
-                </span>
-                <div
-                  v-for="drill in smartStore.aiReport.targetedDrills"
-                  :key="drill.id"
-                  class="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] p-2.5 flex flex-col gap-1"
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[12px] font-semibold text-[var(--text-primary)]">{{ drill.title }}</span>
-                    <button
-                      type="button"
-                      class="shrink-0 text-[11px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-0.5"
-                      @click="jumpToLibraryDrill(drill.targetModule)"
+              <!-- L2: Execution Fluency & Error Count Analysis -->
+              <div data-testid="ai-l2-section" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] font-bold text-[var(--text-primary)]">L2 · 手法连贯性与错误次数</span>
+                  <span class="text-[10.5px] text-[var(--text-muted)]">{{ smartStore.aiReport.l2.tpsStabilityLabel }}</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-1.5">
+                  <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
+                    <div class="text-[10px] text-[var(--text-muted)]">手法连贯评分</div>
+                    <div class="font-mono text-[15px] font-bold text-[var(--accent)] mt-0.5">
+                      {{ smartStore.aiReport.l2.fluencyScore }} <span class="text-[10.5px] font-normal text-[var(--text-muted)]">/ 100</span>
+                    </div>
+                  </div>
+                  <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
+                    <div class="text-[10px] text-[var(--text-muted)]">净手速 / 综合手速</div>
+                    <div class="font-mono text-[13px] font-bold text-[var(--text-primary)] mt-0.5">
+                      {{ smartStore.aiReport.l2.executionTps }} / {{ smartStore.aiReport.l2.overallTps }} TPS
+                    </div>
+                  </div>
+                  <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
+                    <div class="text-[10px] text-[var(--text-muted)]">错误总次数（回退/未合并/AUF）</div>
+                    <div
+                      class="font-mono text-[14px] font-bold mt-0.5"
+                      :class="smartStore.aiReport.l2.totalErrorCount > 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'"
                     >
-                      去练 {{ drill.targetModule }} →
-                    </button>
+                      {{ smartStore.aiReport.l2.totalErrorCount }} 次
+                      <span class="text-[10px] font-normal text-[var(--text-muted)]">
+                        ({{ smartStore.aiReport.l2.backtrackCount }}/{{ smartStore.aiReport.l2.unmergedSameFaceCount }}/{{ smartStore.aiReport.l2.excessiveAufCount }})
+                      </span>
+                    </div>
                   </div>
-                  <div class="text-[11px] text-[var(--text-secondary)]">{{ drill.reason }}</div>
-                  <div class="text-[11px] text-[var(--text-muted)] leading-relaxed">{{ drill.goal }}</div>
+                  <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
+                    <div class="text-[10px] text-[var(--text-muted)]">整体换手 (x/y/z)</div>
+                    <div class="font-mono text-[14px] font-bold text-[var(--text-primary)] mt-0.5">
+                      {{ smartStore.aiReport.l2.rotationCount }} 次
+                    </div>
+                  </div>
                 </div>
+
+                <div
+                  v-if="smartStore.aiReport.l2.errorDetails.length > 0"
+                  class="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-400 space-y-0.5"
+                >
+                  <div v-for="(err, idx) in smartStore.aiReport.l2.errorDetails.slice(0, 4)" :key="idx">• {{ err }}</div>
+                </div>
+
+                <p
+                  v-if="smartStore.aiReport.l2.llmInsight"
+                  class="rounded-lg bg-[var(--accent-soft)] px-2.5 py-2 text-[11.5px] text-[var(--text-primary)] leading-relaxed"
+                >
+                  <strong>AI L2 点评：</strong>{{ smartStore.aiReport.l2.llmInsight }}
+                </p>
               </div>
 
-              <!-- Reserved External LLM Prompt Scaffold Preview -->
-              <div class="pt-1 border-t border-[var(--border-subtle)]">
-                <button
-                  type="button"
-                  class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)]"
-                  @click="showPromptScaffold = !showPromptScaffold"
-                >
-                  {{ showPromptScaffold ? '收起' : '查看' }}外部大模型接入 Prompt 骨架（Ollama / API 预留）
-                </button>
-                <pre
-                  v-if="showPromptScaffold"
-                  class="mt-1.5 p-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-mono text-[var(--text-secondary)] whitespace-pre-wrap break-all max-h-32 overflow-y-auto"
-                >{{ smartStore.aiReport.llmPromptScaffold }}</pre>
+              <!-- L3: Coach Summary, Optimization Tips & Targeted Drills -->
+              <div data-testid="ai-l3-section" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] font-bold text-[var(--text-primary)]">L3 · 总结优化与专项练习</span>
+                  <span class="text-[10px] font-mono text-[var(--text-muted)]">
+                    {{ smartStore.aiReport.llmMeta.providerLabel }}{{ smartStore.aiReport.llmMeta.latencyMs ? ` · ${smartStore.aiReport.llmMeta.latencyMs}ms` : '' }}
+                  </span>
+                </div>
+
+                <p class="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                  {{ smartStore.aiReport.l3.summary }}
+                </p>
+
+                <!-- Optimization Suggestions -->
+                <div class="flex flex-col gap-1.5">
+                  <span class="text-[11px] font-semibold text-[var(--text-primary)]">优化解法建议</span>
+                  <div
+                    v-for="tip in smartStore.aiReport.l3.optimizationTips"
+                    :key="tip.id"
+                    class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-[11.5px]"
+                  >
+                    <div class="font-semibold text-[var(--text-primary)]">{{ tip.title }}</div>
+                    <p class="text-[var(--text-secondary)] mt-0.5 leading-relaxed">{{ tip.detail }}</p>
+                  </div>
+                </div>
+
+                <!-- Targeted Practice Drills Linked to Formula Library -->
+                <div class="flex flex-col gap-1.5">
+                  <span class="text-[11px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1">
+                    <Target class="w-3.5 h-3.5 text-[var(--accent)]" />
+                    针对性练习方案（直达公式库）
+                  </span>
+                  <div
+                    v-for="drill in smartStore.aiReport.l3.targetedDrills"
+                    :key="drill.id"
+                    class="rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] p-2.5 flex flex-col gap-1"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11.5px] font-semibold text-[var(--text-primary)]">{{ drill.title }}</span>
+                      <button
+                        type="button"
+                        class="shrink-0 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                        @click="jumpToLibraryDrill(drill.targetModule)"
+                      >
+                        去练 {{ drill.targetModule }} →
+                      </button>
+                    </div>
+                    <div class="text-[10.5px] text-[var(--text-secondary)]">{{ drill.reason }}</div>
+                    <div class="text-[10.5px] text-[var(--text-muted)] leading-relaxed">{{ drill.goal }}</div>
+                  </div>
+                </div>
+
+                <!-- Inspect Exact Structured Prompt Sent to LLM -->
+                <div class="pt-1 border-t border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    class="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--accent)]"
+                    @click="showPromptScaffold = !showPromptScaffold"
+                  >
+                    {{ showPromptScaffold ? '收起' : '查看' }}发送给大模型的 L1–L2 结构化输入数据包
+                  </button>
+                  <pre
+                    v-if="showPromptScaffold"
+                    class="mt-1.5 p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-mono text-[var(--text-secondary)] whitespace-pre-wrap break-all max-h-32 overflow-y-auto"
+                  >{{ smartStore.aiReport.llmPromptPayload }}</pre>
+                </div>
               </div>
             </template>
           </div>

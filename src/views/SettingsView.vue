@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Download, RefreshCw, RotateCcw, Save, Trash2, Type, Upload } from 'lucide-vue-next'
+import { Download, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
+import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import { ALL_MODES, MODE_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
@@ -356,6 +357,20 @@ async function handleResetLetterIcon(letter: string) {
           >
             R U R' U' R' F R2 U' R' U' R U R' F'
           </p>
+        </div>
+      </section>
+
+      <!-- AI Model Gateway Settings -->
+      <section data-testid="settings-ai-section" class="cb-surface rounded-xl p-5">
+        <div class="flex items-center gap-2">
+          <Sparkles class="h-4 w-4" style="color: var(--accent)" />
+          <h2 class="text-sm font-semibold">AI 复盘分析 · 外部大模型接口配置</h2>
+        </div>
+        <p class="mt-1 text-xs" style="color: var(--text-muted)">
+          用于智能魔方 L1–L3 复原成绩分析（支持 OpenAI 兼容协议、Claude 原生协议与本地 Ollama，与「智能魔方 → AI 分析」页面实时同步）。
+        </p>
+        <div class="mt-3.5">
+          <AiModelConfigCard />
         </div>
       </section>
 

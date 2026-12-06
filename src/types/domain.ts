@@ -199,6 +199,48 @@ export interface PhoneGyroPacket {
   receivedAt: number
 }
 
+export type AiApiProtocol = 'openai-compat' | 'anthropic' | 'ollama'
+
+export interface AiGatewayPublicConfig {
+  enabled: boolean
+  presetId: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  pauseThresholdMode: 'auto' | 'manual'
+  customPauseThresholdMs: number
+  hasApiKey: boolean
+  maskedApiKey: string
+}
+
+export interface AiGatewaySavePayload {
+  enabled: boolean
+  presetId: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  pauseThresholdMode: 'auto' | 'manual'
+  customPauseThresholdMs: number
+  apiKey?: string
+  clearApiKey?: boolean
+}
+
+export interface AiGatewayTestResult {
+  ok: boolean
+  latencyMs?: number
+  replyPreview?: string
+  error?: string
+}
+
+export interface AiLlmCompletionResult {
+  ok: boolean
+  content?: string
+  latencyMs?: number
+  model?: string
+  protocol?: AiApiProtocol
+  error?: string
+}
+
 export interface CubebaseElectronAPI {
   exportJsonFile: (suggestedName: string, content: string) => Promise<{ canceled: boolean; filePath?: string }>
   importJsonFile: () => Promise<{ canceled: boolean; content?: string; fileName?: string }>
@@ -213,6 +255,10 @@ export interface CubebaseElectronAPI {
   startPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
   stopPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
   onPhoneGyroPacket?: (listener: (packet: PhoneGyroPacket) => void) => () => void
+  getAiConfig?: () => Promise<AiGatewayPublicConfig>
+  saveAiConfig?: (payload: AiGatewaySavePayload) => Promise<AiGatewayPublicConfig>
+  testAiConnection?: (override?: Partial<AiGatewaySavePayload>) => Promise<AiGatewayTestResult>
+  runAiCompletion?: (systemPrompt: string, userPrompt: string) => Promise<AiLlmCompletionResult>
   getAppInfo: () => Promise<AppRuntimeInfo>
   openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
 }

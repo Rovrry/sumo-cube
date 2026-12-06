@@ -249,14 +249,23 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).not.toContain('蓝牙连接手机')
     expect(smartWrapper.text()).not.toContain('参考面：')
 
-    // Switch to AI Analysis tab & verify CFOP F2L duration breakdown + coaching drills render
+    // Switch to AI Analysis tab & verify L1–L3 sections + collapsible LLM config drawer render
     await smartWrapper.find('button[data-testid="studio-tab-ai"]').trigger('click')
     await flushPromises()
     expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-l1-section"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-l2-section"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-l3-section"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-phase-f2l"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('F2L 前两层')
-    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('优化解法建议')
+    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('手法连贯评分')
+    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('错误总次数')
     expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('针对性练习方案')
+
+    // Open inline model config drawer and confirm OpenAI / Claude / Ollama presets exist
+    await smartWrapper.find('button[data-testid="toggle-ai-config-btn"]').trigger('click')
+    expect(smartWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-preset-ollama-local"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-preset-claude-anthropic"]').exists()).toBe(true)
 
     // Switch to Video Export tab (Tab 2)
     await smartWrapper.find('button[data-testid="studio-tab-export"]').trigger('click')
@@ -371,6 +380,8 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.text()).toContain('强调色')
     expect(settingsWrapper.text()).toContain('极简黑白 Mono')
     expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
+    expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
 
     // Typography & Font Adjustment controls
     expect(settingsWrapper.find('[data-testid="typography-settings"]').exists()).toBe(true)

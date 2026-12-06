@@ -28,9 +28,9 @@ import {
   type SmartCubeBrandId
 } from '@/core/smartCubeProtocols'
 import {
-  AI_SOLVE_PROVIDERS,
-  localCfopAiProvider,
-  type AiProviderKind,
+  analyzeSolveL1L3Local,
+  L1_L3_SYSTEM_PROMPT,
+  mergeExternalLlmIntoReport,
   type AiSolveAnalysisReport
 } from '@/core/aiSolveAnalyzer'
 import {
@@ -39,7 +39,13 @@ import {
   type LatencyMetrics
 } from '@/core/phoneGyroProtocol'
 import { WORLD_RECORD_PRESETS, type WorldRecordPreset } from '@/data/presets/worldRecords'
-import type { BluetoothDeviceSummary, PhoneGyroBridgeInfo } from '@/types/domain'
+import type {
+  AiGatewayPublicConfig,
+  AiGatewaySavePayload,
+  AiGatewayTestResult,
+  BluetoothDeviceSummary,
+  PhoneGyroBridgeInfo
+} from '@/types/domain'
 import { platformBridge } from '@/utils/platformBridge'
 
 export interface SmartCubeMoveEvent {
@@ -152,8 +158,19 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const recordedMoveTimestamps = ref<number[]>([])
   const draftMoveTimestampsMs = ref<number[] | undefined>(undefined)
 
-  // AI Solve Analysis Scaffold state
-  const aiProviderId = ref<AiProviderKind>('local-cfop-heuristic')
+  // L1–L3 AI Solve Analysis & External LLM Gateway Config
+  const aiConfig = ref<AiGatewayPublicConfig>({
+    enabled: false,
+    presetId: 'deepseek',
+    protocol: 'openai-compat',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    pauseThresholdMode: 'auto',
+    customPauseThresholdMs: 400,
+    hasApiKey: false,
+    maskedApiKey: ''
+  })
+  const aiConfigLoaded = ref(false)
   const aiReport = ref<AiSolveAnalysisReport | null>(null)
   const aiAnalyzing = ref(false)
   let recordStartPerfMs = 0
@@ -340,20 +357,68 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     aiReport.value = null
   }
 
+  async function loadAiConfig(): Promise<AiGatewayPublicConfig> {
+    if (platformBridge.getAiConfig) {
+      aiConfig.value = await platformBridge.getAiConfig()
+    }
+    aiConfigLoaded.value = true
+    return aiConfig.value
+  }
+
+  async function saveAiGatewayConfig(payload: AiGatewaySavePayload): Promise<AiGatewayPublicConfig> {
+    if (platformBridge.saveAiConfig) {
+      aiConfig.value = await platformBridge.saveAiConfig(payload)
+    }
+    aiConfigLoaded.value = true
+    return aiConfig.value
+  }
+
+  async function testAiGatewayConfig(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
+    if (platformBridge.testAiConnection) {
+      return platformBridge.testAiConnection(override)
+    }
+    return { ok: false, error: '当前环境不支持连通性测试' }
+  }
+
   async function runAiSolveAnalysis(): Promise<AiSolveAnalysisReport> {
+    if (!aiConfigLoaded.value) {
+      await loadAiConfig()
+    }
     aiAnalyzing.value = true
     try {
-      const provider = AI_SOLVE_PROVIDERS.find((p) => p.id === aiProviderId.value) ?? localCfopAiProvider
-      const report = await provider.analyze({
+      // 1. Compute zero-hallucination L1 (process + pauses) & L2 (fluency + errors) locally at 0ms
+      const localReport = analyzeSolveL1L3Local({
         title: draftTitle.value || '智能魔方复原分析',
         scramble: draftScramble.value,
         inspection: draftInspection.value,
         solution: draftSolution.value,
         totalDurationMs: draftDurationMs.value,
-        moveTimestampsMs: draftMoveTimestampsMs.value
+        moveTimestampsMs: draftMoveTimestampsMs.value,
+        pauseThresholdMode: aiConfig.value.pauseThresholdMode,
+        customPauseThresholdMs: aiConfig.value.customPauseThresholdMs
       })
-      aiReport.value = report
-      return report
+
+      // 2. If external LLM is enabled, enrich L1/L2 commentary & L3 coaching summary via Electron main gateway
+      if (aiConfig.value.enabled && platformBridge.runAiCompletion) {
+        const res = await platformBridge.runAiCompletion(L1_L3_SYSTEM_PROMPT, localReport.llmPromptPayload)
+        if (res.ok && res.content) {
+          const enriched = mergeExternalLlmIntoReport(localReport, res.content, {
+            protocol: res.protocol ?? aiConfig.value.protocol,
+            model: res.model ?? aiConfig.value.model,
+            latencyMs: res.latencyMs ?? 0
+          })
+          aiReport.value = enriched
+          return enriched
+        }
+        // Graceful fallback to full offline L1–L3 report with visible fallback note
+        localReport.llmMeta = {
+          ...localReport.llmMeta,
+          fallbackReason: res.error || '外部大模型调用失败，已自动降级为本地 L1–L3 离线分析'
+        }
+      }
+
+      aiReport.value = localReport
+      return localReport
     } finally {
       aiAnalyzing.value = false
     }
@@ -800,7 +865,8 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     simElapsedMs,
     recordedMoves,
     recordedMoveTimestamps,
-    aiProviderId,
+    aiConfig,
+    aiConfigLoaded,
     aiReport,
     aiAnalyzing,
     subscribeMoves,
@@ -813,6 +879,9 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     loadWorldRecordPreset,
     loadSolveDraft,
     useRecordedMovesAsDraft,
+    loadAiConfig,
+    saveAiGatewayConfig,
+    testAiGatewayConfig,
     runAiSolveAnalysis,
     connectVirtualCube,
     startVirtualSimulation,

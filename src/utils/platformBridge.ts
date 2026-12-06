@@ -1,4 +1,8 @@
 import type {
+  AiGatewayPublicConfig,
+  AiGatewaySavePayload,
+  AiGatewayTestResult,
+  AiLlmCompletionResult,
   AppRuntimeInfo,
   BluetoothAdapterStatus,
   BluetoothDeviceSummary,
@@ -7,7 +11,20 @@ import type {
   PhoneGyroPacket
 } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.9.0'
+const WEB_FALLBACK_VERSION = '0.9.5'
+
+const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
+  enabled: false,
+  presetId: 'deepseek',
+  protocol: 'openai-compat',
+  baseUrl: 'https://api.deepseek.com/v1',
+  model: 'deepseek-chat',
+  pauseThresholdMode: 'auto',
+  customPauseThresholdMs: 400,
+  hasApiKey: false,
+  maskedApiKey: ''
+}
+let webFallbackAiConfig: AiGatewayPublicConfig = { ...DEFAULT_WEB_AI_CONFIG }
 
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {
@@ -141,6 +158,46 @@ export const platformBridge: CubebaseElectronAPI = {
       return window.cubebaseAPI.onPhoneGyroPacket(listener)
     }
     return () => {}
+  },
+
+  async getAiConfig(): Promise<AiGatewayPublicConfig> {
+    if (window.cubebaseAPI?.getAiConfig) {
+      return window.cubebaseAPI.getAiConfig()
+    }
+    return { ...webFallbackAiConfig }
+  },
+
+  async saveAiConfig(payload: AiGatewaySavePayload): Promise<AiGatewayPublicConfig> {
+    if (window.cubebaseAPI?.saveAiConfig) {
+      return window.cubebaseAPI.saveAiConfig(payload)
+    }
+    const nextHasKey = payload.clearApiKey ? false : payload.apiKey ? true : webFallbackAiConfig.hasApiKey
+    webFallbackAiConfig = {
+      enabled: payload.enabled,
+      presetId: payload.presetId,
+      protocol: payload.protocol,
+      baseUrl: payload.baseUrl,
+      model: payload.model,
+      pauseThresholdMode: payload.pauseThresholdMode,
+      customPauseThresholdMs: payload.customPauseThresholdMs,
+      hasApiKey: nextHasKey,
+      maskedApiKey: nextHasKey ? '••••' : ''
+    }
+    return { ...webFallbackAiConfig }
+  },
+
+  async testAiConnection(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
+    if (window.cubebaseAPI?.testAiConnection) {
+      return window.cubebaseAPI.testAiConnection(override)
+    }
+    return { ok: false, error: '外部大模型连通性测试仅支持在 Linux 桌面客户端中运行' }
+  },
+
+  async runAiCompletion(systemPrompt: string, userPrompt: string): Promise<AiLlmCompletionResult> {
+    if (window.cubebaseAPI?.runAiCompletion) {
+      return window.cubebaseAPI.runAiCompletion(systemPrompt, userPrompt)
+    }
+    return { ok: false, error: '当前预览环境仅支持本地离线 L1–L3 引擎' }
   },
 
   async getAppInfo(): Promise<AppRuntimeInfo> {
