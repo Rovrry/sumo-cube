@@ -339,7 +339,15 @@ async function handleResetLetterIcon(letter: string) {
               }}
             </div>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="mascot-sound-settings-toggle"
+              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
+              @click="mascot.toggleSound()"
+            >
+              {{ mascot.soundEnabled ? (isEn ? 'Sound: ON' : '音效：开') : (isEn ? 'Sound: Muted' : '音效：静音') }}
+            </button>
             <button
               v-if="mascot.position || mascot.scale !== 1"
               type="button"

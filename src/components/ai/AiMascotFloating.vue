@@ -1,15 +1,31 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, EyeOff, Minus, Play, Plus, Shuffle, Sparkles, Square, Timer, X } from 'lucide-vue-next'
+import {
+  BookOpen,
+  EyeOff,
+  Minus,
+  Play,
+  Plus,
+  Shuffle,
+  Sparkles,
+  Square,
+  Timer,
+  Volume2,
+  VolumeX,
+  X
+} from 'lucide-vue-next'
+import { playPetSound } from '@/core/petSoundEngine'
 import { useI18n } from '@/i18n'
 import {
   getMoodMeta,
+  MASCOT_IDLE_ACTION_CATALOG,
   MASCOT_MAX_SCALE,
   MASCOT_MIN_SCALE,
   MASCOT_MOOD_CATALOG,
   MASCOT_SCALE_STEP,
   useAiMascotStore,
+  type MascotIdleAction,
   type MascotMood
 } from '@/stores/aiMascotStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
@@ -25,6 +41,7 @@ const BASE_W = 86
 const BASE_H = 95
 const EDGE_MARGIN = 14
 const IDLE_SLEEP_MS = 45_000
+const AUTO_IDLE_ACTIONS: readonly Exclude<MascotIdleAction, 'none'>[] = ['spin', 'meditate', 'stretch', 'playCube', 'nap']
 
 const EYE_TRACKING_MOODS = new Set<MascotMood>(['idle', 'surprised', 'confused', 'angry', 'sad', 'love'])
 
@@ -52,6 +69,8 @@ let blinkIntervalId: ReturnType<typeof setInterval> | null = null
 let blinkResetTimer: ReturnType<typeof setTimeout> | null = null
 let scaleBadgeTimer: ReturnType<typeof setTimeout> | null = null
 let idleSleepTimer: ReturnType<typeof setTimeout> | null = null
+let autoIdleTimer: ReturnType<typeof setTimeout> | null = null
+let lastAutoIdleIdx = -1
 
 const scaledW = computed(() => Math.round(BASE_W * mascot.scale))
 const scaledH = computed(() => Math.round(BASE_H * mascot.scale))
@@ -102,6 +121,29 @@ function resetSleepTimer(): void {
   }, IDLE_SLEEP_MS)
 }
 
+function scheduleNextAutoIdle(): void {
+  if (autoIdleTimer !== null) clearTimeout(autoIdleTimer)
+  const delayMs = 12_000 + Math.floor(Math.random() * 6000)
+  autoIdleTimer = setTimeout(() => {
+    if (
+      mascot.visible &&
+      !isDragging.value &&
+      !mascot.menuOpen &&
+      !mascot.showcaseActive &&
+      mascot.mood === 'idle' &&
+      mascot.idleAction === 'none'
+    ) {
+      let nextIdx = Math.floor(Math.random() * AUTO_IDLE_ACTIONS.length)
+      if (nextIdx === lastAutoIdleIdx) {
+        nextIdx = (nextIdx + 1) % AUTO_IDLE_ACTIONS.length
+      }
+      lastAutoIdleIdx = nextIdx
+      mascot.triggerIdleAction(AUTO_IDLE_ACTIONS[nextIdx], { fromAuto: true })
+    }
+    scheduleNextAutoIdle()
+  }, delayMs)
+}
+
 function flashScaleBadge(): void {
   showScaleBadge.value = true
   if (scaleBadgeTimer !== null) clearTimeout(scaleBadgeTimer)
@@ -119,6 +161,10 @@ const isNearTop = computed(() => posY.value < 290)
 
 const avatarMotionClass = computed(() => {
   if (isDragging.value) return ''
+  if (mascot.idleAction === 'spin') return 'cb-idle-spin'
+  if (mascot.idleAction === 'meditate') return 'cb-idle-meditate'
+  if (mascot.idleAction === 'stretch') return 'cb-idle-stretch'
+  if (mascot.idleAction === 'nap') return 'cb-mascot-sleepy'
   switch (mascot.mood) {
     case 'celebrate':
     case 'excited':
@@ -138,6 +184,9 @@ const avatarMotionClass = computed(() => {
 
 const tailMotionClass = computed(() => {
   if (isDragging.value || mascot.mood === 'dizzy') return 'cb-tail-whip'
+  if (mascot.idleAction === 'spin' || mascot.idleAction === 'playCube') return 'cb-tail-wag-fast'
+  if (mascot.idleAction === 'meditate' || mascot.idleAction === 'nap') return 'cb-tail-droop'
+  if (mascot.idleAction === 'stretch') return 'cb-tail-curious'
   switch (mascot.mood) {
     case 'happy':
     case 'love':
@@ -207,8 +256,12 @@ const rightEarTransform = computed(() => {
   return `rotate(${Number((headTiltDeg.value * 0.45).toFixed(2))} 62 22)`
 })
 
-const armPose = computed<'cheer' | 'shy' | 'think' | 'angry' | 'cozy' | 'cool' | 'flail' | 'idle'>(() => {
+const armPose = computed<'cheer' | 'shy' | 'think' | 'angry' | 'cozy' | 'cool' | 'flail' | 'meditate' | 'playCube' | 'idle'>(() => {
   if (isDragging.value || mascot.mood === 'dizzy' || mascot.mood === 'surprised') return 'flail'
+  if (mascot.idleAction === 'meditate') return 'meditate'
+  if (mascot.idleAction === 'playCube') return 'playCube'
+  if (mascot.idleAction === 'stretch' || mascot.idleAction === 'spin') return 'cheer'
+  if (mascot.idleAction === 'nap') return 'cozy'
   switch (mascot.mood) {
     case 'happy':
     case 'celebrate':
@@ -286,6 +339,8 @@ function handleWindowPointerMove(e: PointerEvent): void {
     const dy = e.clientY - pointerStartY
     if (!didMoveSignificantly && Math.hypot(dx, dy) > 5) {
       didMoveSignificantly = true
+      mascot.stopIdleAction()
+      playPetSound('dragStart', mascot.soundEnabled)
     }
     const next = clampToViewport(dragOriginX + dx, dragOriginY + dy)
     const vx = e.clientX - lastMoveX
@@ -310,12 +365,12 @@ function handleWindowPointerMove(e: PointerEvent): void {
   const rawDy = e.clientY - cy
   const distPx = Math.hypot(rawDx, rawDy)
 
-  if (mascot.mood === 'sleepy' && distPx < Math.max(76, scaledW.value * 0.9)) {
+  if ((mascot.mood === 'sleepy' || mascot.idleAction === 'nap') && distPx < Math.max(76, scaledW.value * 0.9)) {
     mascot.wakeUpFromSleep()
   }
   resetSleepTimer()
 
-  if (!EYE_TRACKING_MOODS.has(mascot.mood)) {
+  if (!EYE_TRACKING_MOODS.has(mascot.mood) || mascot.idleAction === 'meditate' || mascot.idleAction === 'nap') {
     eyeOffsetX.value = 0
     eyeOffsetY.value = 0
     pupilScale.value = 1
@@ -437,10 +492,11 @@ function handleResize(): void {
 onMounted(() => {
   initPosition()
   resetSleepTimer()
+  scheduleNextAutoIdle()
   window.addEventListener('pointermove', handleWindowPointerMove, { passive: true })
   window.addEventListener('resize', handleResize)
   blinkIntervalId = setInterval(() => {
-    if (mascot.mood === 'idle' && !isDragging.value) {
+    if (mascot.mood === 'idle' && mascot.idleAction === 'none' && !isDragging.value) {
       isBlinking.value = true
       blinkResetTimer = setTimeout(() => {
         isBlinking.value = false
@@ -458,7 +514,9 @@ onBeforeUnmount(() => {
   if (blinkResetTimer !== null) clearTimeout(blinkResetTimer)
   if (scaleBadgeTimer !== null) clearTimeout(scaleBadgeTimer)
   if (idleSleepTimer !== null) clearTimeout(idleSleepTimer)
+  if (autoIdleTimer !== null) clearTimeout(autoIdleTimer)
   mascot.stopShowcase()
+  mascot.stopIdleAction()
 })
 </script>
 
@@ -499,15 +557,29 @@ onBeforeUnmount(() => {
               {{ currentMoodMeta.emoji }} {{ isEn ? currentMoodMeta.labelEn : currentMoodMeta.labelZh }}
             </span>
           </div>
-          <button
-            type="button"
-            :aria-label="isEn ? 'Close assistant bubble' : '关闭提示气泡'"
-            class="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
-            style="color: var(--text-muted)"
-            @click="mascot.closeMenu()"
-          >
-            <X class="h-3.5 w-3.5" />
-          </button>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="mascot-sound-toggle"
+              :aria-label="mascot.soundEnabled ? (isEn ? 'Mute pet sounds' : '关闭宠物音效') : (isEn ? 'Enable pet sounds' : '开启宠物音效')"
+              :title="mascot.soundEnabled ? (isEn ? 'Sound ON (Click to mute)' : '宠物音效已开（点击静音）') : (isEn ? 'Sound Muted (Click to enable)' : '宠物音效已静音（点击开启）')"
+              class="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+              :style="{ color: mascot.soundEnabled ? 'var(--accent)' : 'var(--text-muted)' }"
+              @click="mascot.toggleSound()"
+            >
+              <Volume2 v-if="mascot.soundEnabled" class="h-3.5 w-3.5" />
+              <VolumeX v-else class="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              :aria-label="isEn ? 'Close assistant bubble' : '关闭提示气泡'"
+              class="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+              style="color: var(--text-muted)"
+              @click="mascot.closeMenu()"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         <p
@@ -606,7 +678,7 @@ onBeforeUnmount(() => {
                 :data-testid="`mascot-mood-${item.id}`"
                 class="flex flex-col items-center justify-center rounded-lg border px-1 py-1 text-[10px] font-medium transition-colors"
                 :style="
-                  mascot.mood === item.id
+                  mascot.mood === item.id && mascot.idleAction === 'none'
                     ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
                     : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'transparent' }
                 "
@@ -614,6 +686,33 @@ onBeforeUnmount(() => {
               >
                 <span class="text-sm leading-none">{{ item.emoji }}</span>
                 <span class="mt-0.5 max-w-full truncate">{{ isEn ? item.labelEn : item.labelZh }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 5 Autonomous Idle Actions Theater -->
+          <div class="mt-2.5 border-t pt-2.5" style="border-color: var(--border-subtle)">
+            <div class="mb-1.5 flex items-center justify-between">
+              <span class="text-[11px] font-semibold" style="color: var(--text-secondary)">
+                {{ isEn ? 'Idle Actions (Auto & Play)' : '待机彩蛋动作（自动 / 点播）' }}
+              </span>
+            </div>
+            <div data-testid="mascot-idle-actions" class="grid grid-cols-5 gap-1">
+              <button
+                v-for="act in MASCOT_IDLE_ACTION_CATALOG"
+                :key="act.id"
+                type="button"
+                :data-testid="`mascot-idle-${act.id}`"
+                class="flex flex-col items-center justify-center rounded-lg border px-1 py-1 text-[10px] font-medium transition-colors"
+                :style="
+                  mascot.idleAction === act.id
+                    ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                    : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'transparent' }
+                "
+                @click="mascot.triggerIdleAction(act.id, { keepMenu: true })"
+              >
+                <span class="text-sm leading-none">{{ act.emoji }}</span>
+                <span class="mt-0.5 max-w-full truncate">{{ isEn ? act.labelEn : act.labelZh }}</span>
               </button>
             </div>
           </div>
@@ -665,6 +764,7 @@ onBeforeUnmount(() => {
       type="button"
       data-testid="ai-mascot-avatar"
       :data-mood="mascot.mood"
+      :data-idle-action="mascot.idleAction"
       :data-scale="mascot.scale.toFixed(1)"
       :aria-label="
         isEn
@@ -702,8 +802,30 @@ onBeforeUnmount(() => {
         :height="scaledH"
         class="overflow-visible drop-shadow-md"
       >
-        <!-- Soft Ground Shadow -->
-        <ellipse cx="44" cy="99" rx="22" ry="3.8" fill="rgba(0,0,0,0.22)" />
+        <!-- Soft Ground Shadow (shrinks gently when levitating in meditation) -->
+        <ellipse
+          cx="44"
+          cy="99"
+          :rx="mascot.idleAction === 'meditate' ? 16 : 22"
+          :ry="mascot.idleAction === 'meditate' ? 2.6 : 3.8"
+          fill="rgba(0,0,0,0.22)"
+        />
+
+        <!-- Zen Meditation Levitating Aura Rings -->
+        <g v-if="mascot.idleAction === 'meditate'" data-testid="mascot-zen-aura">
+          <ellipse cx="44" cy="92" rx="26" ry="5.5" fill="none" stroke="#FACC15" stroke-width="1.8" class="cb-zen-ring" />
+          <ellipse cx="44" cy="92" rx="18" ry="3.6" fill="none" stroke="#38BDF8" stroke-width="1.4" opacity="0.85" />
+          <circle cx="44" cy="40" r="30" fill="none" stroke="#FACC15" stroke-width="1.4" stroke-dasharray="5 5" class="cb-zen-ring" />
+          <circle cx="12" cy="46" r="2.2" fill="#38BDF8" class="cb-zen-ring" />
+          <circle cx="76" cy="46" r="2.2" fill="#FACC15" class="cb-zen-ring" />
+        </g>
+
+        <!-- Spin Twirl Sparkles -->
+        <g v-else-if="mascot.idleAction === 'spin'" stroke="#38BDF8" stroke-width="1.8" fill="none" stroke-linecap="round">
+          <path d="M12 68 Q44 76 76 68" stroke-dasharray="4 4" />
+          <circle cx="14" cy="24" r="2.2" fill="#FACC15" stroke="none" />
+          <circle cx="74" cy="28" r="2.2" fill="#22C55E" stroke="none" />
+        </g>
 
         <!-- ===================== CUTE ANIMATED CAT TAIL + MINI CUBE CHARM ===================== -->
         <g data-testid="mascot-tail" class="cb-tail-root" :class="tailMotionClass">
@@ -752,18 +874,27 @@ onBeforeUnmount(() => {
 
         <!-- ===================== ANTHROPOMORPHIC LEGS & LITTLE PAWS ===================== -->
         <g data-testid="mascot-body">
-          <!-- Left Leg / Sneaker Paw -->
-          <g :class="isDragging ? 'cb-foot-left-dangle' : ''">
-            <rect x="31" y="83" width="10.5" height="12.5" rx="5.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-            <path d="M31.5 90.5 Q36.2 95.5 41 90.5 L41 93 Q36.2 97 31.5 93 Z" fill="#3B82F6" />
-            <ellipse cx="36.2" cy="91.8" rx="3" ry="1.4" fill="#2D3342" opacity="0.2" />
-          </g>
-          <!-- Right Leg / Sneaker Paw -->
-          <g :class="isDragging ? 'cb-foot-right-dangle' : ''">
-            <rect x="46.5" y="83" width="10.5" height="12.5" rx="5.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-            <path d="M47 90.5 Q51.8 95.5 56.5 90.5 L56.5 93 Q51.8 97 47 93 Z" fill="#F97316" />
-            <ellipse cx="51.8" cy="91.8" rx="3" ry="1.4" fill="#2D3342" opacity="0.2" />
-          </g>
+          <!-- Crossed Lotus Legs during Zen Meditation -->
+          <template v-if="mascot.idleAction === 'meditate'">
+            <ellipse cx="36" cy="87" rx="10" ry="4.8" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" transform="rotate(-14 36 87)" />
+            <ellipse cx="52" cy="87" rx="10" ry="4.8" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" transform="rotate(14 52 87)" />
+            <circle cx="33" cy="87.5" r="2.2" fill="#3B82F6" />
+            <circle cx="55" cy="87.5" r="2.2" fill="#F97316" />
+          </template>
+          <template v-else>
+            <!-- Left Leg / Sneaker Paw -->
+            <g :class="isDragging ? 'cb-foot-left-dangle' : ''">
+              <rect x="31" y="83" width="10.5" height="12.5" rx="5.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
+              <path d="M31.5 90.5 Q36.2 95.5 41 90.5 L41 93 Q36.2 97 31.5 93 Z" fill="#3B82F6" />
+              <ellipse cx="36.2" cy="91.8" rx="3" ry="1.4" fill="#2D3342" opacity="0.2" />
+            </g>
+            <!-- Right Leg / Sneaker Paw -->
+            <g :class="isDragging ? 'cb-foot-right-dangle' : ''">
+              <rect x="46.5" y="83" width="10.5" height="12.5" rx="5.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
+              <path d="M47 90.5 Q51.8 95.5 56.5 90.5 L56.5 93 Q51.8 97 47 93 Z" fill="#F97316" />
+              <ellipse cx="51.8" cy="91.8" rx="3" ry="1.4" fill="#2D3342" opacity="0.2" />
+            </g>
+          </template>
 
           <!-- ===================== CHIBI TORSO & WCA HOODIE ===================== -->
           <!-- Main Dark Graphite Hoodie Body -->
@@ -835,7 +966,32 @@ onBeforeUnmount(() => {
           <circle cx="58.5" cy="42.5" r="4.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
         </g>
 
-        <!-- Cozy Pose (Sleepy / Sad): paws tucked softly in front -->
+        <!-- Meditate Zen Mudra Pose: paws resting calmly on knees with glowing orbs -->
+        <g v-else-if="armPose === 'meditate'">
+          <path d="M27 66 C22 73, 24 81, 31 82" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
+          <circle cx="31.5" cy="82" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
+          <circle cx="31.5" cy="80" r="2.2" fill="#38BDF8" opacity="0.7" class="cb-zen-ring" />
+          <path d="M61 66 C66 73, 64 81, 57 82" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
+          <circle cx="56.5" cy="82" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
+          <circle cx="56.5" cy="80" r="2.2" fill="#FACC15" opacity="0.7" class="cb-zen-ring" />
+        </g>
+
+        <!-- Play Mini-Cube Pose: paws tossing a spinning miniature WCA Rubik's Cube! -->
+        <g v-else-if="armPose === 'playCube'" data-testid="mascot-play-cube">
+          <path d="M27 66 C20 68, 22 75, 29 74" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
+          <circle cx="29.5" cy="74" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
+          <path d="M61 66 C68 68, 66 75, 59 74" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
+          <circle cx="58.5" cy="74" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
+          <g class="cb-idle-cube-toss" transform="translate(38 64)">
+            <rect x="0" y="0" width="12" height="12" rx="2.4" fill="#1E293B" stroke="#0F172A" stroke-width="1" />
+            <rect x="1.4" y="1.4" width="4.2" height="4.2" rx="0.8" fill="#FACC15" />
+            <rect x="6.4" y="1.4" width="4.2" height="4.2" rx="0.8" fill="#22C55E" />
+            <rect x="1.4" y="6.4" width="4.2" height="4.2" rx="0.8" fill="#EF4444" />
+            <rect x="6.4" y="6.4" width="4.2" height="4.2" rx="0.8" fill="#F97316" />
+          </g>
+        </g>
+
+        <!-- Cozy Pose (Sleepy / Sad / Nap): paws tucked softly in front -->
         <g v-else-if="armPose === 'cozy'">
           <path d="M27 66 C23 73, 28 78, 35 77" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
           <circle cx="35.5" cy="77" r="4.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.6" />
@@ -969,8 +1125,22 @@ onBeforeUnmount(() => {
 
           <!-- ===================== 14 HIGH-CONTRAST EXPRESSIVE FACES ===================== -->
 
+          <!-- 0. ZEN MEDITATION FACE (Serene closed eyes + peaceful smile) -->
+          <g v-if="mascot.idleAction === 'meditate'" fill="none" stroke-linecap="round">
+            <path d="M28 40 Q33.5 43.2 39 40" stroke="#1E293B" stroke-width="2.3" />
+            <path d="M49 40 Q54.5 43.2 60 40" stroke="#1E293B" stroke-width="2.3" />
+            <path d="M39.5 49.5 Q44 52.5 48.5 49.5" stroke="#2D3342" stroke-width="1.8" />
+          </g>
+
+          <!-- 0b. STRETCHING COMFY YAWN FACE -->
+          <g v-else-if="mascot.idleAction === 'stretch'" fill="none" stroke-linecap="round">
+            <path d="M28 40.5 Q33.5 35.5 39 40.5" stroke="#1E293B" stroke-width="2.4" />
+            <path d="M49 40.5 Q54.5 35.5 60 40.5" stroke="#1E293B" stroke-width="2.4" />
+            <ellipse cx="44" cy="50.5" rx="3.5" ry="4" fill="#FB7185" stroke="#2D3342" stroke-width="1.6" />
+          </g>
+
           <!-- 1. DIZZY (@ @ spinning spirals) -->
-          <g v-if="mascot.mood === 'dizzy'" stroke="#D97706" stroke-width="2.1" fill="none" stroke-linecap="round">
+          <g v-else-if="mascot.mood === 'dizzy'" stroke="#D97706" stroke-width="2.1" fill="none" stroke-linecap="round">
             <g class="cb-mascot-spin">
               <path d="M33.5 39.5 m-4.6 0 a4.6 4.6 0 1 0 9.2 0 a3.1 3.1 0 1 0 -6.2 0 a1.6 1.6 0 1 0 3.2 0" />
             </g>

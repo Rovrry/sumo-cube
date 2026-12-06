@@ -668,6 +668,113 @@
   animation: cb-paw-cheer 0.55s ease-in-out infinite;
 }
 
+/* Autonomous Idle Animations (Spin, Meditate, Stretch, Play Mini-Cube) */
+@keyframes cb-idle-spin {
+  0% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+  20% {
+    transform: translate3d(0, -8px, 0) scaleX(0.18);
+  }
+  40% {
+    transform: translate3d(0, -11px, 0) scaleX(-1);
+  }
+  60% {
+    transform: translate3d(0, -7px, 0) scaleX(0.18);
+  }
+  80% {
+    transform: translate3d(0, -2px, 0) scaleX(1.06);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+}
+
+@keyframes cb-idle-meditate {
+  0%,
+  100% {
+    transform: translate3d(0, -5px, 0);
+  }
+  50% {
+    transform: translate3d(0, -13px, 0);
+  }
+}
+
+@keyframes cb-idle-stretch {
+  0%,
+  100% {
+    transform: scale(1, 1) translate3d(0, 0, 0);
+  }
+  35%,
+  65% {
+    transform: scale(0.92, 1.13) translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes cb-idle-cube-toss {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  45% {
+    transform: translate3d(0, -19px, 0) rotate(180deg);
+  }
+  90% {
+    transform: translate3d(0, -1px, 0) rotate(360deg);
+  }
+}
+
+@keyframes cb-zen-ring-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes cb-pb-glow-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 12px 32px rgba(245, 158, 11, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(250, 204, 21, 0.55), 0 14px 40px rgba(245, 158, 11, 0.36);
+  }
+}
+
+.cb-idle-spin {
+  animation: cb-idle-spin 1.15s cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+.cb-idle-meditate {
+  animation: cb-idle-meditate 2.8s ease-in-out infinite;
+}
+
+.cb-idle-stretch {
+  transform-origin: center bottom;
+  animation: cb-idle-stretch 2.3s ease-in-out 1;
+}
+
+.cb-idle-cube-toss {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cb-idle-cube-toss 1.25s cubic-bezier(0.32, 0.08, 0.24, 1) infinite;
+}
+
+.cb-zen-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cb-zen-ring-pulse 2.2s ease-in-out infinite;
+}
+
+.cb-pb-glow {
+  animation: cb-pb-glow-pulse 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -4,6 +4,7 @@ import { RouterView, useRouter } from 'vue-router'
 import { PanelLeftOpen } from 'lucide-vue-next'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
+import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -80,6 +81,7 @@ onBeforeUnmount(() => {
     <SearchModal />
     <ConfirmDialog />
     <ToastContainer />
+    <RecordCelebrationOverlay />
     <AiMascotFloating />
   </div>
 </template>

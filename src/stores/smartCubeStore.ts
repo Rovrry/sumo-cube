@@ -33,6 +33,7 @@ import {
   mergeExternalLlmIntoReport,
   type AiSolveAnalysisReport
 } from '@/core/aiSolveAnalyzer'
+import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useSettingStore } from '@/stores/settingStore'
 import {
   computeLatencyMetrics,
@@ -157,6 +158,26 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const simElapsedMs = ref(0)
 
   // Live recorded solve moves + per-move relative timestamps when turning connected smart cube
+  const SMART_PB_STORAGE_KEY = 'cubebase-smartcube-best-ms'
+  function readStoredSmartBestMs(): number | null {
+    if (typeof localStorage === 'undefined') return null
+    const val = Number(localStorage.getItem(SMART_PB_STORAGE_KEY))
+    return Number.isFinite(val) && val > 0 ? val : null
+  }
+  const smartCubeBestMs = ref<number | null>(readStoredSmartBestMs())
+  const stagePbFlash = ref(false)
+  const stagePbLabel = ref('')
+  let stagePbTimerId: ReturnType<typeof setTimeout> | null = null
+
+  function flashStagePb(label: string): void {
+    stagePbFlash.value = true
+    stagePbLabel.value = label
+    if (stagePbTimerId !== null) clearTimeout(stagePbTimerId)
+    stagePbTimerId = setTimeout(() => {
+      stagePbFlash.value = false
+    }, 4200)
+  }
+
   const recordedMoves = ref<string[]>([])
   const recordedMoveTimestamps = ref<number[]>([])
   const draftMoveTimestampsMs = ref<number[] | undefined>(undefined)
@@ -268,6 +289,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   function applyIncomingMove(token: string, source = 'smart-cube', recordInSession = true): void {
     const clean = token.trim()
     if (!clean) return
+    const wasSolved = isCubiesSolved(cubies.value)
     cubies.value = applyMoveToCubies(cubies.value, clean, 3)
     appendMoveLog(clean, source)
     if (recordInSession) {
@@ -285,6 +307,41 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
         fn(clean, solvedNow)
       } catch {
         // Isolate subscriber errors
+      }
+    }
+
+    // Celebrate live smart-cube solve PB when transitioning from scrambled -> solved (outside simulation)
+    if (!wasSolved && solvedNow && !isSimulating.value && recordInSession && recordedMoves.value.length >= 2) {
+      const lastTs = recordedMoveTimestamps.value[recordedMoveTimestamps.value.length - 1] ?? 0
+      const solveMs = lastTs > 120 ? lastTs : Math.max(400, recordedMoves.value.length * 140)
+      const prevBest = smartCubeBestMs.value
+      const isNewBest = prevBest === null || solveMs < prevBest
+      if (isNewBest) {
+        smartCubeBestMs.value = solveMs
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(SMART_PB_STORAGE_KEY, String(solveMs))
+        }
+        const isEn = useSettingStore().locale === 'en-US'
+        const timeText = `${(solveMs / 1000).toFixed(2)}s`
+        const deltaMs = prevBest !== null ? prevBest - solveMs : 0
+        const deltaText = deltaMs > 0 ? `-${(deltaMs / 1000).toFixed(2)}s` : undefined
+        flashStagePb(isEn ? `NEW SMART PB · ${timeText}` : `智能魔方新纪录 · ${timeText}`)
+        useCelebrationStore().triggerRecordCelebration({
+          source: 'smart-cube',
+          kind: 'pb',
+          cubeMode: '3x3',
+          title: isEn ? 'Smart Cube Personal Best!' : '刷新智能魔方实测纪录！',
+          subtitle:
+            prevBest !== null
+              ? isEn
+                ? `${recordedMoves.value.length} moves · Beat ${(prevBest / 1000).toFixed(2)}s`
+                : `${recordedMoves.value.length} 步复原 · 打破 ${(prevBest / 1000).toFixed(2)}s`
+              : isEn
+                ? `${recordedMoves.value.length} moves · First Smart Cube PB!`
+                : `${recordedMoves.value.length} 步复原 · 首个智能魔方纪录！`,
+          timeText,
+          deltaText
+        })
       }
     }
   }
@@ -691,6 +748,21 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
         simTimerId = setTimeout(() => {
           isSimulating.value = false
           rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
+          if (isCubiesSolved(cubies.value)) {
+            const isEn = useSettingStore().locale === 'en-US'
+            const timeText = `${(draftDurationMs.value / 1000).toFixed(2)}s`
+            flashStagePb(isEn ? `RECORD SOLVE · ${timeText}` : `破纪录复原演示完成 · ${timeText}`)
+            useCelebrationStore().triggerRecordCelebration({
+              source: 'smart-cube',
+              kind: 'wr-demo',
+              cubeMode: '3x3',
+              title: draftTitle.value || (isEn ? 'Record Solve Complete!' : '纪录复原仿真完成！'),
+              subtitle: isEn
+                ? `${moves.length} moves simulated in real time`
+                : `共 ${moves.length} 步实时复原完成`,
+              timeText
+            })
+          }
         }, 280)
       }
     }
@@ -1055,6 +1127,9 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     simElapsedMs,
     recordedMoves,
     recordedMoveTimestamps,
+    smartCubeBestMs,
+    stagePbFlash,
+    stagePbLabel,
     aiConfig,
     aiConfigLoaded,
     isAiConfigured,

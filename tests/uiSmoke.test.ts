@@ -8,6 +8,7 @@ import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
+import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SmartCubeView from '@/views/SmartCubeView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
@@ -18,6 +19,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useAiMascotStore } from '@/stores/aiMascotStore'
+import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useUiStore } from '@/stores/uiStore'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
@@ -613,6 +615,9 @@ describe('UI component smoke tests', () => {
     const rows = wrapper.findAll('[data-testid="timer-solve-row"]')
     expect(rows.length).toBeGreaterThanOrEqual(1)
     expect(rows[0].text()).toMatch(/\d{4}-\d{2}-\d{2}/)
+    // First solve sets a new PB and triggers inline PB badge + global record celebration banner
+    expect(wrapper.find('[data-testid="timer-pb-badge"]').exists()).toBe(true)
+    expect(useCelebrationStore().activeCelebration?.source).toBe('timer')
 
     // 3) Switch to instant mode and verify single-tap start/stop + custom key rebinding
     await wrapper.find('button[data-testid="timer-mode-instant"]').trigger('click')
@@ -721,6 +726,25 @@ describe('UI component smoke tests', () => {
     await wrapper.find('button[data-testid="mascot-mood-sleepy"]').trigger('click')
     expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-droop')
 
+    // Sound toggle & 5 autonomous idle action demos (spin, meditate, stretch, playCube, nap)
+    expect(mascot.soundEnabled).toBe(true)
+    await wrapper.find('button[data-testid="mascot-sound-toggle"]').trigger('click')
+    expect(mascot.soundEnabled).toBe(false)
+    await wrapper.find('button[data-testid="mascot-sound-toggle"]').trigger('click')
+    expect(mascot.soundEnabled).toBe(true)
+
+    expect(wrapper.find('[data-testid="mascot-idle-actions"]').findAll('button').length).toBe(5)
+    await wrapper.find('button[data-testid="mascot-idle-spin"]').trigger('click')
+    expect(avatar.attributes('data-idle-action')).toBe('spin')
+    await wrapper.find('button[data-testid="mascot-idle-meditate"]').trigger('click')
+    expect(avatar.attributes('data-idle-action')).toBe('meditate')
+    expect(wrapper.find('[data-testid="mascot-zen-aura"]').exists()).toBe(true)
+    await wrapper.find('button[data-testid="mascot-idle-playCube"]').trigger('click')
+    expect(avatar.attributes('data-idle-action')).toBe('playCube')
+    expect(wrapper.find('[data-testid="mascot-play-cube"]').exists()).toBe(true)
+    await wrapper.find('button[data-testid="mascot-idle-stretch"]').trigger('click')
+    expect(avatar.attributes('data-idle-action')).toBe('stretch')
+
     // Auto showcase button toggles continuous demo on & off
     await wrapper.find('button[data-testid="mascot-showcase-btn"]').trigger('click')
     expect(mascot.showcaseActive).toBe(true)
@@ -769,5 +793,37 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="ai-mascot-root"]').exists()).toBe(false)
 
     wrapper.unmount()
+  })
+
+  it('RecordCelebrationOverlay renders PB banner & SmartCube triggers PB celebration upon solving scrambled cube', async () => {
+    localStorage.clear()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const overlayWrapper = mount(RecordCelebrationOverlay, { global: { plugins: [pinia] } })
+    const smartStore = useSmartCubeStore()
+    const celebration = useCelebrationStore()
+
+    expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(false)
+
+    // Scramble cube with 2 moves then solve it live -> triggers Smart Cube PB celebration
+    smartStore.connectVirtualCube()
+    smartStore.applyScrambleToCube('R U')
+    smartStore.applyIncomingMove("U'", 'smart-cube', true)
+    smartStore.applyIncomingMove("R'", 'smart-cube', true)
+    await flushPromises()
+
+    expect(smartStore.isSolved).toBe(true)
+    expect(smartStore.stagePbFlash).toBe(true)
+    expect(smartStore.smartCubeBestMs).toBeGreaterThan(0)
+    expect(celebration.activeCelebration?.source).toBe('smart-cube')
+    expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(true)
+
+    // Clicking dismiss closes the banner cleanly
+    await overlayWrapper.find('button[data-testid="record-celebration-dismiss"]').trigger('click')
+    await flushPromises()
+    expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(false)
+
+    overlayWrapper.unmount()
   })
 })

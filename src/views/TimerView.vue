@@ -11,6 +11,7 @@ import {
   MousePointerClick,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Timer,
   Trash2,
   Trophy
@@ -29,6 +30,7 @@ import { db } from '@/db'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useAiMascotStore } from '@/stores/aiMascotStore'
+import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -43,6 +45,7 @@ const router = useRouter()
 const { t, isEn } = useI18n()
 const modeStore = useCubeModeStore()
 const mascot = useAiMascotStore()
+const celebration = useCelebrationStore()
 const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
@@ -58,6 +61,8 @@ const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
 const holdProgress = ref<number>(0)
 const isRecordingKey = ref<boolean>(false)
+const pbFlashActive = ref<boolean>(false)
+const pbFlashDelta = ref<string>('')
 
 let startTimestamp = 0
 let holdStartTimestamp = 0
@@ -65,6 +70,7 @@ let lastStopTimestamp = 0
 let rafId: number | null = null
 let holdRafId: number | null = null
 let holdTimeoutId: ReturnType<typeof setTimeout> | null = null
+let pbFlashTimeoutId: ReturnType<typeof setTimeout> | null = null
 let dateIntervalId: ReturnType<typeof setInterval> | null = null
 let activeHoldSource: 'key' | 'mouse' | null = null
 let unsubscribeSmartMoves: (() => void) | null = null
@@ -218,9 +224,41 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
 
   refreshScramble()
   solves.value = [rec, ...solves.value]
+
+  if (isNewBest) {
+    const timeText = `${formatTimerMs(finalMs)}s`
+    const deltaMs = prevBest !== null ? prevBest - finalMs : 0
+    const deltaText = deltaMs > 0 ? `-${(deltaMs / 1000).toFixed(2)}s` : undefined
+    const modeLabel = isEn.value ? MODE_SHORT_LABELS[activeMode.value] : MODE_LABELS[activeMode.value]
+    pbFlashActive.value = true
+    pbFlashDelta.value = deltaText ?? ''
+    if (pbFlashTimeoutId !== null) clearTimeout(pbFlashTimeoutId)
+    pbFlashTimeoutId = setTimeout(() => {
+      pbFlashActive.value = false
+    }, 3800)
+
+    celebration.triggerRecordCelebration({
+      source: 'timer',
+      kind: 'pb',
+      cubeMode: activeMode.value,
+      title: isEn.value ? `${modeLabel} Single Record!` : `刷新${modeLabel}单次最佳纪录！`,
+      subtitle:
+        prevBest !== null
+          ? isEn.value
+            ? `Beat previous PB ${formatTimerMs(prevBest)}s`
+            : `打破原纪录 ${formatTimerMs(prevBest)}s`
+          : isEn.value
+            ? 'First personal record unlocked!'
+            : '首个个人最佳纪录已诞生！',
+      timeText,
+      deltaText
+    })
+  } else {
+    mascot.celebrateSolve(finalMs, false)
+  }
+
   const id = await db.timerSolves.add({ ...rec })
   solves.value = solves.value.map((s) => (s === rec ? { ...rec, id } : s))
-  mascot.celebrateSolve(finalMs, isNewBest)
 }
 
 function openSolveInSmartCubeStudio(solve: SolveRecord) {
@@ -450,6 +488,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopRaf()
   clearHoldTimer()
+  if (pbFlashTimeoutId !== null) {
+    clearTimeout(pbFlashTimeoutId)
+    pbFlashTimeoutId = null
+  }
   unsubscribeSmartMoves?.()
   unsubscribeSmartMoves = null
   if (dateIntervalId !== null) {
@@ -566,7 +608,7 @@ onBeforeUnmount(() => {
           data-testid="timer-pad"
           :data-state="timerState"
           class="cb-surface flex min-h-[260px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-8 py-10 transition-colors"
-          :class="settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default'"
+          :class="[settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default', pbFlashActive && timerState === 'idle' ? 'cb-pb-glow' : '']"
           :style="{
             borderColor:
               timerState === 'ready'
@@ -575,7 +617,9 @@ onBeforeUnmount(() => {
                   ? '#F59E0B'
                   : timerState === 'running'
                     ? 'var(--accent)'
-                    : undefined,
+                    : pbFlashActive
+                      ? '#F59E0B'
+                      : undefined,
             boxShadow:
               timerState === 'ready'
                 ? '0 0 0 2px rgba(16, 185, 129, 0.25)'
@@ -589,10 +633,23 @@ onBeforeUnmount(() => {
           @pointerup="handlePadPointerUp"
           @pointercancel="handlePadPointerCancel"
         >
+          <!-- Inline Personal Best Celebration Pill -->
+          <div
+            v-if="pbFlashActive && timerState === 'idle'"
+            data-testid="timer-pb-badge"
+            class="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-400/15 px-3 py-1 text-xs font-bold text-amber-500"
+          >
+            <Sparkles class="h-3.5 w-3.5" />
+            <span>{{ isEn ? 'NEW PERSONAL BEST!' : '刷新个人最佳纪录 NEW PB!' }}</span>
+            <span v-if="pbFlashDelta" class="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-500">
+              {{ pbFlashDelta }}
+            </span>
+          </div>
+
           <div
             data-testid="timer-display"
             class="font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-[5.75rem]"
-            :style="{ color: displayColor }"
+            :style="{ color: pbFlashActive && timerState === 'idle' ? '#F59E0B' : displayColor }"
           >
             {{ displayText }}
           </div>

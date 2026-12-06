@@ -722,7 +722,10 @@ onUnmounted(() => {
         <!-- LEFT COLUMN: Hero 3D Posture Stage + Compact 2D Net & Keypad -->
         <div class="flex flex-col gap-3.5 min-w-0">
           <!-- Hero 3D Real-Time Posture Stage -->
-          <div class="cb-pref-group overflow-hidden">
+          <div
+            class="cb-pref-group overflow-hidden transition-shadow"
+            :class="smartStore.stagePbFlash ? 'cb-pb-glow border-amber-400' : ''"
+          >
             <div class="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <Camera class="w-4 h-4 text-[var(--accent)]" />
@@ -736,6 +739,21 @@ onUnmounted(() => {
                   "
                 >
                   {{ smartStore.isSolved ? t('smart.solved') : t('smart.solving') }}
+                </span>
+                <span
+                  v-if="smartStore.stagePbFlash"
+                  data-testid="smartcube-pb-badge"
+                  class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-500"
+                >
+                  <Sparkles class="h-3 w-3" />
+                  <span>{{ smartStore.stagePbLabel }}</span>
+                </span>
+                <span
+                  v-else-if="smartStore.smartCubeBestMs"
+                  data-testid="smartcube-best-pill"
+                  class="rounded-full bg-[var(--bg-surface-muted)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-500"
+                >
+                  PB {{ (smartStore.smartCubeBestMs / 1000).toFixed(2) }}s
                 </span>
               </div>
 

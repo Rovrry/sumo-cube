@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { playPetSound } from '@/core/petSoundEngine'
 import { useSettingStore } from '@/stores/settingStore'
 
 export type MascotMood =
@@ -18,6 +19,8 @@ export type MascotMood =
   | 'shy'
   | 'celebrate'
 
+export type MascotIdleAction = 'none' | 'spin' | 'meditate' | 'stretch' | 'playCube' | 'nap'
+
 export interface MascotPosition {
   x: number
   y: number
@@ -32,9 +35,67 @@ export interface MascotMoodMeta {
   lineEn: string
 }
 
+export interface MascotIdleActionMeta {
+  id: Exclude<MascotIdleAction, 'none'>
+  emoji: string
+  labelZh: string
+  labelEn: string
+  lineZh: string
+  lineEn: string
+  durationMs: number
+}
+
 export const MASCOT_MIN_SCALE = 0.6
 export const MASCOT_MAX_SCALE = 2.0
 export const MASCOT_SCALE_STEP = 0.1
+
+export const MASCOT_IDLE_ACTION_CATALOG: readonly MascotIdleActionMeta[] = [
+  {
+    id: 'spin',
+    emoji: '🌀',
+    labelZh: '转圈',
+    labelEn: 'Spin',
+    lineZh: '咻咻——原地转两圈热热身，准备提速啦！',
+    lineEn: 'Wheee— twirling around to warm up for a fast solve!',
+    durationMs: 2400
+  },
+  {
+    id: 'meditate',
+    emoji: '🧘',
+    labelZh: '打坐',
+    labelEn: 'Zen',
+    lineZh: '心静如水… 凌空打坐冥想，在脑海里盲推 8 步十字…',
+    lineEn: 'Floating in zen meditation… visualizing an 8-move Cross…',
+    durationMs: 6400
+  },
+  {
+    id: 'stretch',
+    emoji: '🙆',
+    labelZh: '伸懒腰',
+    labelEn: 'Stretch',
+    lineZh: '嗯啊——伸个大懒腰放松下手腕，拧魔方不累手！',
+    lineEn: 'Ahhh— big cozy stretch to keep those wrists nimble!',
+    durationMs: 2500
+  },
+  {
+    id: 'playCube',
+    emoji: '🧊',
+    labelZh: '玩魔方',
+    labelEn: 'Juggle',
+    lineZh: '哒哒哒！我自己也在偷偷抛接迷你魔方练手速哦~',
+    lineEn: 'Clack-clack! Practicing TPS with my mini WCA cube~',
+    durationMs: 5200
+  },
+  {
+    id: 'nap',
+    emoji: '💤',
+    labelZh: '打盹',
+    labelEn: 'Nap',
+    lineZh: '呼呼… 眯一小会儿，你开始拧魔方我就秒醒！',
+    lineEn: 'Zzz… taking a tiny catnap until your next solve!',
+    durationMs: 7500
+  }
+]
 
 export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
   {
@@ -154,6 +215,7 @@ export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
 const MASCOT_VISIBLE_KEY = 'cubebase-mascot-visible'
 const MASCOT_POS_KEY = 'cubebase-mascot-pos'
 const MASCOT_SCALE_KEY = 'cubebase-mascot-scale'
+const MASCOT_SOUND_KEY = 'cubebase-mascot-sound'
 
 const TIPS_ZH = [
   'F2L 降速 15% 练预判（Lookahead），往往比盲目狂飙手速提速更快！',
@@ -243,15 +305,26 @@ function readStoredScale(): number {
   return 1
 }
 
+function readStoredSoundEnabled(): boolean {
+  if (typeof localStorage === 'undefined') return true
+  return localStorage.getItem(MASCOT_SOUND_KEY) !== 'false'
+}
+
 export function getMoodMeta(id: MascotMood): MascotMoodMeta {
   return MASCOT_MOOD_CATALOG.find((m) => m.id === id) ?? MASCOT_MOOD_CATALOG[0]
+}
+
+export function getIdleActionMeta(id: Exclude<MascotIdleAction, 'none'>): MascotIdleActionMeta {
+  return MASCOT_IDLE_ACTION_CATALOG.find((a) => a.id === id) ?? MASCOT_IDLE_ACTION_CATALOG[0]
 }
 
 export const useAiMascotStore = defineStore('aiMascot', () => {
   const visible = ref<boolean>(readStoredVisible())
   const position = ref<MascotPosition | null>(readStoredPos())
   const scale = ref<number>(readStoredScale())
+  const soundEnabled = ref<boolean>(readStoredSoundEnabled())
   const mood = ref<MascotMood>('idle')
+  const idleAction = ref<MascotIdleAction>('none')
   const bubbleText = ref<string>('')
   const menuOpen = ref<boolean>(false)
   const pokeStreak = ref<number>(0)
@@ -261,6 +334,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
   let showcaseIndex = 0
   let bubbleTimer: ReturnType<typeof setTimeout> | null = null
   let moodTimer: ReturnType<typeof setTimeout> | null = null
+  let idleActionTimer: ReturnType<typeof setTimeout> | null = null
   let showcaseTimer: ReturnType<typeof setInterval> | null = null
   let lastPokeMs = 0
 
@@ -279,6 +353,14 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     }
   }
 
+  function stopIdleAction(): void {
+    if (idleActionTimer !== null) {
+      clearTimeout(idleActionTimer)
+      idleActionTimer = null
+    }
+    idleAction.value = 'none'
+  }
+
   function stopShowcase(): void {
     showcaseActive.value = false
     if (showcaseTimer !== null) {
@@ -291,12 +373,27 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     visible.value = next
     if (!next) {
       stopShowcase()
+      stopIdleAction()
       menuOpen.value = false
       bubbleText.value = ''
     }
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(MASCOT_VISIBLE_KEY, String(next))
     }
+  }
+
+  function setSoundEnabled(next: boolean): void {
+    soundEnabled.value = next
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MASCOT_SOUND_KEY, String(next))
+    }
+    if (next) {
+      playPetSound('click', true)
+    }
+  }
+
+  function toggleSound(): void {
+    setSoundEnabled(!soundEnabled.value)
   }
 
   function setPosition(pos: MascotPosition | null): void {
@@ -308,10 +405,16 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
   }
 
   function setScale(next: number): void {
+    const prev = scale.value
     const clamped = clampScale(next)
     scale.value = clamped
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(MASCOT_SCALE_KEY, String(clamped))
+    }
+    if (clamped > prev) {
+      playPetSound('scaleUp', soundEnabled.value)
+    } else if (clamped < prev) {
+      playPetSound('scaleDown', soundEnabled.value)
     }
   }
 
@@ -346,10 +449,49 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     }
   }
 
+  function triggerIdleAction(
+    action: Exclude<MascotIdleAction, 'none'>,
+    options?: { fromAuto?: boolean; keepMenu?: boolean }
+  ): void {
+    if (!visible.value) return
+    stopShowcase()
+    stopIdleAction()
+    clearTimers()
+
+    const meta = getIdleActionMeta(action)
+    mood.value = action === 'nap' ? 'sleepy' : 'idle'
+    idleAction.value = action
+
+    if (options?.keepMenu !== undefined) {
+      menuOpen.value = options.keepMenu
+    }
+
+    if (!options?.fromAuto) {
+      const en = isEnLocale()
+      bubbleText.value = en ? meta.lineEn : meta.lineZh
+      playPetSound(`idle:${action}`, soundEnabled.value)
+      bubbleTimer = setTimeout(() => {
+        if (!menuOpen.value && !showcaseActive.value) {
+          bubbleText.value = ''
+        }
+      }, meta.durationMs)
+    }
+
+    idleActionTimer = setTimeout(() => {
+      if (idleAction.value === action) {
+        idleAction.value = 'none'
+        if (action === 'nap' && mood.value === 'sleepy') {
+          mood.value = 'idle'
+        }
+      }
+    }, meta.durationMs)
+  }
+
   function triggerExpression(
     nextMood: MascotMood,
     options?: { keepMenu?: boolean; durationMs?: number; fromShowcase?: boolean }
   ): void {
+    stopIdleAction()
     if (!options?.fromShowcase) {
       stopShowcase()
     }
@@ -359,19 +501,23 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     const meta = getMoodMeta(nextMood)
     const en = isEnLocale()
     const durationMs = options?.durationMs ?? (nextMood === 'idle' || nextMood === 'sleepy' ? 3200 : 4400)
+    playPetSound(`mood:${nextMood}`, soundEnabled.value)
     say(en ? meta.lineEn : meta.lineZh, nextMood, durationMs)
   }
 
   function triggerRandomExpression(): void {
     stopShowcase()
+    stopIdleAction()
     const candidates = MASCOT_MOOD_CATALOG.filter((m) => m.id !== mood.value && m.id !== 'idle')
     const picked = candidates[Math.floor(Math.random() * candidates.length)] ?? MASCOT_MOOD_CATALOG[1]
     const en = isEnLocale()
+    playPetSound(`mood:${picked.id}`, soundEnabled.value)
     say(en ? picked.lineEn : picked.lineZh, picked.id, 4200)
   }
 
   function startShowcase(): void {
     stopShowcase()
+    stopIdleAction()
     showcaseActive.value = true
     showcaseIndex = 0
     const playStep = () => {
@@ -394,6 +540,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
 
   function triggerClickReaction(): void {
     stopShowcase()
+    stopIdleAction()
     const now = Date.now()
     if (now - lastPokeMs < 1800) {
       pokeStreak.value += 1
@@ -407,6 +554,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
       const pool = en ? POKE_ANGRY_EN : POKE_ANGRY_ZH
       const line = pool[(pokeStreak.value - 5) % pool.length]
       menuOpen.value = true
+      playPetSound('mood:angry', soundEnabled.value)
       say(line, 'angry', 4600)
       return
     }
@@ -414,6 +562,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
       const pool = en ? POKE_SHY_EN : POKE_SHY_ZH
       const line = pool[(pokeStreak.value - 3) % pool.length]
       menuOpen.value = true
+      playPetSound('mood:shy', soundEnabled.value)
       say(line, 'shy', 4400)
       return
     }
@@ -424,48 +573,66 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     const nextMood = clickMoods[tipIndex % clickMoods.length]
     tipIndex += 1
     menuOpen.value = !menuOpen.value
+    playPetSound('click', soundEnabled.value)
     say(line, nextMood, 5400)
   }
 
   function triggerDragDizzy(): void {
     stopShowcase()
+    stopIdleAction()
     menuOpen.value = false
     const en = isEnLocale()
     const pool = en ? DRAG_LINES_EN : DRAG_LINES_ZH
     const line = pool[Math.floor(Date.now() / 1000) % pool.length]
+    playPetSound('mood:dizzy', soundEnabled.value)
     say(line, 'dizzy', 0)
   }
 
   function triggerDragLanded(): void {
     const en = isEnLocale()
+    playPetSound('dragLand', soundEnabled.value)
     say(en ? 'Settled right here! Ready to cube!' : '就在这里安家啦！随时陪你拧魔方~', 'happy', 2600)
   }
 
   function enterSleepy(): void {
-    if (!visible.value || menuOpen.value || showcaseActive.value || mood.value !== 'idle') return
+    if (!visible.value || menuOpen.value || showcaseActive.value || mood.value !== 'idle' || idleAction.value !== 'none') return
     clearTimers()
     mood.value = 'sleepy'
+    idleAction.value = 'nap'
     bubbleText.value = ''
   }
 
   function wakeUpFromSleep(): void {
-    if (mood.value !== 'sleepy') return
+    if (mood.value !== 'sleepy' && idleAction.value !== 'nap') return
+    stopIdleAction()
     const en = isEnLocale()
+    playPetSound('mood:surprised', soundEnabled.value)
     say(en ? 'Whoa, I am awake! Ready to cube!' : '哎呀醒啦！精神满满继续练！', 'surprised', 2400)
+  }
+
+  function celebrateRecord(title: string, timeText: string, deltaText?: string): void {
+    if (!visible.value) return
+    stopShowcase()
+    stopIdleAction()
+    const suffix = deltaText ? ` (${deltaText})` : ''
+    say(`${title} · ${timeText}${suffix}`, 'celebrate', 5200)
   }
 
   function celebrateSolve(timeMs: number, isNewBest: boolean): void {
     if (!visible.value) return
     stopShowcase()
+    stopIdleAction()
     const sec = (timeMs / 1000).toFixed(2)
     const en = isEnLocale()
     if (isNewBest) {
+      playPetSound('mood:celebrate', soundEnabled.value)
       say(
         en ? `New Personal Best ${sec}s! Blazing fast!` : `刷新个人纪录 ${sec}s！手速起飞啦！`,
         'celebrate',
         5200
       )
     } else {
+      playPetSound('mood:happy', soundEnabled.value)
       say(
         en ? `Nice solve: ${sec}s! Keep the flow going!` : `漂亮！本把 ${sec}s，保持节奏继续冲！`,
         'excited',
@@ -477,10 +644,13 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
   function setAiThinking(active: boolean): void {
     if (!visible.value) return
     stopShowcase()
+    stopIdleAction()
     const en = isEnLocale()
     if (active) {
+      playPetSound('mood:thinking', soundEnabled.value)
       say(en ? 'Analyzing your solve live...' : '正在高速流式分析你的复原...', 'thinking', 0)
     } else if (mood.value === 'thinking') {
+      playPetSound('mood:celebrate', soundEnabled.value)
       say(en ? 'AI Coaching Report is ready!' : 'AI 深度复盘报告已生成！', 'celebrate', 3400)
     }
   }
@@ -495,18 +665,24 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     visible,
     position,
     scale,
+    soundEnabled,
     mood,
+    idleAction,
     bubbleText,
     menuOpen,
     pokeStreak,
     showcaseActive,
     setVisible,
+    setSoundEnabled,
+    toggleSound,
     setPosition,
     setScale,
     adjustScale,
     resetScale,
     resetPositionAndScale,
     say,
+    triggerIdleAction,
+    stopIdleAction,
     triggerExpression,
     triggerRandomExpression,
     startShowcase,
@@ -517,6 +693,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     triggerDragLanded,
     enterSleepy,
     wakeUpFromSleep,
+    celebrateRecord,
     celebrateSolve,
     setAiThinking,
     closeMenu
