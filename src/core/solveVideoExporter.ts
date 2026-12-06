@@ -3,7 +3,6 @@ import {
   createSolvedCubies,
   projectCubiesToQuads,
   projectMoveArrows3D,
-  projectReferencePlane3D,
   type Cubie3D
 } from '@/core/cube3dEngine'
 import { expandFormulaMoves } from '@/core/cubeSimulator'
@@ -467,31 +466,6 @@ function drawStageCubeAndGuides(
   isDark: boolean,
   showArrows: boolean
 ) {
-  const refPlane = projectReferencePlane3D(projOpts)
-  ctx.save()
-  ctx.beginPath()
-  ctx.moveTo(refPlane.floorPlateQuad[0][0], refPlane.floorPlateQuad[0][1])
-  for (let i = 1; i < refPlane.floorPlateQuad.length; i++) {
-    ctx.lineTo(refPlane.floorPlateQuad[i][0], refPlane.floorPlateQuad[i][1])
-  }
-  ctx.closePath()
-  ctx.fillStyle = isDark ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.07)'
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)'
-  ctx.lineWidth = 1.2
-  ctx.setLineDash([4, 4])
-  ctx.stroke()
-  ctx.setLineDash([])
-
-  ctx.beginPath()
-  ctx.moveTo(refPlane.floorPointer[0][0], refPlane.floorPointer[0][1])
-  ctx.lineTo(refPlane.floorPointer[1][0], refPlane.floorPointer[1][1])
-  ctx.lineTo(refPlane.floorPointer[2][0], refPlane.floorPointer[2][1])
-  ctx.closePath()
-  ctx.fillStyle = '#10B981'
-  ctx.fill()
-  ctx.restore()
-
   const quads = projectCubiesToQuads(cubies, projOpts)
   for (const q of quads) {
     ctx.beginPath()

@@ -224,9 +224,18 @@ describe('UI component smoke tests', () => {
   it('SmartCubeView renders multi-brand CubeBridge studio, 54-sticker net, World Records, and virtual cube moves; AboutView renders Linux uninstall guide', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
+    const smartRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/smart-cube', component: { template: '<div />' } }
+      ]
+    })
+    await smartRouter.push('/smart-cube')
+    await smartRouter.isReady()
     const smartStore = useSmartCubeStore()
 
-    const smartWrapper = mount(SmartCubeView, { global: { plugins: [pinia] } })
+    const smartWrapper = mount(SmartCubeView, { global: { plugins: [pinia, smartRouter] } })
     expect(smartWrapper.text()).toContain('CubeBridge 智能魔方')
     expect(smartWrapper.text()).toContain('GAN Gen2')
     expect(smartWrapper.text()).toContain('魔域 MHC')
@@ -238,6 +247,16 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).not.toContain('或打开 ESP32 CubeBridge 网关电源')
     expect(smartWrapper.text()).not.toContain('蓝牙连手机')
     expect(smartWrapper.text()).not.toContain('蓝牙连接手机')
+    expect(smartWrapper.text()).not.toContain('参考面：')
+
+    // Switch to AI Analysis tab & verify CFOP F2L duration breakdown + coaching drills render
+    await smartWrapper.find('button[data-testid="studio-tab-ai"]').trigger('click')
+    await flushPromises()
+    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-phase-f2l"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('F2L 前两层')
+    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('优化解法建议')
+    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('针对性练习方案')
 
     // Switch to Video Export tab (Tab 2)
     await smartWrapper.find('button[data-testid="studio-tab-export"]').trigger('click')

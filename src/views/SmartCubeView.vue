@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   Activity,
   AlertTriangle,
@@ -20,7 +21,9 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Square,
+  Target,
   Trophy,
   Wifi,
   WifiOff,
@@ -32,9 +35,9 @@ import {
   cloneCubies,
   projectCubiesToQuads,
   projectMoveArrows3D,
-  projectReferencePlane3D,
   type Cubie3D
 } from '@/core/cube3dEngine'
+import { AI_SOLVE_PROVIDERS, type PhaseRating } from '@/core/aiSolveAnalyzer'
 import { expandFormulaMoves, invertMoveToken } from '@/core/cubeSimulator'
 import { formatTimerMs } from '@/core/cubeTimer'
 import { generateQrDataUri } from '@/core/qrCodeSvg'
@@ -46,13 +49,18 @@ import {
   type VideoThemeMode
 } from '@/core/solveVideoExporter'
 import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
+import { useCubeModeStore } from '@/stores/cubeModeStore'
+import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { platformBridge } from '@/utils/platformBridge'
 
-type RightStudioTab = 'records' | 'export' | 'phone'
+type RightStudioTab = 'records' | 'ai' | 'export' | 'phone'
 
+const router = useRouter()
+const modeStore = useCubeModeStore()
+const libraryStore = useLibraryStore()
 const smartStore = useSmartCubeStore()
 const settingStore = useSettingStore()
 const uiStore = useUiStore()
@@ -60,6 +68,7 @@ const uiStore = useUiStore()
 // Right studio panel tabs
 const activeRightTab = ref<RightStudioTab>('records')
 const selectedUrlIndex = ref(0)
+const showPromptScaffold = ref(false)
 
 // Camera & 3D stage state
 const DEFAULT_YAW = -0.56
@@ -68,7 +77,6 @@ const canvasRef = ref<HTMLCanvasElement | null>(null)
 const baseYaw = ref(DEFAULT_YAW)
 const basePitch = ref(DEFAULT_PITCH)
 const zoom = ref(1.04)
-const showRefPlane = ref(true)
 const showArrows = ref(true)
 const isDragging = ref(false)
 let dragStartX = 0
@@ -227,32 +235,6 @@ function drawStageFrame(now: number): void {
 
     const isDark = settingStore.themeMode === 'dark'
 
-    if (showRefPlane.value) {
-      const refPlane = projectReferencePlane3D(projOpts)
-      ctx.save()
-      ctx.beginPath()
-      refPlane.floorPlateQuad.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
-      ctx.closePath()
-      ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.05)'
-      ctx.fill()
-      ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.24)' : 'rgba(15, 23, 42, 0.16)'
-      ctx.lineWidth = 1.2
-      ctx.stroke()
-
-      ctx.beginPath()
-      refPlane.floorPointer.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
-      ctx.closePath()
-      ctx.fillStyle = '#16A34A'
-      ctx.fill()
-
-      ctx.fillStyle = isDark ? '#94A3B8' : '#475569'
-      ctx.font = '600 11px "Inter", sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText('F 正面参考', refPlane.floorLabelPos[0], refPlane.floorLabelPos[1])
-      ctx.restore()
-    }
-
     const quads = projectCubiesToQuads(renderCubies, projOpts)
     for (const q of quads) {
       ctx.beginPath()
@@ -363,6 +345,66 @@ async function copyText(text: string, label: string): Promise<void> {
     uiStore.notify(`已复制${label}`, 'success', 1600)
   } catch {
     uiStore.notify('请手动选中复制', 'warning', 1800)
+  }
+}
+
+async function openAiTabAndAnalyze(): Promise<void> {
+  activeRightTab.value = 'ai'
+  if (!smartStore.aiReport) {
+    await smartStore.runAiSolveAnalysis()
+  }
+}
+
+async function handleRunAiAnalysis(): Promise<void> {
+  await smartStore.runAiSolveAnalysis()
+  uiStore.notify('AI 复原阶段诊断已生成', 'success', 1800)
+}
+
+async function jumpToLibraryDrill(targetModule: 'F2L' | 'OLL' | 'PLL' | '层先法'): Promise<void> {
+  if (modeStore.currentMode !== '3x3') {
+    modeStore.setMode('3x3')
+  }
+  await libraryStore.loadMode('3x3')
+  const matched = libraryStore.modules.find((m) => m.name === targetModule)
+  if (matched?.id) {
+    libraryStore.selectedModuleId = matched.id
+    const modSets = libraryStore.getSetsByModule(matched.id)
+    const defaultSet = modSets.find((s) => s.type === 'builtIn') ?? modSets[0]
+    libraryStore.selectedSetId = defaultSet?.id ?? null
+    const firstState = defaultSet?.id ? libraryStore.getStatesBySet(defaultSet.id)[0] : undefined
+    libraryStore.selectedStateId = firstState?.id ?? null
+  }
+  await router.push('/')
+}
+
+const PHASE_COLORS: Record<'cross' | 'f2l' | 'oll' | 'pll', string> = {
+  cross: '#0EA5E9',
+  f2l: '#F97316',
+  oll: '#8B5CF6',
+  pll: '#10B981'
+}
+
+function ratingLabel(rating: PhaseRating): string {
+  switch (rating) {
+    case 'excellent': return '优秀'
+    case 'good': return '正常'
+    case 'slow': return '偏慢'
+    case 'bottleneck': return '瓶颈'
+    case 'skipped': return '跳步'
+  }
+}
+
+function ratingBadgeClass(rating: PhaseRating): string {
+  switch (rating) {
+    case 'excellent':
+    case 'skipped':
+      return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+    case 'good':
+      return 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+    case 'slow':
+      return 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+    case 'bottleneck':
+      return 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
   }
 }
 
@@ -709,13 +751,6 @@ onUnmounted(() => {
                 </button>
                 <button
                   type="button"
-                  class="h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] text-[11px] font-medium hover:border-[var(--accent)]"
-                  @click="showRefPlane = !showRefPlane"
-                >
-                  参考面：{{ showRefPlane ? '显' : '隐' }}
-                </button>
-                <button
-                  type="button"
                   class="h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] text-[11px] font-medium inline-flex items-center gap-1 hover:border-[var(--accent)]"
                   @click="smartStore.resetCubeToSolved()"
                 >
@@ -840,13 +875,13 @@ onUnmounted(() => {
 
         <!-- RIGHT COLUMN: Unified 3-Tab Studio Workbench -->
         <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden flex flex-col min-w-0">
-          <!-- 3-Tab Switcher Header -->
+          <!-- 4-Tab Switcher Header -->
           <div class="p-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]">
-            <div class="grid grid-cols-3 gap-1">
+            <div class="grid grid-cols-4 gap-1">
               <button
                 type="button"
                 data-testid="studio-tab-records"
-                class="h-9 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all"
+                class="h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
                 :class="
                   activeRightTab === 'records'
                     ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
@@ -854,13 +889,27 @@ onUnmounted(() => {
                 "
                 @click="activeRightTab = 'records'"
               >
-                <Trophy class="w-3.5 h-3.5" />
-                <span>世界纪录</span>
+                <Trophy class="w-3.5 h-3.5 shrink-0" />
+                <span>纪录</span>
+              </button>
+              <button
+                type="button"
+                data-testid="studio-tab-ai"
+                class="h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :class="
+                  activeRightTab === 'ai'
+                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                "
+                @click="openAiTabAndAnalyze"
+              >
+                <Sparkles class="w-3.5 h-3.5 shrink-0" />
+                <span>AI 分析</span>
               </button>
               <button
                 type="button"
                 data-testid="studio-tab-export"
-                class="h-9 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all"
+                class="h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
                 :class="
                   activeRightTab === 'export'
                     ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
@@ -868,13 +917,13 @@ onUnmounted(() => {
                 "
                 @click="activeRightTab = 'export'"
               >
-                <Film class="w-3.5 h-3.5" />
-                <span>导出视频</span>
+                <Film class="w-3.5 h-3.5 shrink-0" />
+                <span>导出</span>
               </button>
               <button
                 type="button"
                 data-testid="studio-tab-phone"
-                class="relative h-9 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all"
+                class="relative h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
                 :class="
                   activeRightTab === 'phone'
                     ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
@@ -882,8 +931,8 @@ onUnmounted(() => {
                 "
                 @click="activeRightTab = 'phone'"
               >
-                <Smartphone class="w-3.5 h-3.5" />
-                <span>手机陀螺仪</span>
+                <Smartphone class="w-3.5 h-3.5 shrink-0" />
+                <span>手机</span>
                 <span
                   v-if="smartStore.phoneBridgeInfo.running"
                   class="w-1.5 h-1.5 rounded-full bg-emerald-500"
@@ -1040,17 +1089,190 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <button
-              type="button"
-              class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[12px] font-medium text-[var(--accent)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)] transition-colors"
-              @click="activeRightTab = 'export'"
-            >
-              <span>导出当前复原的高清视频</span>
-              <ArrowRight class="w-3.5 h-3.5" />
-            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[12px] font-medium text-[var(--accent)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)] transition-colors"
+                @click="openAiTabAndAnalyze"
+              >
+                <Sparkles class="w-3.5 h-3.5" />
+                <span>AI 分析成绩</span>
+              </button>
+              <button
+                type="button"
+                class="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)] transition-colors"
+                @click="activeRightTab = 'export'"
+              >
+                <span>导出高清视频</span>
+                <ArrowRight class="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          <!-- TAB 2: Offline HD Solve Video Export Studio -->
+          <!-- TAB 2: AI Solve Analysis & Coaching Scaffold -->
+          <div v-else-if="activeRightTab === 'ai'" data-testid="ai-analysis-panel" class="p-4 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <Sparkles class="w-4 h-4 text-[var(--accent)]" />
+                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">AI 复原分析与专项训练</h2>
+              </div>
+              <span class="text-[10.5px] px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-muted)]">
+                架构骨架 v1 · 离线就绪
+              </span>
+            </div>
+
+            <!-- Pluggable AI Engine Selector (Local Heuristic + Reserved LLM Slot) -->
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                v-for="prov in AI_SOLVE_PROVIDERS"
+                :key="prov.id"
+                type="button"
+                class="text-left px-2.5 py-2 rounded-xl border transition-colors"
+                :class="
+                  smartStore.aiProviderId === prov.id
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]'
+                "
+                @click="smartStore.aiProviderId = prov.id"
+              >
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[11px] font-semibold text-[var(--text-primary)] truncate">
+                    {{ prov.id === 'local-cfop-heuristic' ? '本地 CFOP 诊断' : '外部大模型接口' }}
+                  </span>
+                  <span
+                    class="text-[9.5px] px-1.5 py-0.5 rounded font-medium shrink-0"
+                    :class="prov.ready ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'"
+                  >
+                    {{ prov.ready ? '已就绪' : '骨架预留' }}
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="run-ai-analysis-btn"
+              class="w-full h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+              :disabled="smartStore.aiAnalyzing"
+              @click="handleRunAiAnalysis"
+            >
+              <Sparkles class="w-3.5 h-3.5" />
+              {{ smartStore.aiAnalyzing ? '正在逐动模拟并诊断 CFOP...' : '重新分析当前复原过程' }}
+            </button>
+
+            <template v-if="smartStore.aiReport">
+              <!-- Executive Summary -->
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                {{ smartStore.aiReport.summary }}
+              </div>
+
+              <!-- CFOP 4-Phase Stacked Distribution Bar -->
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                  <span class="font-semibold">CFOP 四阶段时长分布</span>
+                  <span class="font-mono">
+                    {{ smartStore.aiReport.timingSource === 'smart-cube-timestamps' ? '实测逐动时间戳' : '按步数比例估算' }}
+                  </span>
+                </div>
+                <div class="h-3 w-full rounded-full overflow-hidden flex bg-[var(--bg-surface-muted)]">
+                  <div
+                    v-for="ph in smartStore.aiReport.phases"
+                    :key="ph.id"
+                    :style="{ width: `${Math.max(ph.sharePercent, ph.moveCount > 0 ? 4 : 0)}%`, backgroundColor: PHASE_COLORS[ph.id] }"
+                    :title="`${ph.label}: ${(ph.durationMs / 1000).toFixed(2)}s (${ph.sharePercent}%)`"
+                  />
+                </div>
+
+                <!-- Per-Phase Breakdown Cards (Highlighting F2L Duration!) -->
+                <div class="grid grid-cols-2 gap-1.5 mt-1">
+                  <div
+                    v-for="ph in smartStore.aiReport.phases"
+                    :key="ph.id"
+                    :data-testid="`ai-phase-${ph.id}`"
+                    class="rounded-xl border p-2.5 flex flex-col gap-1"
+                    :class="
+                      ph.id === 'f2l'
+                        ? 'border-orange-500/40 bg-orange-500/5'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]'
+                    "
+                  >
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[11px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: PHASE_COLORS[ph.id] }" />
+                        {{ ph.label }}
+                      </span>
+                      <span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" :class="ratingBadgeClass(ph.rating)">
+                        {{ ratingLabel(ph.rating) }}
+                      </span>
+                    </div>
+                    <div class="flex items-baseline justify-between font-mono">
+                      <span class="text-[14px] font-bold text-[var(--text-primary)]">{{ (ph.durationMs / 1000).toFixed(2) }}s</span>
+                      <span class="text-[11px] text-[var(--text-muted)]">{{ ph.sharePercent }}% · {{ ph.moveCount }}步</span>
+                    </div>
+                    <div class="text-[10px] text-[var(--text-muted)] font-mono">
+                      {{ ph.tps }} TPS · 推荐 {{ ph.idealShareRange[0] }}%–{{ ph.idealShareRange[1] }}%
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Optimization Suggestions -->
+              <div class="flex flex-col gap-1.5">
+                <span class="text-[11.5px] font-semibold text-[var(--text-primary)]">优化解法建议</span>
+                <div
+                  v-for="tip in smartStore.aiReport.optimizationTips"
+                  :key="tip.id"
+                  class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[11.5px]"
+                >
+                  <div class="font-semibold text-[var(--text-primary)]">{{ tip.title }}</div>
+                  <p class="text-[var(--text-secondary)] mt-0.5 leading-relaxed">{{ tip.detail }}</p>
+                </div>
+              </div>
+
+              <!-- Targeted Practice Drills Linked to Formula Library -->
+              <div class="flex flex-col gap-1.5">
+                <span class="text-[11.5px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1">
+                  <Target class="w-3.5 h-3.5 text-[var(--accent)]" />
+                  针对性练习方案（直达公式库）
+                </span>
+                <div
+                  v-for="drill in smartStore.aiReport.targetedDrills"
+                  :key="drill.id"
+                  class="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] p-2.5 flex flex-col gap-1"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[12px] font-semibold text-[var(--text-primary)]">{{ drill.title }}</span>
+                    <button
+                      type="button"
+                      class="shrink-0 text-[11px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-0.5"
+                      @click="jumpToLibraryDrill(drill.targetModule)"
+                    >
+                      去练 {{ drill.targetModule }} →
+                    </button>
+                  </div>
+                  <div class="text-[11px] text-[var(--text-secondary)]">{{ drill.reason }}</div>
+                  <div class="text-[11px] text-[var(--text-muted)] leading-relaxed">{{ drill.goal }}</div>
+                </div>
+              </div>
+
+              <!-- Reserved External LLM Prompt Scaffold Preview -->
+              <div class="pt-1 border-t border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)]"
+                  @click="showPromptScaffold = !showPromptScaffold"
+                >
+                  {{ showPromptScaffold ? '收起' : '查看' }}外部大模型接入 Prompt 骨架（Ollama / API 预留）
+                </button>
+                <pre
+                  v-if="showPromptScaffold"
+                  class="mt-1.5 p-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10px] font-mono text-[var(--text-secondary)] whitespace-pre-wrap break-all max-h-32 overflow-y-auto"
+                >{{ smartStore.aiReport.llmPromptScaffold }}</pre>
+              </div>
+            </template>
+          </div>
+
+          <!-- TAB 3: Offline HD Solve Video Export Studio -->
           <div v-else-if="activeRightTab === 'export'" data-testid="video-export-panel" class="p-4 flex flex-col gap-3.5">
             <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
               <div class="text-[11px] text-[var(--text-muted)]">当前导出素材</div>

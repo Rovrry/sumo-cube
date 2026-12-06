@@ -28,6 +28,12 @@ import {
   type SmartCubeBrandId
 } from '@/core/smartCubeProtocols'
 import {
+  AI_SOLVE_PROVIDERS,
+  localCfopAiProvider,
+  type AiProviderKind,
+  type AiSolveAnalysisReport
+} from '@/core/aiSolveAnalyzer'
+import {
   computeLatencyMetrics,
   deviceOrientationToEuler,
   type LatencyMetrics
@@ -141,8 +147,16 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const activeSimMoveIndex = ref(-1)
   const simElapsedMs = ref(0)
 
-  // Live recorded solve moves when user turns connected smart cube
+  // Live recorded solve moves + per-move relative timestamps when turning connected smart cube
   const recordedMoves = ref<string[]>([])
+  const recordedMoveTimestamps = ref<number[]>([])
+  const draftMoveTimestampsMs = ref<number[] | undefined>(undefined)
+
+  // AI Solve Analysis Scaffold state
+  const aiProviderId = ref<AiProviderKind>('local-cfop-heuristic')
+  const aiReport = ref<AiSolveAnalysisReport | null>(null)
+  const aiAnalyzing = ref(false)
+  let recordStartPerfMs = 0
 
   // Internal handles
   let activeBleDevice: WebBluetoothDeviceLike | null = null
@@ -220,7 +234,13 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     cubies.value = applyMoveToCubies(cubies.value, clean, 3)
     appendMoveLog(clean, source)
     if (recordInSession) {
+      const nowMs = performance.now()
+      if (recordedMoves.value.length === 0) {
+        recordStartPerfMs = nowMs
+      }
+      const relMs = Math.max(20, Math.round(nowMs - recordStartPerfMs))
       recordedMoves.value = [...recordedMoves.value, clean]
+      recordedMoveTimestamps.value = [...recordedMoveTimestamps.value, relMs]
     }
     const solvedNow = isCubiesSolved(cubies.value)
     for (const fn of subscribers) {
@@ -248,6 +268,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     stopVirtualSimulation()
     cubies.value = createSolvedCubies(3)
     recordedMoves.value = []
+    recordedMoveTimestamps.value = []
     activeSimMoveIndex.value = -1
     simElapsedMs.value = 0
     lastMoveToken.value = ''
@@ -266,6 +287,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     }
     cubies.value = next
     recordedMoves.value = []
+    recordedMoveTimestamps.value = []
     activeSimMoveIndex.value = -1
     simElapsedMs.value = 0
     lastMoveToken.value = ''
@@ -297,6 +319,8 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     draftInspection.value = payload.inspection ?? ''
     draftSolution.value = payload.solution
     draftDurationMs.value = Math.max(500, Math.round(payload.durationMs || 3000))
+    draftMoveTimestampsMs.value = undefined
+    aiReport.value = null
     applyScrambleToCube(draftScramble.value, draftInspection.value)
   }
 
@@ -307,7 +331,32 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     draftSubtitle.value = `${brandLabel.value} · ${recordedMoves.value.length} 步`
     draftDateLabel.value = new Date().toISOString().slice(0, 10)
     draftSolution.value = recordedMoves.value.join(' ')
-    draftDurationMs.value = Math.max(1200, recordedMoves.value.length * 160)
+    const lastTs = recordedMoveTimestamps.value[recordedMoveTimestamps.value.length - 1] ?? 0
+    draftDurationMs.value = lastTs > 300 ? lastTs : Math.max(1200, recordedMoves.value.length * 160)
+    draftMoveTimestampsMs.value =
+      recordedMoveTimestamps.value.length === recordedMoves.value.length
+        ? [...recordedMoveTimestamps.value]
+        : undefined
+    aiReport.value = null
+  }
+
+  async function runAiSolveAnalysis(): Promise<AiSolveAnalysisReport> {
+    aiAnalyzing.value = true
+    try {
+      const provider = AI_SOLVE_PROVIDERS.find((p) => p.id === aiProviderId.value) ?? localCfopAiProvider
+      const report = await provider.analyze({
+        title: draftTitle.value || '智能魔方复原分析',
+        scramble: draftScramble.value,
+        inspection: draftInspection.value,
+        solution: draftSolution.value,
+        totalDurationMs: draftDurationMs.value,
+        moveTimestampsMs: draftMoveTimestampsMs.value
+      })
+      aiReport.value = report
+      return report
+    } finally {
+      aiAnalyzing.value = false
+    }
   }
 
   function connectVirtualCube(): void {
@@ -750,6 +799,10 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     activeSimMoveIndex,
     simElapsedMs,
     recordedMoves,
+    recordedMoveTimestamps,
+    aiProviderId,
+    aiReport,
+    aiAnalyzing,
     subscribeMoves,
     applyIncomingMove,
     applyGyroPosture,
@@ -760,6 +813,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     loadWorldRecordPreset,
     loadSolveDraft,
     useRecordedMovesAsDraft,
+    runAiSolveAnalysis,
     connectVirtualCube,
     startVirtualSimulation,
     stopVirtualSimulation,
