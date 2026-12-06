@@ -71,6 +71,41 @@ export function registerIpcHandlers(
     }
   })
 
+  ipcMain.handle(
+    'cubebase:export-binary-file',
+    async (_event, suggestedName: string, data: Uint8Array | ArrayBuffer, extension: string) => {
+      const ext = extension === 'mp4' ? 'mp4' : 'webm'
+      const rawBase = path.basename(String(suggestedName || `cubebase-solve.${ext}`)).replace(/[^a-zA-Z0-9._-]/g, '_')
+      const fileName = rawBase.toLowerCase().endsWith(`.${ext}`) ? rawBase : `${rawBase}.${ext}`
+      let baseDir = app.getPath('documents')
+      try {
+        baseDir = app.getPath('videos')
+      } catch {
+        // Fallback to documents if videos folder is unavailable
+      }
+      const defaultPath = path.join(baseDir, fileName)
+
+      const res = await dialog.showSaveDialog({
+        title: '保存魔方复原高清视频',
+        defaultPath,
+        filters: [
+          {
+            name: ext === 'mp4' ? 'MP4 Video' : 'WebM Video',
+            extensions: [ext]
+          }
+        ]
+      })
+
+      if (res.canceled || !res.filePath) {
+        return { canceled: true }
+      }
+
+      const buffer = data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data)
+      await fs.writeFile(res.filePath, buffer)
+      return { canceled: false, filePath: res.filePath }
+    }
+  )
+
   ipcMain.handle('cubebase:open-external', async (_event, url: string) => {
     if (!isAllowedExternalUrl(url)) {
       return { ok: false, error: '该外部链接不在允许的开源致谢白名单内' }

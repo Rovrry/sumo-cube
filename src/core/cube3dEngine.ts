@@ -76,6 +76,8 @@ export interface ProjectOptions {
   height: number
   yaw: number
   pitch: number
+  /** Optional camera/gyroscope roll in radians around viewing Z axis (default 0) */
+  roll?: number
   zoom: number
   activeMove?: {
     token: string
@@ -294,6 +296,54 @@ export function isCubiesSolved(cubies: Cubie3D[]): boolean {
   return true
 }
 
+export interface CubeFacesGrid {
+  U: FaceColor[]
+  D: FaceColor[]
+  F: FaceColor[]
+  B: FaceColor[]
+  L: FaceColor[]
+  R: FaceColor[]
+}
+
+/**
+ * Extracts all 54 stickers (6 faces x 9 cells in standard top-to-bottom, left-to-right reading order)
+ * from 3x3 Cubie3D state so a live 2D unfolded net can stay in lockstep with the 3D posture stage.
+ */
+export function extractCubieFacesGrid(cubies: Cubie3D[]): CubeFacesGrid {
+  const byCoord = new Map<string, Cubie3D>()
+  for (const c of cubies) {
+    byCoord.set(`${Math.round(c.x)},${Math.round(c.y)},${Math.round(c.z)}`, c)
+  }
+  const pick = (x: number, y: number, z: number, dir: FaceDirKey, fallback: FaceColor): FaceColor =>
+    byCoord.get(`${x},${y},${z}`)?.stickers[dir] ?? fallback
+
+  const U: FaceColor[] = []
+  for (const z of [-1, 0, 1]) {
+    for (const x of [-1, 0, 1]) U.push(pick(x, 1, z, 'py', 'U'))
+  }
+  const D: FaceColor[] = []
+  for (const z of [1, 0, -1]) {
+    for (const x of [-1, 0, 1]) D.push(pick(x, -1, z, 'ny', 'D'))
+  }
+  const F: FaceColor[] = []
+  for (const y of [1, 0, -1]) {
+    for (const x of [-1, 0, 1]) F.push(pick(x, y, 1, 'pz', 'F'))
+  }
+  const B: FaceColor[] = []
+  for (const y of [1, 0, -1]) {
+    for (const x of [1, 0, -1]) B.push(pick(x, y, -1, 'nz', 'B'))
+  }
+  const L: FaceColor[] = []
+  for (const y of [1, 0, -1]) {
+    for (const z of [-1, 0, 1]) L.push(pick(-1, y, z, 'nx', 'L'))
+  }
+  const R: FaceColor[] = []
+  for (const y of [1, 0, -1]) {
+    for (const z of [1, 0, -1]) R.push(pick(1, y, z, 'px', 'R'))
+  }
+  return { U, D, F, B, L, R }
+}
+
 function shadeHex(hex: string, factor: number): string {
   const clean = hex.replace('#', '')
   const r = Math.min(255, Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * factor)))
@@ -302,9 +352,10 @@ function shadeHex(hex: string, factor: number): string {
   return `rgb(${r}, ${g}, ${b})`
 }
 
-function applyCameraRotation(v: Vec3, yaw: number, pitch: number): Vec3 {
+function applyCameraRotation(v: Vec3, yaw: number, pitch: number, roll = 0): Vec3 {
   const afterYaw = rotateVec3(v, 'y', yaw)
-  return rotateVec3(afterYaw, 'x', pitch)
+  const afterPitch = rotateVec3(afterYaw, 'x', pitch)
+  return roll !== 0 ? rotateVec3(afterPitch, 'z', roll) : afterPitch
 }
 
 const LIGHT_DIR: Vec3 = (() => {
@@ -322,7 +373,7 @@ const PLASTIC_STROKE = '#09090B'
  * Project all visible cubie body faces and stickers to sorted 2D canvas quads.
  */
 export function projectCubiesToQuads(cubies: Cubie3D[], opts: ProjectOptions): ProjectedQuad[] {
-  const { size, width, height, yaw, pitch, zoom, activeMove } = opts
+  const { size, width, height, yaw, pitch, roll = 0, zoom, activeMove } = opts
   const spec = activeMove ? parseMoveFor3D(activeMove.token, size) : null
   const animAngle = spec && activeMove ? spec.angle * easeInOutCubic(activeMove.progress) : 0
 
@@ -355,12 +406,12 @@ export function projectCubiesToQuads(cubies: Cubie3D[], opts: ProjectOptions): P
         z: cubie.z + local.z
       }
       const moved = isMoving && spec ? rotateVec3(world, spec.axis, animAngle) : world
-      return applyCameraRotation(moved, yaw, pitch)
+      return applyCameraRotation(moved, yaw, pitch, roll)
     }
 
     const transformNormal = (n: Vec3): Vec3 => {
       const moved = isMoving && spec ? rotateVec3(n, spec.axis, animAngle) : n
-      return applyCameraRotation(moved, yaw, pitch)
+      return applyCameraRotation(moved, yaw, pitch, roll)
     }
 
     for (const dir of dirs) {
@@ -461,7 +512,7 @@ export function projectMoveArrows3D(token: string, opts: ProjectOptions): Projec
   const spec = parseMoveFor3D(token, opts.size)
   if (!spec) return []
 
-  const { size, width, height, yaw, pitch, zoom, activeMove } = opts
+  const { size, width, height, yaw, pitch, roll = 0, zoom, activeMove } = opts
   const cameraDist = size === 2 ? 6.4 : 8.2
   const baseScale = Math.min(width, height) * (size === 2 ? 1.55 : 1.38) * Math.max(0.5, Math.min(2.2, zoom))
   const cx = width / 2
@@ -493,7 +544,7 @@ export function projectMoveArrows3D(token: string, opts: ProjectOptions): Projec
   }
 
   const projectWorld = (w: Vec3): { sx: number; sy: number; z: number } => {
-    const cam = applyCameraRotation(w, yaw, pitch)
+    const cam = applyCameraRotation(w, yaw, pitch, roll)
     const denom = Math.max(1.2, cameraDist - cam.z)
     const f = baseScale / denom
     return { sx: cx + cam.x * f, sy: cy - cam.y * f, z: cam.z }
@@ -505,7 +556,7 @@ export function projectMoveArrows3D(token: string, opts: ProjectOptions): Projec
   const probeCount = 24
   for (let i = 0; i < probeCount; i++) {
     const alpha = (i / probeCount) * Math.PI * 2
-    const cam = applyCameraRotation(pointOnRing(alpha), yaw, pitch)
+    const cam = applyCameraRotation(pointOnRing(alpha), yaw, pitch, roll)
     if (cam.z > bestDepth) {
       bestDepth = cam.z
       bestAlpha = alpha
@@ -579,7 +630,7 @@ export function isReferenceOrientationAligned(
  * even after orbiting the 3D cube freely.
  */
 export function projectReferencePlane3D(opts: ProjectOptions): ProjectedReferencePlane3D {
-  const { size, width, height, yaw, pitch, zoom } = opts
+  const { size, width, height, yaw, pitch, roll = 0, zoom } = opts
   const cameraDist = size === 2 ? 6.4 : 8.2
   const baseScale = Math.min(width, height) * (size === 2 ? 1.55 : 1.38) * Math.max(0.5, Math.min(2.2, zoom))
   const cx = width / 2
@@ -587,15 +638,15 @@ export function projectReferencePlane3D(opts: ProjectOptions): ProjectedReferenc
   const ext = size === 2 ? 0.99 : 1.49
 
   const projectWorld = (w: Vec3): { sx: number; sy: number; z: number } => {
-    const cam = applyCameraRotation(w, yaw, pitch)
+    const cam = applyCameraRotation(w, yaw, pitch, roll)
     const denom = Math.max(1.2, cameraDist - cam.z)
     const f = baseScale / denom
     return { sx: cx + cam.x * f, sy: cy - cam.y * f, z: cam.z }
   }
 
   const isDirFacingCamera = (normal: Vec3, anchor: Vec3): boolean => {
-    const nCam = applyCameraRotation(normal, yaw, pitch)
-    const pCam = applyCameraRotation(anchor, yaw, pitch)
+    const nCam = applyCameraRotation(normal, yaw, pitch, roll)
+    const pCam = applyCameraRotation(anchor, yaw, pitch, roll)
     const viewVec = { x: -pCam.x, y: -pCam.y, z: cameraDist - pCam.z }
     return nCam.x * viewVec.x + nCam.y * viewVec.y + nCam.z * viewVec.z > 0
   }
@@ -610,7 +661,7 @@ export function projectReferencePlane3D(opts: ProjectOptions): ProjectedReferenc
     { x: -frameHalf, y: -frameHalf, z: frameZ }
   ]
   const frontProjected = frontCornersWorld.map(projectWorld)
-  const frontCenterCam = applyCameraRotation({ x: 0, y: 0, z: frameZ }, yaw, pitch)
+  const frontCenterCam = applyCameraRotation({ x: 0, y: 0, z: frameZ }, yaw, pitch, roll)
   const frontFacing = isDirFacingCamera({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: frameZ })
 
   // 2. Grounded reference platform beneath the cube with a forward (+Z) direction arrow

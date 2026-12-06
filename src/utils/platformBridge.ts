@@ -1,6 +1,6 @@
-import type { AppRuntimeInfo, CubebaseElectronAPI } from '@/types/domain'
+import type { AppRuntimeInfo, BluetoothDeviceSummary, CubebaseElectronAPI } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.7.1'
+const WEB_FALLBACK_VERSION = '0.8.0'
 
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {
@@ -41,6 +41,39 @@ export const platformBridge: CubebaseElectronAPI = {
       input.oncancel = () => resolve({ canceled: true })
       input.click()
     })
+  },
+
+  async exportBinaryFile(suggestedName: string, data: Uint8Array, extension: 'webm' | 'mp4') {
+    if (window.cubebaseAPI?.exportBinaryFile) {
+      return window.cubebaseAPI.exportBinaryFile(suggestedName, data, extension)
+    }
+
+    const mime = extension === 'mp4' ? 'video/mp4' : 'video/webm'
+    const copy = new Uint8Array(data.byteLength)
+    copy.set(data)
+    const blob = new Blob([copy], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = suggestedName.toLowerCase().endsWith(`.${extension}`) ? suggestedName : `${suggestedName}.${extension}`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
+    return { canceled: false, filePath: link.download }
+  },
+
+  onBluetoothDeviceList(listener: (devices: BluetoothDeviceSummary[]) => void) {
+    if (window.cubebaseAPI?.onBluetoothDeviceList) {
+      return window.cubebaseAPI.onBluetoothDeviceList(listener)
+    }
+    return () => {}
+  },
+
+  async selectBluetoothDevice(deviceId: string) {
+    if (window.cubebaseAPI?.selectBluetoothDevice) {
+      await window.cubebaseAPI.selectBluetoothDevice(deviceId)
+    }
   },
 
   async getAppInfo(): Promise<AppRuntimeInfo> {

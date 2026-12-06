@@ -7,7 +7,7 @@ import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
-import DeveloperView from '@/views/DeveloperView.vue'
+import SmartCubeView from '@/views/SmartCubeView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import TimerView from '@/views/TimerView.vue'
@@ -15,6 +15,7 @@ import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
+import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
@@ -183,8 +184,8 @@ describe('UI component smoke tests', () => {
       routes: [
         { path: '/', component: { template: '<div />' } },
         { path: '/timer', component: { template: '<div />' } },
+        { path: '/smart-cube', component: { template: '<div />' } },
         { path: '/settings', component: { template: '<div />' } },
-        { path: '/developer', component: { template: '<div />' } },
         { path: '/about', component: { template: '<div />' } }
       ]
     })
@@ -209,21 +210,43 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-library"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-timer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="primary-nav-smart-cube"]').exists()).toBe(true)
     await wrapper.find('[data-testid="primary-nav-timer"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/timer')
+    await wrapper.find('[data-testid="primary-nav-smart-cube"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/smart-cube')
     expect(wrapper.text()).not.toContain('纯白')
     expect(wrapper.text()).not.toContain('纯黑')
   })
 
-  it('DeveloperView renders CubeBridge reserved slot and AboutView renders Linux uninstall guide', async () => {
+  it('SmartCubeView renders multi-brand CubeBridge studio, 54-sticker net, World Records, and virtual cube moves; AboutView renders Linux uninstall guide', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
+    const smartStore = useSmartCubeStore()
 
-    const devWrapper = mount(DeveloperView, { global: { plugins: [pinia] } })
-    expect(devWrapper.text()).toContain('CubeBridge')
-    expect(devWrapper.text()).toContain('GAN356iCarry')
-    expect(devWrapper.text()).toContain('MoYu MHC')
+    const smartWrapper = mount(SmartCubeView, { global: { plugins: [pinia] } })
+    expect(smartWrapper.text()).toContain('CubeBridge 智能魔方')
+    expect(smartWrapper.text()).toContain('GAN / CubeBridge')
+    expect(smartWrapper.text()).toContain('魔域 MHC')
+    expect(smartWrapper.text()).toContain('奇艺 QYSC')
+    expect(smartWrapper.text()).toContain('54 色实时展开图')
+    expect(smartWrapper.text()).toContain('耿暄一 · 2.51s')
+    expect(smartWrapper.text()).toContain('Max Park · 3.13s')
+    expect(smartWrapper.text()).toContain('杜宇生 · 3.47s')
+    expect(smartWrapper.text()).toContain('横屏 16:9')
+    expect(smartWrapper.text()).toContain('竖屏 9:16')
+
+    // Connect virtual smart cube and send manual move
+    smartStore.connectVirtualCube()
+    await flushPromises()
+    expect(smartStore.isConnected).toBe(true)
+    smartStore.triggerManualMove('R')
+    await flushPromises()
+    expect(smartStore.lastMoveToken).toBe('R')
+    expect(smartStore.moveLog.length).toBeGreaterThanOrEqual(1)
+    smartWrapper.unmount()
 
     const aboutWrapper = mount(AboutView, { global: { plugins: [pinia] } })
     expect(aboutWrapper.find('[data-testid="uninstall-guide"]').exists()).toBe(true)
@@ -284,10 +307,20 @@ describe('UI component smoke tests', () => {
     localStorage.clear()
     const pinia = createPinia()
     setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/timer', component: { template: '<div />' } },
+        { path: '/smart-cube', component: { template: '<div />' } }
+      ]
+    })
+    await router.push('/timer')
+    await router.isReady()
     const settings = useSettingStore()
 
     expect(settings.timerTriggerKey).toBe('Space')
-    const wrapper = mount(TimerView, { global: { plugins: [pinia] } })
+    const wrapper = mount(TimerView, { global: { plugins: [pinia, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('0.00')

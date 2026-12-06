@@ -25,6 +25,7 @@ describe('Electron IPC security and platformBridge', () => {
     window.cubebaseAPI = {
       exportJsonFile: async () => ({ canceled: false, filePath: 'backup.json' }),
       importJsonFile: async () => ({ canceled: false, content: '{}', fileName: 'backup.json' }),
+      exportBinaryFile: async () => ({ canceled: false, filePath: 'solve.webm' }),
       getAppInfo: async () => ({
         appName: 'CubeBase Linux',
         version: '0.1.0',

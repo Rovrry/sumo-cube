@@ -22,6 +22,10 @@ export interface SolveRecord {
   timeMs: number
   penalty: SolvePenalty
   scramble: string
+  /** Optional move sequence captured from smart cube or replay */
+  solution?: string
+  /** Source of the solve record */
+  source?: 'manual' | 'smart-cube'
   createdAt: string
 }
 
@@ -162,9 +166,21 @@ export interface AppRuntimeInfo {
   isElectron: boolean
 }
 
+export interface BluetoothDeviceSummary {
+  deviceId: string
+  deviceName: string
+}
+
 export interface CubebaseElectronAPI {
   exportJsonFile: (suggestedName: string, content: string) => Promise<{ canceled: boolean; filePath?: string }>
   importJsonFile: () => Promise<{ canceled: boolean; content?: string; fileName?: string }>
+  exportBinaryFile: (
+    suggestedName: string,
+    data: Uint8Array,
+    extension: 'webm' | 'mp4'
+  ) => Promise<{ canceled: boolean; filePath?: string }>
+  onBluetoothDeviceList?: (listener: (devices: BluetoothDeviceSummary[]) => void) => () => void
+  selectBluetoothDevice?: (deviceId: string) => Promise<void>
   getAppInfo: () => Promise<AppRuntimeInfo>
   openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
 }

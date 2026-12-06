@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   Calendar,
   Check,
   Copy,
+  Cpu,
+  Film,
   Keyboard,
   MousePointerClick,
   RefreshCw,
@@ -25,6 +28,7 @@ import {
 import { db } from '@/db'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useSettingStore } from '@/stores/settingStore'
+import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
@@ -33,8 +37,10 @@ type TimerState = 'idle' | 'holding' | 'ready' | 'running'
 const HOLD_THRESHOLD_MS = 300
 const POST_STOP_GUARD_MS = 200
 
+const router = useRouter()
 const modeStore = useCubeModeStore()
 const settings = useSettingStore()
+const smartStore = useSmartCubeStore()
 const ui = useUiStore()
 
 const activeMode = ref<CubeMode>(modeStore.currentMode)
@@ -54,6 +60,8 @@ let rafId: number | null = null
 let holdTimeoutId: ReturnType<typeof setTimeout> | null = null
 let dateIntervalId: ReturnType<typeof setInterval> | null = null
 let activeHoldSource: 'key' | 'mouse' | null = null
+let unsubscribeSmartMoves: (() => void) | null = null
+const liveSmartMoves = ref<string[]>([])
 
 const todayKey = computed(() => getLocalDateKey(nowDate.value))
 const todayHeaderText = computed(() => formatChineseDateHeader(nowDate.value))
@@ -163,7 +171,7 @@ function startRunning() {
   }
 }
 
-async function stopRunningAndSave() {
+async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manual' | 'smart-cube' = 'manual') {
   stopRaf()
   const finalMs = Math.max(10, Math.round(performance.now() - startTimestamp))
   elapsedMs.value = finalMs
@@ -171,17 +179,35 @@ async function stopRunningAndSave() {
   lastStopTimestamp = performance.now()
   nowDate.value = new Date()
 
+  const solutionStr = (capturedSolution ?? liveSmartMoves.value.join(' ')).trim()
+  liveSmartMoves.value = []
+
   const rec: SolveRecord = {
     cubeMode: activeMode.value,
     timeMs: finalMs,
     penalty: 'ok',
     scramble: scramble.value,
+    solution: solutionStr || undefined,
+    source: solutionStr ? solveSource : 'manual',
     createdAt: nowDate.value.toISOString()
   }
   refreshScramble()
   solves.value = [rec, ...solves.value]
   const id = await db.timerSolves.add({ ...rec })
   solves.value = solves.value.map((s) => (s === rec ? { ...rec, id } : s))
+}
+
+function openSolveInSmartCubeStudio(solve: SolveRecord) {
+  smartStore.loadSolveDraft({
+    presetId: 'custom',
+    title: `我的 ${MODE_LABELS[solve.cubeMode]} 复原 · ${formatTimerMs(solve.timeMs, solve.penalty)}s`,
+    subtitle: formatSolveDateTime(solve.createdAt).fullStr,
+    dateLabel: getLocalDateKey(solve.createdAt),
+    scramble: solve.scramble,
+    solution: solve.solution || '',
+    durationMs: solve.timeMs
+  })
+  void router.push('/smart-cube')
 }
 
 function beginTriggerDown(source: 'key' | 'mouse') {
@@ -355,6 +381,21 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown)
   window.addEventListener('keyup', handleWindowKeyUp)
+  unsubscribeSmartMoves = smartStore.subscribeMoves((move, isSolvedAfter) => {
+    if (!smartStore.isConnected || activeMode.value !== '3x3') return
+    if (timerState.value === 'idle') {
+      if (performance.now() - lastStopTimestamp < POST_STOP_GUARD_MS) return
+      liveSmartMoves.value = [move]
+      startRunning()
+      return
+    }
+    if (timerState.value === 'running') {
+      liveSmartMoves.value = [...liveSmartMoves.value, move]
+      if (isSolvedAfter) {
+        void stopRunningAndSave(liveSmartMoves.value.join(' '), 'smart-cube')
+      }
+    }
+  })
   dateIntervalId = setInterval(() => {
     nowDate.value = new Date()
   }, 30000)
@@ -364,6 +405,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopRaf()
   clearHoldTimer()
+  unsubscribeSmartMoves?.()
+  unsubscribeSmartMoves = null
   if (dateIntervalId !== null) {
     clearInterval(dateIntervalId)
     dateIntervalId = null
@@ -404,6 +447,16 @@ onBeforeUnmount(() => {
                 >
                   今日 {{ todayCount }} 次
                 </span>
+                <button
+                  v-if="smartStore.isConnected"
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400"
+                  title="智能魔方已联动：首步自动起表，六面复原自动停表并保存还原步骤"
+                  @click="router.push('/smart-cube')"
+                >
+                  <Cpu class="h-3 w-3" />
+                  <span>智能魔方联动中{{ liveSmartMoves.length ? ` · ${liveSmartMoves.length} 步` : '' }}</span>
+                </button>
               </div>
               <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
                 按自定义快捷键或点击计时区启停，每把自动附带年月日时间与随机打乱存档
@@ -762,9 +815,28 @@ onBeforeUnmount(() => {
 
               <div class="mt-1 flex items-center justify-between gap-2 text-[11px]" style="color: var(--text-muted)">
                 <span class="shrink-0 font-mono tabular-nums">{{ formatSolveDateTime(s.createdAt).fullStr }}</span>
+                <button
+                  v-if="s.solution"
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors"
+                  style="background: var(--accent-soft); color: var(--accent)"
+                  title="前往智能魔方工作台回放并导出复原视频"
+                  @click="openSolveInSmartCubeStudio(s)"
+                >
+                  <Film class="h-3 w-3" />
+                  <span>回放 / 导出视频</span>
+                </button>
               </div>
               <p class="mt-1 truncate font-mono text-[10.5px]" style="color: var(--text-muted)" :title="s.scramble">
                 {{ s.scramble }}
+              </p>
+              <p
+                v-if="s.solution"
+                class="mt-0.5 truncate font-mono text-[10px]"
+                style="color: var(--text-secondary)"
+                :title="`还原步骤：${s.solution}`"
+              >
+                解法：{{ s.solution }}
               </p>
             </div>
           </div>

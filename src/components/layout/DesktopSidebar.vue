@@ -23,6 +23,7 @@ import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
+import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { runThemeRevealTransition } from '@/utils/themeTransition'
 import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
@@ -32,6 +33,7 @@ const router = useRouter()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
+const smartCube = useSmartCubeStore()
 const ui = useUiStore()
 
 const showModuleModal = ref(false)
@@ -281,33 +283,49 @@ function toggleThemeMode() {
       </button>
     </div>
 
-    <!-- Prominent Primary Workspace Switcher (Algorithm Library vs Speedcubing Timer) -->
+    <!-- Prominent Primary Workspace Switcher (Algorithm Library / Speedcubing Timer / Smart Cube) -->
     <div class="px-3 pt-3">
       <div
-        class="grid grid-cols-2 gap-1.5 rounded-xl border p-1"
+        class="grid grid-cols-3 gap-1 rounded-xl border p-1"
         style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
       >
         <button
           type="button"
           data-testid="primary-nav-library"
-          class="inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
+          class="inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition-all"
           :class="route.path === '/' ? 'cb-btn-primary shadow-sm' : ''"
           :style="route.path === '/' ? undefined : { color: 'var(--text-secondary)' }"
           @click="router.push('/')"
         >
-          <BookOpen class="h-3.5 w-3.5" />
+          <BookOpen class="h-3.5 w-3.5 shrink-0" />
           <span>公式库</span>
         </button>
         <button
           type="button"
           data-testid="primary-nav-timer"
-          class="inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
+          class="inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition-all"
           :class="route.path === '/timer' ? 'cb-btn-primary shadow-sm' : ''"
           :style="route.path === '/timer' ? undefined : { color: 'var(--text-secondary)' }"
           @click="router.push('/timer')"
         >
-          <Timer class="h-3.5 w-3.5" />
+          <Timer class="h-3.5 w-3.5 shrink-0" />
           <span>训练计时</span>
+        </button>
+        <button
+          type="button"
+          data-testid="primary-nav-smart-cube"
+          class="relative inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition-all"
+          :class="route.path === '/smart-cube' ? 'cb-btn-primary shadow-sm' : ''"
+          :style="route.path === '/smart-cube' ? undefined : { color: 'var(--text-secondary)' }"
+          @click="router.push('/smart-cube')"
+        >
+          <Cpu class="h-3.5 w-3.5 shrink-0" />
+          <span>智能魔方</span>
+          <span
+            v-if="smartCube.isConnected"
+            class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            title="智能魔方已连接"
+          />
         </button>
       </div>
     </div>
@@ -584,15 +602,6 @@ function toggleThemeMode() {
       >
         <Settings class="h-4 w-4" />
         <span>设置、主题与备份</span>
-      </button>
-      <button
-        type="button"
-        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
-        :style="route.path === '/developer' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-        @click="router.push('/developer')"
-      >
-        <Cpu class="h-4 w-4" />
-        <span>开发者对接 (CubeBridge)</span>
       </button>
       <button
         type="button"

@@ -5,7 +5,11 @@ import { isAllowedExternalUrl, registerIpcHandlers } from './ipcHandlers'
 const isDev = !app.isPackaged && Boolean(process.env.VITE_DEV_SERVER_URL || process.env.NODE_ENV === 'development')
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173'
 
+// Enable Web Bluetooth API for Linux BlueZ smart cube communication
+app.commandLine.appendSwitch('enable-experimental-web-platform-features')
+
 let mainWindow: BrowserWindow | null = null
+let pendingBluetoothCallback: ((deviceId: string) => void) | null = null
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -53,6 +57,26 @@ function createMainWindow(): BrowserWindow {
     event.preventDefault()
   })
 
+  // Route Chromium Web Bluetooth device discovery to the renderer's in-app picker
+  win.webContents.on('select-bluetooth-device', (event, deviceList, callback) => {
+    event.preventDefault()
+    pendingBluetoothCallback = callback
+    win.webContents.send(
+      'cubebase:ble-devices',
+      deviceList.map((d) => ({
+        deviceId: d.deviceId,
+        deviceName: d.deviceName || '未命名蓝牙设备'
+      }))
+    )
+  })
+
+  win.on('closed', () => {
+    if (pendingBluetoothCallback) {
+      pendingBluetoothCallback('')
+      pendingBluetoothCallback = null
+    }
+  })
+
   if (isDev) {
     void win.loadURL(DEV_SERVER_URL)
   } else {
@@ -63,24 +87,39 @@ function createMainWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  // Enforce strict offline CSP headers on packaged app
+  // Enforce strict offline CSP headers on packaged app (allow local blob: media playback for exported solve videos)
   if (app.isPackaged) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
           'Content-Security-Policy': [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'"
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'"
           ]
         }
       })
     })
   }
 
+  // Permit local Web Bluetooth scanning/pairing while denying unrelated browser permissions
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
+    return String(permission) === 'bluetooth'
+  })
+  session.defaultSession.setDevicePermissionHandler((details) => {
+    return String(details.deviceType) === 'bluetooth'
+  })
+
   // Minimal clean application menu
   Menu.setApplicationMenu(null)
 
   registerIpcHandlers(ipcMain, dialog, shell, app)
+  ipcMain.handle('cubebase:ble-select', (_event, deviceId: string) => {
+    if (pendingBluetoothCallback) {
+      const cb = pendingBluetoothCallback
+      pendingBluetoothCallback = null
+      cb(String(deviceId || ''))
+    }
+  })
   mainWindow = createMainWindow()
 
   app.on('second-instance', () => {

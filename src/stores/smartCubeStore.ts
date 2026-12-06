@@ -1,0 +1,621 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import {
+  applyMoveToCubies,
+  createSolvedCubies,
+  extractCubieFacesGrid,
+  isCubiesSolved,
+  type Cubie3D
+} from '@/core/cube3dEngine'
+import { expandFormulaMoves } from '@/core/cubeSimulator'
+import { aes128DecryptBlock, decodeCubePacket, deriveMacSaltedKeyIv } from '@/core/smartCubeCrypto'
+import {
+  buildWebBluetoothRequestOptions,
+  GAN_AICUBE_IV_BASE,
+  GAN_AICUBE_KEY_BASE,
+  GAN_GEN2_IV_BASE,
+  GAN_GEN2_KEY_BASE,
+  identifySmartCubeBrand,
+  MOYU_MY3_IV_BASE,
+  MOYU_MY3_KEY_BASE,
+  parseGanGen2Frame,
+  parseMacAddressString,
+  parseMoyuMhcTurn,
+  parseQiyiPayload,
+  QIYI_AES_KEY,
+  SMART_CUBE_PROFILES,
+  type EulerPosture,
+  type SmartCubeBrandId
+} from '@/core/smartCubeProtocols'
+import { WORLD_RECORD_PRESETS, type WorldRecordPreset } from '@/data/presets/worldRecords'
+import type { BluetoothDeviceSummary } from '@/types/domain'
+import { platformBridge } from '@/utils/platformBridge'
+
+export interface SmartCubeMoveEvent {
+  seq: number
+  move: string
+  source: string
+  timestamp: string
+}
+
+export interface SolveVideoDraftPayload {
+  title: string
+  subtitle?: string
+  dateLabel?: string
+  scramble: string
+  inspection?: string
+  solution: string
+  durationMs: number
+  presetId?: string
+}
+
+type MoveSubscriber = (move: string, isSolvedAfter: boolean) => void
+
+interface WebBluetoothCharacteristicLike extends EventTarget {
+  startNotifications: () => Promise<WebBluetoothCharacteristicLike>
+  stopNotifications?: () => Promise<void>
+  writeValue?: (value: BufferSource) => Promise<void>
+  value?: DataView
+}
+
+interface WebBluetoothServiceLike {
+  getCharacteristic: (uuid: string | number) => Promise<WebBluetoothCharacteristicLike>
+}
+
+interface WebBluetoothServerLike {
+  connected: boolean
+  connect: () => Promise<WebBluetoothServerLike>
+  disconnect: () => void
+  getPrimaryService: (uuid: string | number) => Promise<WebBluetoothServiceLike>
+}
+
+interface WebBluetoothDeviceLike extends EventTarget {
+  id: string
+  name?: string
+  gatt?: WebBluetoothServerLike
+}
+
+function nowTimeText(): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+export const useSmartCubeStore = defineStore('smartCube', () => {
+  const defaultPreset = WORLD_RECORD_PRESETS[0]
+
+  // Connection state
+  const connectionStatus = ref<'disconnected' | 'scanning' | 'connecting' | 'connected' | 'error'>('disconnected')
+  const connectionMode = ref<'none' | 'bluetooth' | 'virtual'>('none')
+  const brandId = ref<SmartCubeBrandId>('virtual')
+  const deviceName = ref('')
+  const macAddress = ref('')
+  const batteryLevel = ref<number | null>(null)
+  const supportsGyro = ref(true)
+  const errorMessage = ref('')
+  const discoveredBleDevices = ref<BluetoothDeviceSummary[]>([])
+  const blePickerVisible = ref(false)
+
+  // Live 3D / 54-sticker cube state
+  const cubies = ref<Cubie3D[]>(createSolvedCubies(3))
+  const lastMoveToken = ref('')
+  const lastMoveSeq = ref(0)
+  const moveLog = ref<SmartCubeMoveEvent[]>([])
+
+  // Live 3-DOF gyroscope posture (radians)
+  const rawGyro = ref<EulerPosture>({ yaw: 0, pitch: 0, roll: 0 })
+  const gyroOffset = ref<EulerPosture>({ yaw: 0, pitch: 0, roll: 0 })
+  const gyroEnabled = ref(true)
+
+  // Solve & Video Draft state (shared with TimerView)
+  const selectedPresetId = ref<string>(defaultPreset.id)
+  const draftTitle = ref(defaultPreset.title)
+  const draftSubtitle = ref(`${defaultPreset.competition} · ${defaultPreset.date}`)
+  const draftDateLabel = ref(defaultPreset.date)
+  const draftScramble = ref(defaultPreset.scramble)
+  const draftInspection = ref(defaultPreset.inspection)
+  const draftSolution = ref(defaultPreset.solution)
+  const draftDurationMs = ref(defaultPreset.timeMs)
+
+  // Simulation playback state
+  const isSimulating = ref(false)
+  const simulationSpeed = ref<number>(0.5)
+  const activeSimMoveIndex = ref(-1)
+  const simElapsedMs = ref(0)
+
+  // Live recorded solve moves when user turns connected smart cube
+  const recordedMoves = ref<string[]>([])
+
+  // Internal handles
+  let activeBleDevice: WebBluetoothDeviceLike | null = null
+  let activeNotifyChar: WebBluetoothCharacteristicLike | null = null
+  let removeBleListListener: (() => void) | null = null
+  let simTimerId: ReturnType<typeof setTimeout> | null = null
+  let lastGanMoveCounter = -1
+  let moveSeqCounter = 0
+  const subscribers = new Set<MoveSubscriber>()
+
+  const isConnected = computed(() => connectionStatus.value === 'connected')
+  const isSolved = computed(() => isCubiesSolved(cubies.value))
+  const facesGrid = computed(() => extractCubieFacesGrid(cubies.value))
+
+  const calibratedGyro = computed<EulerPosture>(() => {
+    if (!gyroEnabled.value || !supportsGyro.value) {
+      return { yaw: 0, pitch: 0, roll: 0 }
+    }
+    return {
+      yaw: rawGyro.value.yaw - gyroOffset.value.yaw,
+      pitch: rawGyro.value.pitch - gyroOffset.value.pitch,
+      roll: rawGyro.value.roll - gyroOffset.value.roll
+    }
+  })
+
+  const brandLabel = computed(() => {
+    if (connectionMode.value === 'virtual') return '虚拟智能魔方（CubeBridge 仿真）'
+    const profile = SMART_CUBE_PROFILES.find((p) => p.id === brandId.value)
+    return profile?.label ?? '未连接'
+  })
+
+  function subscribeMoves(fn: MoveSubscriber): () => void {
+    subscribers.add(fn)
+    return () => {
+      subscribers.delete(fn)
+    }
+  }
+
+  function appendMoveLog(move: string, source: string): void {
+    moveSeqCounter += 1
+    lastMoveSeq.value = moveSeqCounter
+    lastMoveToken.value = move
+    moveLog.value = [
+      {
+        seq: moveSeqCounter,
+        move,
+        source,
+        timestamp: nowTimeText()
+      },
+      ...moveLog.value.slice(0, 59)
+    ]
+  }
+
+  function applyIncomingMove(token: string, source = 'smart-cube', recordInSession = true): void {
+    const clean = token.trim()
+    if (!clean) return
+    cubies.value = applyMoveToCubies(cubies.value, clean, 3)
+    appendMoveLog(clean, source)
+    if (recordInSession) {
+      recordedMoves.value = [...recordedMoves.value, clean]
+    }
+    const solvedNow = isCubiesSolved(cubies.value)
+    for (const fn of subscribers) {
+      try {
+        fn(clean, solvedNow)
+      } catch {
+        // Isolate subscriber errors
+      }
+    }
+  }
+
+  function applyGyroPosture(euler: EulerPosture): void {
+    rawGyro.value = {
+      yaw: Number.isFinite(euler.yaw) ? euler.yaw : 0,
+      pitch: Number.isFinite(euler.pitch) ? euler.pitch : 0,
+      roll: Number.isFinite(euler.roll) ? euler.roll : 0
+    }
+  }
+
+  function calibrateGyro(): void {
+    gyroOffset.value = { ...rawGyro.value }
+  }
+
+  function resetCubeToSolved(): void {
+    stopVirtualSimulation()
+    cubies.value = createSolvedCubies(3)
+    recordedMoves.value = []
+    activeSimMoveIndex.value = -1
+    simElapsedMs.value = 0
+    lastMoveToken.value = ''
+    rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
+    gyroOffset.value = { yaw: 0, pitch: 0, roll: 0 }
+  }
+
+  function applyScrambleToCube(scramble: string, inspection = ''): void {
+    stopVirtualSimulation()
+    let next = createSolvedCubies(3)
+    for (const mv of expandFormulaMoves(scramble)) {
+      next = applyMoveToCubies(next, mv, 3)
+    }
+    for (const mv of expandFormulaMoves(inspection)) {
+      next = applyMoveToCubies(next, mv, 3)
+    }
+    cubies.value = next
+    recordedMoves.value = []
+    activeSimMoveIndex.value = -1
+    simElapsedMs.value = 0
+    lastMoveToken.value = ''
+  }
+
+  function loadWorldRecordPreset(presetId: string): WorldRecordPreset | null {
+    const preset = WORLD_RECORD_PRESETS.find((p) => p.id === presetId)
+    if (!preset) return null
+    loadSolveDraft({
+      presetId: preset.id,
+      title: preset.title,
+      subtitle: `${preset.competition} · ${preset.date}`,
+      dateLabel: preset.date,
+      scramble: preset.scramble,
+      inspection: preset.inspection,
+      solution: preset.solution,
+      durationMs: preset.timeMs
+    })
+    return preset
+  }
+
+  function loadSolveDraft(payload: SolveVideoDraftPayload): void {
+    stopVirtualSimulation()
+    selectedPresetId.value = payload.presetId ?? 'custom'
+    draftTitle.value = payload.title
+    draftSubtitle.value = payload.subtitle ?? ''
+    draftDateLabel.value = payload.dateLabel ?? ''
+    draftScramble.value = payload.scramble
+    draftInspection.value = payload.inspection ?? ''
+    draftSolution.value = payload.solution
+    draftDurationMs.value = Math.max(500, Math.round(payload.durationMs || 3000))
+    applyScrambleToCube(draftScramble.value, draftInspection.value)
+  }
+
+  function useRecordedMovesAsDraft(): void {
+    if (recordedMoves.value.length === 0) return
+    selectedPresetId.value = 'custom'
+    draftTitle.value = '我的智能魔方实测复原'
+    draftSubtitle.value = `${brandLabel.value} · ${recordedMoves.value.length} 步`
+    draftDateLabel.value = new Date().toISOString().slice(0, 10)
+    draftSolution.value = recordedMoves.value.join(' ')
+    draftDurationMs.value = Math.max(1200, recordedMoves.value.length * 160)
+  }
+
+  function connectVirtualCube(): void {
+    void disconnect()
+    connectionStatus.value = 'connected'
+    connectionMode.value = 'virtual'
+    brandId.value = 'virtual'
+    deviceName.value = 'CubeBridge-Virtual-3x3'
+    macAddress.value = 'CB:00:00:00:08:00'
+    batteryLevel.value = 100
+    supportsGyro.value = true
+    errorMessage.value = ''
+    applyScrambleToCube(draftScramble.value, draftInspection.value)
+  }
+
+  function stopVirtualSimulation(): void {
+    if (simTimerId !== null) {
+      clearTimeout(simTimerId)
+      simTimerId = null
+    }
+    isSimulating.value = false
+  }
+
+  function startVirtualSimulation(speedOverride?: number): void {
+    if (typeof speedOverride === 'number' && speedOverride > 0) {
+      simulationSpeed.value = speedOverride
+    }
+    if (!isConnected.value) {
+      connectVirtualCube()
+    }
+    stopVirtualSimulation()
+
+    const moves = expandFormulaMoves(draftSolution.value)
+    if (moves.length === 0) {
+      errorMessage.value = '当前还原步骤为空，请先选择世界纪录或输入还原步骤。'
+      return
+    }
+    errorMessage.value = ''
+    applyScrambleToCube(draftScramble.value, draftInspection.value)
+
+    isSimulating.value = true
+    activeSimMoveIndex.value = -1
+    simElapsedMs.value = 0
+
+    const speed = Math.max(0.2, Math.min(2, simulationSpeed.value))
+    const baseStepMs = Math.max(85, Math.round(draftDurationMs.value / moves.length))
+    const stepDelayMs = Math.max(70, Math.round(baseStepMs / speed))
+    let idx = 0
+
+    const runStep = () => {
+      if (!isSimulating.value || idx >= moves.length) {
+        isSimulating.value = false
+        simElapsedMs.value = draftDurationMs.value
+        rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
+        return
+      }
+
+      const token = moves[idx]
+      activeSimMoveIndex.value = idx
+      simElapsedMs.value = Math.min(draftDurationMs.value, Math.round(((idx + 1) / moves.length) * draftDurationMs.value))
+
+      // Subtle, realistic wrist tilt synced to turning axis so live gyro posture responds naturally
+      const phase = (idx / Math.max(1, moves.length)) * Math.PI * 3
+      const axisKick = token.startsWith('R') || token.startsWith('r') ? 0.14 : token.startsWith('L') ? -0.14 : 0
+      rawGyro.value = {
+        yaw: Math.sin(phase) * 0.14 + axisKick * 0.4,
+        pitch: Math.cos(phase * 0.8) * 0.11,
+        roll: Math.sin(phase * 1.15) * 0.09 + axisKick * 0.3
+      }
+
+      applyIncomingMove(token, '虚拟仿真', true)
+      idx += 1
+
+      if (idx < moves.length) {
+        simTimerId = setTimeout(runStep, stepDelayMs)
+      } else {
+        simTimerId = setTimeout(() => {
+          isSimulating.value = false
+          rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
+        }, 280)
+      }
+    }
+
+    simTimerId = setTimeout(runStep, 220)
+  }
+
+  function triggerManualMove(token: string): void {
+    if (!isConnected.value) {
+      connectVirtualCube()
+    }
+    applyIncomingMove(token, connectionMode.value === 'virtual' ? '手动测试' : '本地输入', true)
+  }
+
+  async function selectDiscoveredBleDevice(deviceId: string): Promise<void> {
+    blePickerVisible.value = false
+    await platformBridge.selectBluetoothDevice?.(deviceId)
+  }
+
+  async function cancelBleScan(): Promise<void> {
+    blePickerVisible.value = false
+    discoveredBleDevices.value = []
+    await platformBridge.selectBluetoothDevice?.('')
+    if (connectionStatus.value === 'scanning') {
+      connectionStatus.value = 'disconnected'
+    }
+  }
+
+  async function connectBluetooth(macHint?: string): Promise<void> {
+    const navBt = (navigator as Navigator & {
+      bluetooth?: {
+        requestDevice: (opts: unknown) => Promise<WebBluetoothDeviceLike>
+      }
+    }).bluetooth
+
+    if (!navBt) {
+      connectionStatus.value = 'error'
+      errorMessage.value =
+        '当前运行环境未启用 Web Bluetooth（Linux 请确认 BlueZ 蓝牙服务已启动，或先使用“启动虚拟智能魔方”无硬件体验）。'
+      return
+    }
+
+    await disconnect()
+    errorMessage.value = ''
+    connectionStatus.value = 'scanning'
+    discoveredBleDevices.value = []
+    lastGanMoveCounter = -1
+
+    removeBleListListener?.()
+    removeBleListListener =
+      platformBridge.onBluetoothDeviceList?.((devices) => {
+        discoveredBleDevices.value = devices
+        blePickerVisible.value = true
+      }) ?? null
+
+    try {
+      const options = buildWebBluetoothRequestOptions()
+      const device = await navBt.requestDevice(options)
+      blePickerVisible.value = false
+      connectionStatus.value = 'connecting'
+
+      const name = device.name || 'SmartCube'
+      const detectedBrand = identifySmartCubeBrand(name) ?? 'gan-gen2'
+      const profile = SMART_CUBE_PROFILES.find((p) => p.id === detectedBrand) ?? SMART_CUBE_PROFILES[0]
+
+      if (!device.gatt) {
+        throw new Error('蓝牙设备不支持 GATT 协议服务')
+      }
+
+      const server = await device.gatt.connect()
+      const service = await server.getPrimaryService(profile.serviceUuid)
+      const notifyChar = await service.getCharacteristic(profile.notifyUuid)
+
+      activeBleDevice = device
+      activeNotifyChar = notifyChar
+      deviceName.value = name
+      brandId.value = detectedBrand
+      supportsGyro.value = profile.supportsGyro
+      macAddress.value = (macHint || '').trim().toUpperCase()
+
+      const parsedMac = parseMacAddressString(macAddress.value)
+      const fallbackMac = new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
+      const effectiveMac = parsedMac ?? fallbackMac
+
+      const ganIsAi = /^AiCube/i.test(name)
+      const ganCreds = deriveMacSaltedKeyIv(
+        ganIsAi ? GAN_AICUBE_KEY_BASE : GAN_GEN2_KEY_BASE,
+        ganIsAi ? GAN_AICUBE_IV_BASE : GAN_GEN2_IV_BASE,
+        effectiveMac
+      )
+      const my3Creds = deriveMacSaltedKeyIv(MOYU_MY3_KEY_BASE, MOYU_MY3_IV_BASE, effectiveMac)
+
+      const onNotify = (ev: Event) => {
+        const target = ev.target as WebBluetoothCharacteristicLike | null
+        const dv = target?.value
+        if (!dv || dv.byteLength === 0) return
+        const raw = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)
+
+        if (detectedBrand === 'moyu-mhc') {
+          const mv = parseMoyuMhcTurn(raw)
+          if (mv) applyIncomingMove(mv, 'MoYu MHC', true)
+          return
+        }
+
+        if (detectedBrand === 'gan-gen2' && raw.length >= 20) {
+          const plain = decodeCubePacket(raw.slice(0, 20), ganCreds.key, ganCreds.iv)
+          const parsed = parseGanGen2Frame(plain)
+          if (!parsed) return
+          if (parsed.kind === 'battery') {
+            batteryLevel.value = parsed.level
+          } else if (parsed.kind === 'gyro') {
+            applyGyroPosture(parsed.posture)
+          } else if (parsed.kind === 'move') {
+            if (lastGanMoveCounter < 0) {
+              lastGanMoveCounter = parsed.serial
+              if (parsed.moves[0]) applyIncomingMove(parsed.moves[0], 'GAN / CubeBridge', true)
+            } else {
+              const delta = (parsed.serial - lastGanMoveCounter + 256) & 0xff
+              lastGanMoveCounter = parsed.serial
+              const toReplay = parsed.moves.slice(0, Math.min(delta, parsed.moves.length)).reverse()
+              for (const mv of toReplay) {
+                applyIncomingMove(mv, 'GAN / CubeBridge', true)
+              }
+            }
+          }
+          return
+        }
+
+        if (detectedBrand === 'moyu-my3' && raw.length >= 20) {
+          const plain = decodeCubePacket(raw.slice(0, 20), my3Creds.key, my3Creds.iv)
+          const parsed = parseGanGen2Frame(plain)
+          if (parsed?.kind === 'battery') batteryLevel.value = parsed.level
+          else if (parsed?.kind === 'gyro') applyGyroPosture(parsed.posture)
+          else if (parsed?.kind === 'move' && parsed.moves[0]) {
+            applyIncomingMove(parsed.moves[0], 'MoYu MY3', true)
+          }
+          return
+        }
+
+        if (detectedBrand === 'qiyi-qysc' && raw.length >= 16) {
+          const plain = new Uint8Array(raw.length)
+          for (let off = 0; off + 16 <= raw.length; off += 16) {
+            plain.set(aes128DecryptBlock(raw.slice(off, off + 16), QIYI_AES_KEY), off)
+          }
+          const parsed = parseQiyiPayload(plain)
+          if (parsed) {
+            if (typeof parsed.battery === 'number') batteryLevel.value = parsed.battery
+            if (parsed.move) {
+              applyIncomingMove(parsed.move, 'QiYi QYSC', true)
+            }
+          }
+        }
+      }
+
+      notifyChar.addEventListener('characteristicvaluechanged', onNotify)
+      await notifyChar.startNotifications()
+
+      device.addEventListener('gattserverdisconnected', () => {
+        if (connectionMode.value === 'bluetooth') {
+          connectionStatus.value = 'disconnected'
+          connectionMode.value = 'none'
+        }
+      })
+
+      connectionStatus.value = 'connected'
+      connectionMode.value = 'bluetooth'
+    } catch (err) {
+      blePickerVisible.value = false
+      const msg = err instanceof Error ? err.message : String(err)
+      if (/cancel|abort|NotFoundError/i.test(msg)) {
+        connectionStatus.value = 'disconnected'
+        errorMessage.value = ''
+      } else {
+        connectionStatus.value = 'error'
+        errorMessage.value = `蓝牙连接失败：${msg}`
+      }
+    } finally {
+      removeBleListListener?.()
+      removeBleListListener = null
+    }
+  }
+
+  async function disconnect(): Promise<void> {
+    stopVirtualSimulation()
+    blePickerVisible.value = false
+    removeBleListListener?.()
+    removeBleListListener = null
+
+    const prevNotify = activeNotifyChar
+    const prevDevice = activeBleDevice
+    activeNotifyChar = null
+    activeBleDevice = null
+
+    connectionStatus.value = 'disconnected'
+    connectionMode.value = 'none'
+    deviceName.value = ''
+    batteryLevel.value = null
+    errorMessage.value = ''
+
+    try {
+      await prevNotify?.stopNotifications?.()
+    } catch {
+      // Ignore GATT teardown errors
+    }
+    try {
+      if (prevDevice?.gatt?.connected) {
+        prevDevice.gatt.disconnect()
+      }
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+
+  return {
+    connectionStatus,
+    connectionMode,
+    brandId,
+    brandLabel,
+    deviceName,
+    macAddress,
+    batteryLevel,
+    supportsGyro,
+    errorMessage,
+    discoveredBleDevices,
+    blePickerVisible,
+    cubies,
+    facesGrid,
+    isSolved,
+    isConnected,
+    lastMoveToken,
+    lastMoveSeq,
+    moveLog,
+    rawGyro,
+    gyroOffset,
+    gyroEnabled,
+    calibratedGyro,
+    selectedPresetId,
+    draftTitle,
+    draftSubtitle,
+    draftDateLabel,
+    draftScramble,
+    draftInspection,
+    draftSolution,
+    draftDurationMs,
+    isSimulating,
+    simulationSpeed,
+    activeSimMoveIndex,
+    simElapsedMs,
+    recordedMoves,
+    subscribeMoves,
+    applyIncomingMove,
+    applyGyroPosture,
+    calibrateGyro,
+    resetCubeToSolved,
+    applyScrambleToCube,
+    loadWorldRecordPreset,
+    loadSolveDraft,
+    useRecordedMovesAsDraft,
+    connectVirtualCube,
+    startVirtualSimulation,
+    stopVirtualSimulation,
+    triggerManualMove,
+    connectBluetooth,
+    selectDiscoveredBleDevice,
+    cancelBleScan,
+    disconnect
+  }
+})
