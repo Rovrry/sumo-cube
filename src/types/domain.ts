@@ -12,6 +12,19 @@ export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 
 export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
+export type SolvePenalty = 'ok' | '+2' | 'DNF'
+
+export type TimerStartMode = 'instant' | 'hold'
+
+export interface SolveRecord {
+  id?: number
+  cubeMode: CubeMode
+  timeMs: number
+  penalty: SolvePenalty
+  scramble: string
+  createdAt: string
+}
+
 export interface ModuleRecord {
   id?: number
   name: string

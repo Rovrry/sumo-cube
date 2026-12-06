@@ -1,6 +1,6 @@
 import type { AppRuntimeInfo, CubebaseElectronAPI } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.6.1'
+const WEB_FALLBACK_VERSION = '0.7.0'
 
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {

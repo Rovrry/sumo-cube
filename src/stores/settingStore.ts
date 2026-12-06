@@ -10,7 +10,8 @@ import type {
   CubeMode,
   GraphicScale,
   LetterImageRecord,
-  ThemeMode
+  ThemeMode,
+  TimerStartMode
 } from '@/types/domain'
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
@@ -20,10 +21,14 @@ const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
 const CUBE3D_SPEED_KEY = 'cubebase-3d-speed'
 const CUBE3D_ZOOM_KEY = 'cubebase-3d-zoom'
 const CUBE3D_STAGE_KEY = 'cubebase-3d-stage'
+const TIMER_TRIGGER_KEY = 'cubebase-timer-trigger-key'
+const TIMER_MOUSE_KEY = 'cubebase-timer-mouse-enabled'
+const TIMER_START_MODE_KEY = 'cubebase-timer-start-mode'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
+const VALID_TIMER_START_MODES: TimerStartMode[] = ['instant', 'hold']
 
 export const MIN_DETAIL_WIDTH = 360
 export const MAX_DETAIL_WIDTH = 1080
@@ -58,6 +63,17 @@ export const useSettingStore = defineStore('setting', () => {
   const cube3dSpeed = ref<number>(readStoredNumber(CUBE3D_SPEED_KEY, 0.25, 2.5, 1.0))
   const cube3dZoom = ref<number>(readStoredNumber(CUBE3D_ZOOM_KEY, 0.6, 1.8, 1.0))
   const cube3dStageSize = ref<Cube3dStageSize>(readStored(CUBE3D_STAGE_KEY, VALID_STAGES, 'md'))
+  const timerTriggerKey = ref<string>(
+    typeof localStorage !== 'undefined' && localStorage.getItem(TIMER_TRIGGER_KEY)
+      ? localStorage.getItem(TIMER_TRIGGER_KEY)!
+      : 'Space'
+  )
+  const timerMouseEnabled = ref<boolean>(
+    typeof localStorage !== 'undefined' ? localStorage.getItem(TIMER_MOUSE_KEY) !== 'false' : true
+  )
+  const timerStartMode = ref<TimerStartMode>(
+    readStored(TIMER_START_MODE_KEY, VALID_TIMER_START_MODES, 'instant')
+  )
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -128,6 +144,22 @@ export const useSettingStore = defineStore('setting', () => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(CUBE3D_STAGE_KEY, stage)
   }
 
+  function setTimerTriggerKey(code: string) {
+    const clean = code.trim() || 'Space'
+    timerTriggerKey.value = clean
+    if (typeof localStorage !== 'undefined') localStorage.setItem(TIMER_TRIGGER_KEY, clean)
+  }
+
+  function setTimerMouseEnabled(enabled: boolean) {
+    timerMouseEnabled.value = enabled
+    if (typeof localStorage !== 'undefined') localStorage.setItem(TIMER_MOUSE_KEY, String(enabled))
+  }
+
+  function setTimerStartMode(mode: TimerStartMode) {
+    timerStartMode.value = mode
+    if (typeof localStorage !== 'undefined') localStorage.setItem(TIMER_START_MODE_KEY, mode)
+  }
+
   async function loadLetterImages() {
     const rows = await db.letterImages.toArray()
     const map: Record<string, LetterImageRecord> = {}
@@ -183,6 +215,9 @@ export const useSettingStore = defineStore('setting', () => {
     cube3dSpeed,
     cube3dZoom,
     cube3dStageSize,
+    timerTriggerKey,
+    timerMouseEnabled,
+    timerStartMode,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
@@ -194,6 +229,9 @@ export const useSettingStore = defineStore('setting', () => {
     setCube3dSpeed,
     setCube3dZoom,
     setCube3dStageSize,
+    setTimerTriggerKey,
+    setTimerMouseEnabled,
+    setTimerStartMode,
     loadLetterImages,
     saveCustomLetterImage,
     resetCustomLetterImage,

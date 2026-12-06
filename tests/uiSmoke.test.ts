@@ -10,6 +10,7 @@ import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import DeveloperView from '@/views/DeveloperView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import TimerView from '@/views/TimerView.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -271,5 +272,49 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.text()).toContain('强调色')
     expect(settingsWrapper.text()).toContain('极简黑白 Mono')
     expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
+  })
+
+  it('TimerView supports Space/mouse start-stop and custom key rebinding', async () => {
+    localStorage.clear()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingStore()
+
+    expect(settings.timerTriggerKey).toBe('Space')
+    const wrapper = mount(TimerView, { global: { plugins: [pinia] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('0.00')
+
+    // Start & stop via mouse click on timer pad
+    const pad = wrapper.find('[data-testid="timer-pad"]')
+    await pad.trigger('pointerdown', { button: 0 })
+    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('running')
+    await pad.trigger('pointerdown', { button: 0 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
+    expect(wrapper.findAll('[data-testid="timer-solve-row"]').length).toBeGreaterThanOrEqual(1)
+
+    // Rebind trigger key from Space -> KeyK
+    await wrapper.find('button[data-testid="timer-rebind-btn"]').trigger('click')
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
+    await flushPromises()
+    expect(settings.timerTriggerKey).toBe('KeyK')
+
+    // Wait out brief post-stop guard then verify Space is ignored and KeyK starts timer
+    await new Promise((r) => setTimeout(r, 240))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('running')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
+
+    wrapper.unmount()
   })
 })

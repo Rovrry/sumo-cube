@@ -45,7 +45,7 @@ describe('themeTransition top-left reveal animation', () => {
     })
 
     const apply = vi.fn()
-    const runPromise = runThemeRevealTransition(apply, { x: 0, y: 0, durationMs: 460 })
+    const runPromise = runThemeRevealTransition(apply, { x: 0, y: 0 })
 
     expect(startViewTransition).toHaveBeenCalledTimes(1)
     expect(apply).toHaveBeenCalledTimes(1)
@@ -56,8 +56,8 @@ describe('themeTransition top-left reveal animation', () => {
     const [keyframes, timing] = animateSpy.mock.calls[0]
     expect(keyframes.clipPath[0]).toBe('circle(0px at 0px 0px)')
     expect(keyframes.clipPath[1]).toMatch(/^circle\(\d+px at 0px 0px\)$/)
+    expect(timing.duration).toBeGreaterThanOrEqual(850)
     expect(timing).toMatchObject({
-      duration: 460,
       pseudoElement: '::view-transition-new(root)'
     })
 

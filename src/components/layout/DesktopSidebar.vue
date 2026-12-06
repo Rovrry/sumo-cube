@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   Sun,
+  Timer,
   Trash2
 } from 'lucide-vue-next'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
@@ -239,7 +240,7 @@ function toggleThemeMode() {
       settings.setThemeMode(nextMode)
       await nextTick()
     },
-    { x: 0, y: 0, durationMs: 480 }
+    { x: 0, y: 0, durationMs: 920 }
   )
 }
 </script>
@@ -543,6 +544,16 @@ function toggleThemeMode() {
 
     <!-- Bottom Nav -->
     <div class="space-y-1 border-t p-2.5">
+      <button
+        type="button"
+        data-testid="nav-timer-btn"
+        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
+        :style="route.path === '/timer' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+        @click="router.push('/timer')"
+      >
+        <Timer class="h-4 w-4" />
+        <span>魔方训练计时器</span>
+      </button>
       <button
         type="button"
         class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"

@@ -34,7 +34,7 @@ export function computeRevealRadius(
  */
 export function runThemeRevealTransition(
   applyThemeChange: () => void | Promise<void>,
-  origin: ThemeRevealOrigin = { x: 0, y: 0, durationMs: 480 }
+  origin: ThemeRevealOrigin = { x: 0, y: 0, durationMs: 920 }
 ): Promise<void> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return Promise.resolve(applyThemeChange())
@@ -52,7 +52,7 @@ export function runThemeRevealTransition(
   const root = document.documentElement
   const x = Math.max(0, origin.x)
   const y = Math.max(0, origin.y)
-  const duration = origin.durationMs ?? 480
+  const duration = origin.durationMs ?? 920
   const endRadius = computeRevealRadius(x, y, window.innerWidth || 1280, window.innerHeight || 820)
 
   // Suppress per-element CSS color transitions while View Transition captures crisp old/new snapshots
@@ -72,7 +72,7 @@ export function runThemeRevealTransition(
           },
           {
             duration,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            easing: 'cubic-bezier(0.32, 0.08, 0.24, 1)',
             pseudoElement: '::view-transition-new(root)'
           }
         )
