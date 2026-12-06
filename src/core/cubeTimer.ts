@@ -197,3 +197,41 @@ export function formatKeyBindingLabel(code: string): string {
   if (code.startsWith('Numpad')) return `小键盘 ${code.slice(6)}`
   return code
 }
+
+const WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'] as const
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+export function getLocalDateKey(input: Date | string = new Date()): string {
+  const d = typeof input === 'string' ? new Date(input) : input
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+
+export function formatChineseDateHeader(date: Date = new Date()): string {
+  const year = date.getFullYear()
+  const month = pad2(date.getMonth() + 1)
+  const day = pad2(date.getDate())
+  const weekday = WEEKDAYS_ZH[date.getDay()]
+  return `${year}年${month}月${day}日 · ${weekday}`
+}
+
+export function formatSolveDateTime(isoString: string): {
+  dateStr: string
+  timeStr: string
+  fullStr: string
+} {
+  const d = new Date(isoString)
+  if (Number.isNaN(d.getTime())) {
+    return { dateStr: '--', timeStr: '--', fullStr: '--' }
+  }
+  const dateStr = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+  const timeStr = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+  return {
+    dateStr,
+    timeStr,
+    fullStr: `${dateStr} ${timeStr}`
+  }
+}

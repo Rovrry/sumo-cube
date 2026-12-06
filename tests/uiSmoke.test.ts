@@ -182,6 +182,7 @@ describe('UI component smoke tests', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', component: { template: '<div />' } },
+        { path: '/timer', component: { template: '<div />' } },
         { path: '/settings', component: { template: '<div />' } },
         { path: '/developer', component: { template: '<div />' } },
         { path: '/about', component: { template: '<div />' } }
@@ -206,6 +207,11 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('CFOP')
     expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('F2L')
     expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="primary-nav-library"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="primary-nav-timer"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="primary-nav-timer"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/timer')
     expect(wrapper.text()).not.toContain('纯白')
     expect(wrapper.text()).not.toContain('纯黑')
   })
@@ -285,6 +291,8 @@ describe('UI component smoke tests', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('0.00')
+    expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
+    expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(true)
 
     // Start & stop via mouse click on timer pad
     const pad = wrapper.find('[data-testid="timer-pad"]')
@@ -293,7 +301,9 @@ describe('UI component smoke tests', () => {
     await pad.trigger('pointerdown', { button: 0 })
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
-    expect(wrapper.findAll('[data-testid="timer-solve-row"]').length).toBeGreaterThanOrEqual(1)
+    const rows = wrapper.findAll('[data-testid="timer-solve-row"]')
+    expect(rows.length).toBeGreaterThanOrEqual(1)
+    expect(rows[0].text()).toMatch(/\d{4}-\d{2}-\d{2}/)
 
     // Rebind trigger key from Space -> KeyK
     await wrapper.find('button[data-testid="timer-rebind-btn"]').trigger('click')

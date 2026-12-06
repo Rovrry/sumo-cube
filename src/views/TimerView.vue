@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  Calendar,
   Check,
   Copy,
   Keyboard,
@@ -14,9 +15,12 @@ import {
 import { ALL_MODES, MODE_LABELS } from '@/config/cubeModes'
 import {
   computeTimerStats,
+  formatChineseDateHeader,
   formatKeyBindingLabel,
+  formatSolveDateTime,
   formatTimerMs,
-  generateScramble
+  generateScramble,
+  getLocalDateKey
 } from '@/core/cubeTimer'
 import { db } from '@/db'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -37,6 +41,8 @@ const activeMode = ref<CubeMode>(modeStore.currentMode)
 const scramble = ref<string>(generateScramble(activeMode.value))
 const copiedScramble = ref(false)
 const solves = ref<SolveRecord[]>([])
+const nowDate = ref<Date>(new Date())
+const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
 
 const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
@@ -46,9 +52,31 @@ let startTimestamp = 0
 let lastStopTimestamp = 0
 let rafId: number | null = null
 let holdTimeoutId: ReturnType<typeof setTimeout> | null = null
+let dateIntervalId: ReturnType<typeof setInterval> | null = null
 let activeHoldSource: 'key' | 'mouse' | null = null
 
-const stats = computed(() => computeTimerStats(solves.value))
+const todayKey = computed(() => getLocalDateKey(nowDate.value))
+const todayHeaderText = computed(() => formatChineseDateHeader(nowDate.value))
+
+const availableDates = computed(() => {
+  const set = new Set<string>([todayKey.value])
+  for (const s of solves.value) {
+    const key = getLocalDateKey(s.createdAt)
+    if (key) set.add(key)
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a))
+})
+
+const todayCount = computed(() =>
+  solves.value.filter((s) => getLocalDateKey(s.createdAt) === todayKey.value).length
+)
+
+const filteredSolves = computed(() => {
+  if (selectedDateFilter.value === 'all') return solves.value
+  return solves.value.filter((s) => getLocalDateKey(s.createdAt) === selectedDateFilter.value)
+})
+
+const stats = computed(() => computeTimerStats(filteredSolves.value))
 const latestSolve = computed(() => solves.value[0] ?? null)
 const triggerKeyLabel = computed(() => formatKeyBindingLabel(settings.timerTriggerKey))
 
@@ -141,13 +169,14 @@ async function stopRunningAndSave() {
   elapsedMs.value = finalMs
   timerState.value = 'idle'
   lastStopTimestamp = performance.now()
+  nowDate.value = new Date()
 
   const rec: SolveRecord = {
     cubeMode: activeMode.value,
     timeMs: finalMs,
     penalty: 'ok',
     scramble: scramble.value,
-    createdAt: new Date().toISOString()
+    createdAt: nowDate.value.toISOString()
   }
   refreshScramble()
   solves.value = [rec, ...solves.value]
@@ -170,7 +199,6 @@ function beginTriggerDown(source: 'key' | 'mouse') {
     return
   }
 
-  // WCA hold-to-ready mode (300ms amber -> green -> release to start)
   if (timerState.value !== 'idle') return
   timerState.value = 'holding'
   activeHoldSource = source
@@ -222,7 +250,6 @@ function handleWindowKeyDown(e: KeyboardEvent) {
   if (isEditableElement(e.target)) return
   if (e.ctrlKey || e.metaKey || e.altKey) return
 
-  // While running, pressing the configured key (or Escape to cancel) stops cleanly
   if (timerState.value === 'running' && e.code === 'Escape') {
     e.preventDefault()
     stopRaf()
@@ -237,7 +264,6 @@ function handleWindowKeyDown(e: KeyboardEvent) {
   e.preventDefault()
   if (e.repeat) return
 
-  // Blur any focused button so Space never accidentally clicks toolbar buttons
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur()
   }
@@ -299,6 +325,7 @@ async function clearAllSolves() {
   await db.timerSolves.where('cubeMode').equals(activeMode.value).delete()
   solves.value = []
   elapsedMs.value = 0
+  selectedDateFilter.value = 'all'
   ui.notify('已清空当前阶数计时记录', 'info')
 }
 
@@ -307,6 +334,7 @@ function switchTimerMode(mode: CubeMode) {
   activeMode.value = mode
   modeStore.setMode(mode)
   elapsedMs.value = 0
+  selectedDateFilter.value = 'all'
   refreshScramble()
   void loadSolves()
 }
@@ -317,6 +345,7 @@ watch(
     if (m !== activeMode.value && timerState.value !== 'running') {
       activeMode.value = m
       elapsedMs.value = 0
+      selectedDateFilter.value = 'all'
       refreshScramble()
       void loadSolves()
     }
@@ -326,363 +355,421 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown)
   window.addEventListener('keyup', handleWindowKeyUp)
+  dateIntervalId = setInterval(() => {
+    nowDate.value = new Date()
+  }, 30000)
   void loadSolves()
 })
 
 onBeforeUnmount(() => {
   stopRaf()
   clearHoldTimer()
+  if (dateIntervalId !== null) {
+    clearInterval(dateIntervalId)
+    dateIntervalId = null
+  }
   window.removeEventListener('keydown', handleWindowKeyDown)
   window.removeEventListener('keyup', handleWindowKeyUp)
 })
 </script>
 
 <template>
-  <div class="cb-scroll flex h-full flex-1 flex-col overflow-y-auto p-6">
-    <div class="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5">
-      <!-- Top Header & Controls -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <div
-            class="flex h-10 w-10 items-center justify-center rounded-xl"
-            style="background: var(--accent-soft); color: var(--accent)"
-          >
-            <Timer class="h-5 w-5" />
+  <div class="flex h-full flex-1 overflow-hidden p-5">
+    <div class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
+      <!-- Left Column: Training Stage (Header + Scramble + Hero Timer Pad + Keybind Controls) -->
+      <div class="flex min-h-0 flex-col gap-4">
+        <!-- Header Bar with Prominent Year-Month-Day -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style="background: var(--accent-soft); color: var(--accent)"
+            >
+              <Timer class="h-5 w-5" />
+            </div>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-lg font-bold leading-tight" style="color: var(--text-primary)">魔方训练计时器</h1>
+                <span
+                  data-testid="timer-date-header"
+                  class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                  style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
+                >
+                  <Calendar class="h-3 w-3" style="color: var(--accent)" />
+                  <span>{{ todayHeaderText }}</span>
+                </span>
+                <span
+                  class="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                  style="background: var(--accent-soft); color: var(--accent)"
+                >
+                  今日 {{ todayCount }} 次
+                </span>
+              </div>
+              <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
+                按自定义快捷键或点击计时区启停，每把自动附带年月日时间与随机打乱存档
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 class="text-lg font-bold" style="color: var(--text-primary)">魔方训练计时器</h1>
-            <p class="text-xs" style="color: var(--text-muted)">
-              支持键盘快捷键与鼠标启停、自动生成标准打乱并本地统计 Ao5 / Ao12 成绩
-            </p>
+
+          <!-- Mode Selector -->
+          <div class="flex items-center gap-1 rounded-lg border p-1" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+            <button
+              v-for="m in ALL_MODES"
+              :key="m"
+              type="button"
+              class="rounded-md px-3 py-1 text-xs font-semibold transition-colors"
+              :class="activeMode === m ? 'cb-glass-active-tab' : ''"
+              :style="activeMode === m ? undefined : { color: 'var(--text-muted)' }"
+              @click="switchTimerMode(m)"
+            >
+              {{ MODE_LABELS[m] }}
+            </button>
           </div>
         </div>
 
-        <!-- Mode Selector -->
-        <div class="flex items-center gap-1 rounded-lg border p-1" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
-          <button
-            v-for="m in ALL_MODES"
-            :key="m"
-            type="button"
-            class="rounded-md px-3 py-1 text-xs font-semibold transition-colors"
-            :class="activeMode === m ? 'cb-glass-active-tab' : ''"
-            :style="activeMode === m ? undefined : { color: 'var(--text-muted)' }"
-            @click="switchTimerMode(m)"
+        <!-- Scramble Card -->
+        <section class="cb-surface rounded-xl px-4 py-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">
+              标准随机打乱（{{ MODE_LABELS[activeMode] }}）
+            </span>
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+                @click="copyScramble"
+              >
+                <Check v-if="copiedScramble" class="h-3.5 w-3.5 text-emerald-500" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                <span>{{ copiedScramble ? '已复制' : '复制' }}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="timer-new-scramble-btn"
+                class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+                @click="refreshScramble"
+              >
+                <RefreshCw class="h-3.5 w-3.5" />
+                <span>换一条</span>
+              </button>
+            </div>
+          </div>
+          <p
+            data-testid="timer-scramble"
+            class="mt-2 select-all break-words text-center font-mono text-lg font-semibold leading-relaxed tracking-wider xl:text-xl"
+            style="color: var(--text-primary)"
           >
-            {{ MODE_LABELS[m] }}
-          </button>
-        </div>
+            {{ scramble }}
+          </p>
+        </section>
+
+        <!-- Hero Interactive Timer Pad (Fills Main Stage) -->
+        <section
+          data-testid="timer-pad"
+          :data-state="timerState"
+          class="cb-surface flex min-h-[250px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-6 py-8 transition-colors"
+          :class="settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default'"
+          :style="{
+            borderColor:
+              timerState === 'ready'
+                ? '#10B981'
+                : timerState === 'holding'
+                  ? '#F59E0B'
+                  : timerState === 'running'
+                    ? 'var(--accent)'
+                    : undefined
+          }"
+          @pointerdown="handlePadPointerDown"
+          @pointerup="handlePadPointerUp"
+          @pointercancel="handlePadPointerCancel"
+        >
+          <div
+            data-testid="timer-display"
+            class="font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-8xl"
+            :style="{ color: displayColor }"
+          >
+            {{ displayText }}
+          </div>
+
+          <p class="mt-4 text-xs font-medium" style="color: var(--text-muted)">
+            <template v-if="timerState === 'running'">
+              计时中 · 再按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击此处' : '' }}停止（Esc 取消）
+            </template>
+            <template v-else-if="timerState === 'holding'">
+              按住蓄力中，变绿后松手起表...
+            </template>
+            <template v-else-if="timerState === 'ready'">
+              已就绪！松手开始计时
+            </template>
+            <template v-else-if="settings.timerStartMode === 'hold'">
+              长按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或按住此处' : '' }} 0.3 秒变绿，松手开始计时
+            </template>
+            <template v-else>
+              按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击此处' : '' }}立即开始 / 停止计时
+            </template>
+          </p>
+
+          <!-- Latest Solve Quick Penalty Bar -->
+          <div
+            v-if="latestSolve && timerState === 'idle'"
+            class="mt-5 flex flex-wrap items-center justify-center gap-2"
+            @pointerdown.stop
+            @pointerup.stop
+          >
+            <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
+              {{ formatSolveDateTime(latestSolve.createdAt).fullStr }}
+            </span>
+            <span style="color: var(--border-strong)">·</span>
+            <button
+              type="button"
+              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+              :style="
+                latestSolve.penalty === 'ok'
+                  ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                  : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="setSolvePenalty(latestSolve, 'ok')"
+            >
+              OK
+            </button>
+            <button
+              type="button"
+              data-testid="timer-penalty-plus2"
+              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+              :style="
+                latestSolve.penalty === '+2'
+                  ? { background: 'rgba(245, 158, 11, 0.16)', color: '#D97706', borderColor: '#F59E0B' }
+                  : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="setSolvePenalty(latestSolve, latestSolve.penalty === '+2' ? 'ok' : '+2')"
+            >
+              +2
+            </button>
+            <button
+              type="button"
+              data-testid="timer-penalty-dnf"
+              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+              :style="
+                latestSolve.penalty === 'DNF'
+                  ? { background: 'rgba(239, 68, 68, 0.16)', color: '#DC2626', borderColor: '#EF4444' }
+                  : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="setSolvePenalty(latestSolve, latestSolve.penalty === 'DNF' ? 'ok' : 'DNF')"
+            >
+              DNF
+            </button>
+            <button
+              type="button"
+              class="rounded-md border border-red-500/35 px-2 py-1 text-xs text-red-500 hover:bg-red-500/10"
+              title="删除本次成绩"
+              @click="deleteSolve(latestSolve)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </section>
+
+        <!-- Compact Bottom Keybinding & Trigger Mode Bar -->
+        <section class="cb-surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="timer-rebind-btn"
+              class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
+              :style="
+                isRecordingKey
+                  ? { background: 'rgba(245, 158, 11, 0.16)', borderColor: '#F59E0B', color: '#D97706' }
+                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
+              "
+              @click="isRecordingKey = !isRecordingKey"
+            >
+              <Keyboard class="h-3.5 w-3.5" />
+              <span v-if="isRecordingKey">请按下任意按键...（Esc 取消）</span>
+              <span v-else>触发键：<strong>{{ triggerKeyLabel }}</strong>（修改）</span>
+            </button>
+
+            <button
+              v-if="settings.timerTriggerKey !== 'Space'"
+              type="button"
+              class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs"
+              @click="settings.setTimerTriggerKey('Space'); ui.notify('已恢复默认空格键触发', 'info', 1400)"
+            >
+              <RotateCcw class="h-3.5 w-3.5" />恢复空格
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="timer-mouse-toggle"
+              class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+              :style="
+                settings.timerMouseEnabled
+                  ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                  : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="settings.setTimerMouseEnabled(!settings.timerMouseEnabled)"
+            >
+              <MousePointerClick class="h-3.5 w-3.5" />
+              <span>鼠标启停：{{ settings.timerMouseEnabled ? '开' : '关' }}</span>
+            </button>
+
+            <div class="flex items-center gap-0.5 rounded-lg border p-0.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+              <button
+                type="button"
+                data-testid="timer-mode-instant"
+                class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                :class="settings.timerStartMode === 'instant' ? 'cb-glass-active-tab' : ''"
+                :style="settings.timerStartMode === 'instant' ? undefined : { color: 'var(--text-muted)' }"
+                @click="settings.setTimerStartMode('instant')"
+              >
+                轻按即启停
+              </button>
+              <button
+                type="button"
+                data-testid="timer-mode-hold"
+                class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                :class="settings.timerStartMode === 'hold' ? 'cb-glass-active-tab' : ''"
+                :style="settings.timerStartMode === 'hold' ? undefined : { color: 'var(--text-muted)' }"
+                title="WCA 标准：长按 0.3 秒变绿后松手起表"
+                @click="settings.setTimerStartMode('hold')"
+              >
+                WCA 长按蓄力
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <!-- Scramble Card -->
-      <section class="cb-surface rounded-xl p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-semibold uppercase tracking-wider" style="color: var(--text-muted)">
-            随机打乱公式（{{ MODE_LABELS[activeMode] }}）
-          </span>
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
-              @click="copyScramble"
-            >
-              <Check v-if="copiedScramble" class="h-3.5 w-3.5 text-emerald-500" />
-              <Copy v-else class="h-3.5 w-3.5" />
-              <span>{{ copiedScramble ? '已复制' : '复制' }}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="timer-new-scramble-btn"
-              class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
-              @click="refreshScramble"
-            >
-              <RefreshCw class="h-3.5 w-3.5" />
-              <span>换一条打乱</span>
-            </button>
+      <!-- Right Column: WCA Stats + Full-Height Dated Solve History -->
+      <aside class="flex min-h-0 flex-col gap-4">
+        <!-- 2x2 Stats Grid -->
+        <section class="grid grid-cols-2 gap-2.5">
+          <div class="cb-surface rounded-xl p-3.5">
+            <div class="flex items-center gap-1 text-[11px]" style="color: var(--text-muted)">
+              <Trophy class="h-3.5 w-3.5 text-amber-500" />最佳单次
+            </div>
+            <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
+              {{ formatTimerMs(stats.best) }}
+            </div>
           </div>
-        </div>
-        <p
-          data-testid="timer-scramble"
-          class="mt-2.5 select-all break-words text-center font-mono text-lg font-semibold tracking-wider md:text-xl"
-          style="color: var(--text-primary)"
-        >
-          {{ scramble }}
-        </p>
-      </section>
+          <div class="cb-surface rounded-xl p-3.5">
+            <div class="text-[11px]" style="color: var(--text-muted)">平均 ({{ stats.count }} 次)</div>
+            <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
+              {{ formatTimerMs(stats.mean) }}
+            </div>
+          </div>
+          <div class="cb-surface rounded-xl p-3.5">
+            <div class="text-[11px]" style="color: var(--text-muted)">Ao5 · 最佳 {{ formatTimerMs(stats.bestAo5) }}</div>
+            <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--accent)">
+              {{ formatTimerMs(stats.ao5) }}
+            </div>
+          </div>
+          <div class="cb-surface rounded-xl p-3.5">
+            <div class="text-[11px]" style="color: var(--text-muted)">Ao12（去头尾）</div>
+            <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
+              {{ formatTimerMs(stats.ao12) }}
+            </div>
+          </div>
+        </section>
 
-      <!-- Keybinding & Trigger Mode Bar -->
-      <section class="cb-surface flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-testid="timer-rebind-btn"
-            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
-            :style="
-              isRecordingKey
-                ? { background: 'rgba(245, 158, 11, 0.16)', borderColor: '#F59E0B', color: '#D97706' }
-                : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
-            "
-            @click="isRecordingKey = !isRecordingKey"
-          >
-            <Keyboard class="h-3.5 w-3.5" />
-            <span v-if="isRecordingKey">请按下任意按键设为触发键...（Esc 取消）</span>
-            <span v-else>触发按键：<strong>{{ triggerKeyLabel }}</strong>（点击修改）</span>
-          </button>
-
-          <button
-            v-if="settings.timerTriggerKey !== 'Space'"
-            type="button"
-            class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs"
-            @click="settings.setTimerTriggerKey('Space'); ui.notify('已恢复默认空格键触发', 'info', 1400)"
-          >
-            <RotateCcw class="h-3.5 w-3.5" />恢复空格
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-testid="timer-mouse-toggle"
-            class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
-            :style="
-              settings.timerMouseEnabled
-                ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
-                : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="settings.setTimerMouseEnabled(!settings.timerMouseEnabled)"
-          >
-            <MousePointerClick class="h-3.5 w-3.5" />
-            <span>鼠标点击启停：{{ settings.timerMouseEnabled ? '开' : '关' }}</span>
-          </button>
-
-          <div class="flex items-center gap-0.5 rounded-lg border p-0.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+        <!-- Solve History with Year-Month-Day Timestamps & Date Filter -->
+        <section class="cb-surface flex min-h-0 flex-1 flex-col rounded-xl p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">成绩记录（{{ filteredSolves.length }}）</h2>
             <button
+              v-if="solves.length > 0"
               type="button"
-              data-testid="timer-mode-instant"
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="settings.timerStartMode === 'instant' ? 'cb-glass-active-tab' : ''"
-              :style="settings.timerStartMode === 'instant' ? undefined : { color: 'var(--text-muted)' }"
-              @click="settings.setTimerStartMode('instant')"
+              class="inline-flex items-center gap-1 rounded-md border border-red-500/35 px-2 py-0.5 text-[11px] text-red-500 hover:bg-red-500/10"
+              @click="clearAllSolves"
             >
-              轻按即启停
-            </button>
-            <button
-              type="button"
-              data-testid="timer-mode-hold"
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="settings.timerStartMode === 'hold' ? 'cb-glass-active-tab' : ''"
-              :style="settings.timerStartMode === 'hold' ? undefined : { color: 'var(--text-muted)' }"
-              title="WCA 标准：长按 0.3 秒变绿后松手起表"
-              @click="settings.setTimerStartMode('hold')"
-            >
-              WCA 长按蓄力
+              <Trash2 class="h-3 w-3" />清空
             </button>
           </div>
-        </div>
-      </section>
 
-      <!-- Main Timer Pad -->
-      <section
-        data-testid="timer-pad"
-        :data-state="timerState"
-        class="cb-surface flex min-h-[240px] select-none flex-col items-center justify-center rounded-2xl px-6 py-10 transition-colors"
-        :class="settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default'"
-        :style="{
-          borderColor:
-            timerState === 'ready'
-              ? '#10B981'
-              : timerState === 'holding'
-                ? '#F59E0B'
-                : timerState === 'running'
-                  ? 'var(--accent)'
-                  : undefined
-        }"
-        @pointerdown="handlePadPointerDown"
-        @pointerup="handlePadPointerUp"
-        @pointercancel="handlePadPointerCancel"
-      >
-        <div
-          data-testid="timer-display"
-          class="font-mono text-7xl font-bold tracking-tight tabular-nums sm:text-8xl"
-          :style="{ color: displayColor }"
-        >
-          {{ displayText }}
-        </div>
-
-        <p class="mt-4 text-xs font-medium" style="color: var(--text-muted)">
-          <template v-if="timerState === 'running'">
-            计时进行中 · 再按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击此处' : '' }}停止（Esc 取消）
-          </template>
-          <template v-else-if="timerState === 'holding'">
-            继续按住蓄力中，变绿后松手开始计时...
-          </template>
-          <template v-else-if="timerState === 'ready'">
-            已就绪！松开即可开始计时
-          </template>
-          <template v-else-if="settings.timerStartMode === 'hold'">
-            长按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或按住此处' : '' }} 0.3 秒变绿，松手开始计时
-          </template>
-          <template v-else>
-            按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击此处' : '' }}立即开始 / 停止计时
-          </template>
-        </p>
-
-        <!-- Latest Solve Quick Penalty Bar -->
-        <div
-          v-if="latestSolve && timerState === 'idle'"
-          class="mt-5 flex items-center gap-2"
-          @pointerdown.stop
-          @pointerup.stop
-        >
-          <span class="text-[11px]" style="color: var(--text-muted)">本次标记：</span>
-          <button
-            type="button"
-            class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-            :style="
-              latestSolve.penalty === 'ok'
-                ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
-                : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="setSolvePenalty(latestSolve, 'ok')"
-          >
-            OK
-          </button>
-          <button
-            type="button"
-            data-testid="timer-penalty-plus2"
-            class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-            :style="
-              latestSolve.penalty === '+2'
-                ? { background: 'rgba(245, 158, 11, 0.16)', color: '#D97706', borderColor: '#F59E0B' }
-                : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="setSolvePenalty(latestSolve, latestSolve.penalty === '+2' ? 'ok' : '+2')"
-          >
-            +2
-          </button>
-          <button
-            type="button"
-            data-testid="timer-penalty-dnf"
-            class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-            :style="
-              latestSolve.penalty === 'DNF'
-                ? { background: 'rgba(239, 68, 68, 0.16)', color: '#DC2626', borderColor: '#EF4444' }
-                : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="setSolvePenalty(latestSolve, latestSolve.penalty === 'DNF' ? 'ok' : 'DNF')"
-          >
-            DNF
-          </button>
-          <button
-            type="button"
-            class="rounded-md border border-red-500/35 px-2 py-1 text-xs text-red-500 hover:bg-red-500/10"
-            title="删除本次成绩"
-            @click="deleteSolve(latestSolve)"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </section>
-
-      <!-- Stats Summary Grid -->
-      <section class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div class="cb-surface rounded-xl p-3.5">
-          <div class="flex items-center gap-1.5 text-[11px]" style="color: var(--text-muted)">
-            <Trophy class="h-3.5 w-3.5 text-amber-500" />最佳单次 (Best)
+          <!-- Date Filter Row (Year-Month-Day) -->
+          <div class="mt-2.5 flex items-center gap-2">
+            <Calendar class="h-3.5 w-3.5 shrink-0" style="color: var(--text-muted)" />
+            <select
+              v-model="selectedDateFilter"
+              data-testid="timer-date-filter"
+              class="w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
+            >
+              <option value="all">全部日期（共 {{ solves.length }} 条）</option>
+              <option v-for="d in availableDates" :key="d" :value="d">
+                {{ d === todayKey ? `${d}（今天 · ${todayCount} 次）` : d }}
+              </option>
+            </select>
           </div>
-          <div class="mt-1.5 font-mono text-2xl font-bold tabular-nums" style="color: var(--text-primary)">
-            {{ formatTimerMs(stats.best) }}
-          </div>
-        </div>
-        <div class="cb-surface rounded-xl p-3.5">
-          <div class="text-[11px]" style="color: var(--text-muted)">总平均 (Mean · {{ stats.count }} 次)</div>
-          <div class="mt-1.5 font-mono text-2xl font-bold tabular-nums" style="color: var(--text-primary)">
-            {{ formatTimerMs(stats.mean) }}
-          </div>
-        </div>
-        <div class="cb-surface rounded-xl p-3.5">
-          <div class="text-[11px]" style="color: var(--text-muted)">当前 Ao5（最佳 {{ formatTimerMs(stats.bestAo5) }}）</div>
-          <div class="mt-1.5 font-mono text-2xl font-bold tabular-nums" style="color: var(--accent)">
-            {{ formatTimerMs(stats.ao5) }}
-          </div>
-        </div>
-        <div class="cb-surface rounded-xl p-3.5">
-          <div class="text-[11px]" style="color: var(--text-muted)">当前 Ao12（去头尾）</div>
-          <div class="mt-1.5 font-mono text-2xl font-bold tabular-nums" style="color: var(--text-primary)">
-            {{ formatTimerMs(stats.ao12) }}
-          </div>
-        </div>
-      </section>
 
-      <!-- Solve History List -->
-      <section class="cb-surface rounded-xl p-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold">历史成绩记录（{{ solves.length }}）</h2>
-          <button
-            v-if="solves.length > 0"
-            type="button"
-            class="inline-flex items-center gap-1 rounded-lg border border-red-500/35 px-2.5 py-1 text-xs text-red-500 hover:bg-red-500/10"
-            @click="clearAllSolves"
-          >
-            <Trash2 class="h-3.5 w-3.5" />清空当前阶数
-          </button>
-        </div>
-
-        <div v-if="solves.length === 0" class="mt-3 rounded-lg border border-dashed py-8 text-center text-xs" style="color: var(--text-muted)">
-          还没有计时记录。按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击上方计时面板' : '' }}开始第一次复原计时！
-        </div>
-
-        <div v-else class="cb-scroll mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
           <div
-            v-for="(s, idx) in solves"
-            :key="s.id ?? s.createdAt"
-            data-testid="timer-solve-row"
-            class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs"
-            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+            v-if="filteredSolves.length === 0"
+            class="mt-3 flex flex-1 items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs"
+            style="color: var(--text-muted)"
           >
-            <div class="flex min-w-0 items-center gap-3">
-              <span class="w-7 shrink-0 font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
-                #{{ solves.length - idx }}
-              </span>
-              <span
-                class="w-20 shrink-0 font-mono text-sm font-bold tabular-nums"
-                :style="{ color: s.penalty === 'DNF' ? '#DC2626' : s.penalty === '+2' ? '#D97706' : 'var(--text-primary)' }"
-              >
-                {{ formatTimerMs(s.timeMs, s.penalty) }}
-              </span>
-              <span class="truncate font-mono text-[11px]" style="color: var(--text-muted)">
-                {{ s.scramble }}
-              </span>
-            </div>
+            {{ selectedDateFilter === 'all' ? '按触发键或点击左侧面板开始第一次计时' : `${selectedDateFilter} 暂无计时记录` }}
+          </div>
 
-            <div class="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
-                :style="s.penalty === '+2' ? { color: '#D97706', fontWeight: 700 } : { color: 'var(--text-muted)' }"
-                @click="setSolvePenalty(s, s.penalty === '+2' ? 'ok' : '+2')"
-              >
-                +2
-              </button>
-              <button
-                type="button"
-                class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
-                :style="s.penalty === 'DNF' ? { color: '#DC2626', fontWeight: 700 } : { color: 'var(--text-muted)' }"
-                @click="setSolvePenalty(s, s.penalty === 'DNF' ? 'ok' : 'DNF')"
-              >
-                DNF
-              </button>
-              <button
-                type="button"
-                class="rounded p-1 text-red-500 hover:bg-red-500/10"
-                title="删除此记录"
-                @click="deleteSolve(s)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </button>
+          <div v-else class="cb-scroll mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
+            <div
+              v-for="(s, idx) in filteredSolves"
+              :key="s.id ?? s.createdAt"
+              data-testid="timer-solve-row"
+              class="rounded-lg border px-3 py-2 text-xs"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
+                    #{{ filteredSolves.length - idx }}
+                  </span>
+                  <span
+                    class="font-mono text-sm font-bold tabular-nums"
+                    :style="{ color: s.penalty === 'DNF' ? '#DC2626' : s.penalty === '+2' ? '#D97706' : 'var(--text-primary)' }"
+                  >
+                    {{ formatTimerMs(s.timeMs, s.penalty) }}
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
+                    :style="s.penalty === '+2' ? { color: '#D97706', fontWeight: 700 } : { color: 'var(--text-muted)' }"
+                    @click="setSolvePenalty(s, s.penalty === '+2' ? 'ok' : '+2')"
+                  >
+                    +2
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
+                    :style="s.penalty === 'DNF' ? { color: '#DC2626', fontWeight: 700 } : { color: 'var(--text-muted)' }"
+                    @click="setSolvePenalty(s, s.penalty === 'DNF' ? 'ok' : 'DNF')"
+                  >
+                    DNF
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded p-1 text-red-500 hover:bg-red-500/10"
+                    title="删除此记录"
+                    @click="deleteSolve(s)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="mt-1 flex items-center justify-between gap-2 text-[11px]" style="color: var(--text-muted)">
+                <span class="shrink-0 font-mono tabular-nums">{{ formatSolveDateTime(s.createdAt).fullStr }}</span>
+              </div>
+              <p class="mt-1 truncate font-mono text-[10.5px]" style="color: var(--text-muted)" :title="s.scramble">
+                {{ s.scramble }}
+              </p>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </aside>
     </div>
   </div>
 </template>

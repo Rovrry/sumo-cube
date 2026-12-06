@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  BookOpen,
   ChevronRight,
   Cpu,
   Edit3,
@@ -280,8 +281,39 @@ function toggleThemeMode() {
       </button>
     </div>
 
-    <!-- Cube Mode Switcher -->
+    <!-- Prominent Primary Workspace Switcher (Algorithm Library vs Speedcubing Timer) -->
     <div class="px-3 pt-3">
+      <div
+        class="grid grid-cols-2 gap-1.5 rounded-xl border p-1"
+        style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+      >
+        <button
+          type="button"
+          data-testid="primary-nav-library"
+          class="inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
+          :class="route.path === '/' ? 'cb-btn-primary shadow-sm' : ''"
+          :style="route.path === '/' ? undefined : { color: 'var(--text-secondary)' }"
+          @click="router.push('/')"
+        >
+          <BookOpen class="h-3.5 w-3.5" />
+          <span>公式库</span>
+        </button>
+        <button
+          type="button"
+          data-testid="primary-nav-timer"
+          class="inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
+          :class="route.path === '/timer' ? 'cb-btn-primary shadow-sm' : ''"
+          :style="route.path === '/timer' ? undefined : { color: 'var(--text-secondary)' }"
+          @click="router.push('/timer')"
+        >
+          <Timer class="h-3.5 w-3.5" />
+          <span>训练计时</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Cube Mode Switcher -->
+    <div class="px-3 pt-2.5">
       <div class="grid grid-cols-3 gap-1 rounded-lg p-1" style="background: var(--bg-surface-muted)">
         <button
           v-for="m in ALL_MODES"
@@ -542,18 +574,8 @@ function toggleThemeMode() {
       </div>
     </div>
 
-    <!-- Bottom Nav -->
+    <!-- Bottom Nav (Secondary Utility Pages) -->
     <div class="space-y-1 border-t p-2.5">
-      <button
-        type="button"
-        data-testid="nav-timer-btn"
-        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
-        :style="route.path === '/timer' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-        @click="router.push('/timer')"
-      >
-        <Timer class="h-4 w-4" />
-        <span>魔方训练计时器</span>
-      </button>
       <button
         type="button"
         class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"

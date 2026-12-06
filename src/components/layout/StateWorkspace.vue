@@ -300,7 +300,7 @@ async function handleDrop(targetStateId: number) {
 
       <div
         v-else-if="viewMode === 'grid'"
-        class="grid grid-cols-2 gap-3 xl:grid-cols-3"
+        class="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3"
       >
         <div
           v-for="st in filteredStates"

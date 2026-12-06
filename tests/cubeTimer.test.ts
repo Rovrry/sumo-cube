@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeTimerStats,
+  formatChineseDateHeader,
   formatKeyBindingLabel,
+  formatSolveDateTime,
   formatTimerMs,
-  generateScramble
+  generateScramble,
+  getLocalDateKey
 } from '@/core/cubeTimer'
 import type { SolveRecord } from '@/types/domain'
 
@@ -94,5 +97,16 @@ describe('cubeTimer core engine', () => {
     expect(formatKeyBindingLabel('KeyK')).toBe('K')
     expect(formatKeyBindingLabel('Digit5')).toBe('5')
     expect(formatKeyBindingLabel('ShiftLeft')).toContain('Shift')
+  })
+
+  it('formats Chinese year-month-day date header and per-solve local date/time strings', () => {
+    const sample = new Date(2026, 11, 6, 8, 5, 9) // 2026-12-06 08:05:09 local time (Sunday)
+    expect(formatChineseDateHeader(sample)).toBe('2026年12月06日 · 星期日')
+    expect(getLocalDateKey(sample)).toBe('2026-12-06')
+
+    const formatted = formatSolveDateTime(sample.toISOString())
+    expect(formatted.dateStr).toBe('2026-12-06')
+    expect(formatted.timeStr).toBe('08:05:09')
+    expect(formatted.fullStr).toBe('2026-12-06 08:05:09')
   })
 })
