@@ -329,13 +329,13 @@ async function handleResetLetterIcon(letter: string) {
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-primary)">
-              {{ isEn ? 'Global AI Virtual Mascot (CubeBot)' : '全局悬浮 AI 虚拟形象（CubeBot 魔方小精灵）' }}
+              {{ isEn ? 'Global AI Virtual Pet (CubeNeko)' : '全局悬浮 AI 魔方小猫（CubeNeko 拟人萌宠）' }}
             </div>
             <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
               {{
                 isEn
-                  ? '14 expressive moods, strong cursor eye-tracking, free drag placement, wheel/panel resize, and right-click random mood'
-                  : '14 种动态情绪表情、全身联动盯鼠、自由拖拽原地停驻、滚轮/面板缩放，右键可随机表演表情'
+                  ? 'Anthropomorphic cat mascot with animated tail, 14 moods, strong eye-tracking, free drag, wheel/panel resize, and right-click random mood'
+                  : '拟人化魔方小猫与动态萌尾，支持 14 种情绪、全身联动盯鼠、自由拖拽停驻、滚轮/面板缩放与右键随机表情'
               }}
             </div>
           </div>

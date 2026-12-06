@@ -535,6 +535,139 @@
   transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Cute Cat Tail Emotion-Driven Animations (anchored at tail root) */
+@keyframes cb-tail-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(11deg);
+  }
+}
+
+@keyframes cb-tail-wag-fast {
+  0%,
+  100% {
+    transform: rotate(-19deg);
+  }
+  50% {
+    transform: rotate(21deg);
+  }
+}
+
+@keyframes cb-tail-puff {
+  0%,
+  100% {
+    transform: rotate(-25deg) scale(1.06);
+  }
+  50% {
+    transform: rotate(-19deg) scale(1.1);
+  }
+}
+
+@keyframes cb-tail-droop {
+  0%,
+  100% {
+    transform: rotate(20deg);
+  }
+  50% {
+    transform: rotate(26deg);
+  }
+}
+
+@keyframes cb-tail-curious {
+  0%,
+  100% {
+    transform: rotate(-14deg);
+  }
+  55% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes cb-tail-whip {
+  0%,
+  100% {
+    transform: rotate(-24deg);
+  }
+  50% {
+    transform: rotate(26deg);
+  }
+}
+
+@keyframes cb-feet-dangle-l {
+  0%,
+  100% {
+    transform: rotate(-12deg);
+  }
+  50% {
+    transform: rotate(14deg);
+  }
+}
+
+@keyframes cb-feet-dangle-r {
+  0%,
+  100% {
+    transform: rotate(14deg);
+  }
+  50% {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes cb-paw-cheer {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3.5px, 0);
+  }
+}
+
+.cb-tail-root {
+  transform-origin: 58px 76px;
+}
+
+.cb-tail-sway {
+  animation: cb-tail-sway 2.8s ease-in-out infinite;
+}
+
+.cb-tail-wag-fast {
+  animation: cb-tail-wag-fast 0.52s ease-in-out infinite;
+}
+
+.cb-tail-puff {
+  animation: cb-tail-puff 0.28s ease-in-out infinite;
+}
+
+.cb-tail-droop {
+  animation: cb-tail-droop 3.6s ease-in-out infinite;
+}
+
+.cb-tail-curious {
+  animation: cb-tail-curious 1.8s ease-in-out infinite;
+}
+
+.cb-tail-whip {
+  animation: cb-tail-whip 0.36s ease-in-out infinite;
+}
+
+.cb-foot-left-dangle {
+  transform-origin: 36px 86px;
+  animation: cb-feet-dangle-l 0.42s ease-in-out infinite;
+}
+
+.cb-foot-right-dangle {
+  transform-origin: 52px 86px;
+  animation: cb-feet-dangle-r 0.42s ease-in-out infinite;
+}
+
+.cb-paw-cheer {
+  animation: cb-paw-cheer 0.55s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

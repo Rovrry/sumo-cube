@@ -106,8 +106,8 @@ export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
     emoji: '😤',
     labelZh: '生气',
     labelEn: 'Angry',
-    lineZh: '哼！别一直戳我头顶天线啦，再戳我要给你发四阶单翻棱了！',
-    lineEn: 'Hmph! Stop poking my antenna or I will summon 4×4 OLL Parity!'
+    lineZh: '哼！尾巴都炸毛啦！别一直戳我猫耳，再戳给你发四阶单翻棱！',
+    lineEn: 'Hmph! My tail is all puffed up! Stop poking my ears or I summon 4×4 parity!'
   },
   {
     id: 'sad',
@@ -178,35 +178,35 @@ const TIPS_EN = [
 ]
 
 const POKE_SHY_ZH = [
-  '别戳啦，我的角块都要被你戳翻色啦 >_<',
-  '呜哇！再戳我就要变成 OLL 特殊情况了 >///<'
+  '喵呜… 别戳啦，我的猫耳和尾巴都要害羞卷起来啦 >_<',
+  '呜哇！再戳我就要脸红成 OLL 特殊情况了 >///<'
 ]
 
 const POKE_SHY_EN = [
-  'Hey! Stop poking or you will twist my corners! >_<',
+  'Meow… stop poking, my ears and tail are curling up shyly! >_<',
   'Whoa! Poke me again and I will blush into an OLL parity! >///<'
 ]
 
 const POKE_ANGRY_ZH = [
-  '哼！连续戳这么多次，我生气啦！快去练两把 F2L 赔罪！',
-  '天线都快被你戳歪啦！再戳我就开启魔方狂暴模式😤'
+  '哼！连续戳这么多次，尾巴都炸毛啦！快去练两把 F2L 赔罪！',
+  '猫耳都被你戳歪啦！再戳我就开启魔方小猫狂暴模式😤'
 ]
 
 const POKE_ANGRY_EN = [
-  'Hmph! So many pokes — now I am grumpy! Go solve two F2L pairs!',
-  'Hey, my antenna is bent! One more poke and I unleash 4×4 parity! 😤'
+  'Hmph! So many pokes — my tail is totally puffed up! Go solve two F2L pairs!',
+  'Hey, my cat ears are bent! One more poke and I unleash 4×4 parity! 😤'
 ]
 
 const DRAG_LINES_ZH = [
-  '哎呀头晕啦！放我下来嘛~',
-  '起飞咯——我的陀螺仪转晕啦！',
-  '轻点轻点，色块要甩飞啦！'
+  '喵呜头晕啦！尾巴甩成螺旋桨了，快放我下来~',
+  '起飞咯——小脚悬空啦，我的陀螺仪转晕咯！',
+  '轻点轻点，尾尖的小魔方吊坠要甩飞啦！'
 ]
 
 const DRAG_LINES_EN = [
-  'Whoa, dizzy! Put me down~',
-  'Wheee— my gyro is spinning out!',
-  'Careful, my stickers might fly off!'
+  'Meow, dizzy! My tail is spinning like a propeller, put me down~',
+  'Wheee— my paws are dangling in mid-air!',
+  'Careful, the mini cube charm on my tail might fly off!'
 ]
 
 function clampScale(val: number): number {

@@ -663,6 +663,8 @@ describe('UI component smoke tests', () => {
     expect(avatar.exists()).toBe(true)
     expect(avatar.attributes('data-mood')).toBe('idle')
     expect(avatar.attributes('data-scale')).toBe('1.0')
+    expect(wrapper.find('[data-testid="mascot-body"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-sway')
 
     // 1) Enhanced cursor eye-tracking shifts SVG eyes & tilts head toward cursor
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 180 }))
@@ -672,10 +674,14 @@ describe('UI component smoke tests', () => {
     expect(eyeGroup.attributes('transform')).not.toBe('translate(0 0)')
     expect(avatar.attributes('style')).toContain('rotate(')
 
-    // 2) Right-click performs a random emotional expression and NEVER hides CubeBot
+    // 2) Right-click performs a random emotional expression, NEVER hides CubeNeko, and subsequent Space MUST NOT open pet menu
+    await avatar.trigger('pointerdown', { button: 2, clientX: 500, clientY: 500 })
     await avatar.trigger('contextmenu')
+    await avatar.trigger('keydown', { code: 'Space', key: ' ' })
+    await avatar.trigger('keyup', { code: 'Space', key: ' ' })
     await flushPromises()
     expect(mascot.visible).toBe(true)
+    expect(mascot.menuOpen).toBe(false)
     expect(wrapper.find('[data-testid="ai-mascot-root"]').exists()).toBe(true)
     expect(avatar.attributes('data-mood')).not.toBe('idle')
 
@@ -703,13 +709,17 @@ describe('UI component smoke tests', () => {
     expect(mascot.scale).toBe(0.9)
     await wrapper.find('button[data-testid="mascot-scale-reset"]').trigger('click')
 
-    // Clicking moods in Expression Theater switches avatar expression immediately
+    // Clicking moods in Expression Theater switches avatar expression & tail animation immediately
     await wrapper.find('button[data-testid="mascot-mood-love"]').trigger('click')
     expect(avatar.attributes('data-mood')).toBe('love')
+    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-wag-fast')
     await wrapper.find('button[data-testid="mascot-mood-cool"]').trigger('click')
     expect(avatar.attributes('data-mood')).toBe('cool')
     await wrapper.find('button[data-testid="mascot-mood-angry"]').trigger('click')
     expect(avatar.attributes('data-mood')).toBe('angry')
+    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-puff')
+    await wrapper.find('button[data-testid="mascot-mood-sleepy"]').trigger('click')
+    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-droop')
 
     // Auto showcase button toggles continuous demo on & off
     await wrapper.find('button[data-testid="mascot-showcase-btn"]').trigger('click')
