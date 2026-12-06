@@ -235,11 +235,32 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).toContain('耿暄一 · 2.51s')
     expect(smartWrapper.text()).toContain('Max Park · 3.13s')
     expect(smartWrapper.text()).toContain('杜宇生 · 3.47s')
+    expect(smartWrapper.text()).not.toContain('或打开 ESP32 CubeBridge 网关电源')
+    expect(smartWrapper.text()).not.toContain('蓝牙连手机')
+    expect(smartWrapper.text()).not.toContain('蓝牙连接手机')
+
+    // Switch to Video Export tab (Tab 2)
+    await smartWrapper.find('button[data-testid="studio-tab-export"]').trigger('click')
+    expect(smartWrapper.find('[data-testid="video-export-panel"]').exists()).toBe(true)
     expect(smartWrapper.text()).toContain('横屏 16:9')
     expect(smartWrapper.text()).toContain('竖屏 9:16')
-    expect(smartWrapper.text()).not.toContain('或打开 ESP32 CubeBridge 网关电源')
+
+    // Switch to Phone Gyro tab (Tab 3) & verify offline QR code rendering when active
+    await smartWrapper.find('button[data-testid="studio-tab-phone"]').trigger('click')
     expect(smartWrapper.find('[data-testid="phone-test-panel"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="latency-monitor"]').exists()).toBe(true)
+    smartStore.phoneBridgeInfo = {
+      running: true,
+      protocol: 'https',
+      port: 18765,
+      urls: ['https://192.168.1.50:18765'],
+      adbCommand: 'adb reverse tcp:18765 tcp:18765'
+    }
+    await flushPromises()
+    const qrImg = smartWrapper.find('[data-testid="phone-qr-card"] img')
+    expect(qrImg.exists()).toBe(true)
+    expect(qrImg.attributes('src')?.startsWith('data:image/svg+xml')).toBe(true)
+    smartStore.phoneBridgeInfo = { running: false, protocol: 'https', port: 0, urls: [], adbCommand: '' }
 
     // Toggle smart cube connection tutorial panel
     expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').exists()).toBe(false)

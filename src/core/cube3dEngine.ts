@@ -626,7 +626,7 @@ export function isReferenceOrientationAligned(
 
 /**
  * Projects a fixed world-space reference plane anchored to the canonical algorithm orientation
- * (Front +Z = Green, Top +Y = Yellow, Right +X = Red) so users never lose Step 1's direction
+ * (Front +Z = Green, Top +Y = Yellow, Right +X = Orange) so users never lose Step 1's direction
  * even after orbiting the 3D cube freely.
  */
 export function projectReferencePlane3D(opts: ProjectOptions): ProjectedReferencePlane3D {

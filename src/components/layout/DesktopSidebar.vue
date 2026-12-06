@@ -292,7 +292,7 @@ function toggleThemeMode() {
         <button
           type="button"
           data-testid="primary-nav-library"
-          class="inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition-all"
+          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition-all"
           :class="route.path === '/' ? 'cb-btn-primary shadow-sm' : ''"
           :style="route.path === '/' ? undefined : { color: 'var(--text-secondary)' }"
           @click="router.push('/')"
@@ -303,7 +303,7 @@ function toggleThemeMode() {
         <button
           type="button"
           data-testid="primary-nav-timer"
-          class="inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition-all"
+          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition-all"
           :class="route.path === '/timer' ? 'cb-btn-primary shadow-sm' : ''"
           :style="route.path === '/timer' ? undefined : { color: 'var(--text-secondary)' }"
           @click="router.push('/timer')"
@@ -314,7 +314,7 @@ function toggleThemeMode() {
         <button
           type="button"
           data-testid="primary-nav-smart-cube"
-          class="relative inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition-all"
+          class="relative inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition-all"
           :class="route.path === '/smart-cube' ? 'cb-btn-primary shadow-sm' : ''"
           :style="route.path === '/smart-cube' ? undefined : { color: 'var(--text-secondary)' }"
           @click="router.push('/smart-cube')"
@@ -323,7 +323,7 @@ function toggleThemeMode() {
           <span>智能魔方</span>
           <span
             v-if="smartCube.isConnected"
-            class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            class="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
             title="智能魔方已连接"
           />
         </button>

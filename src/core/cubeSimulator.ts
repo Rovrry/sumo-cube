@@ -2,14 +2,15 @@ import { tokenizeFormula } from '@/core/formulaValidator'
 
 export type FaceColor = 'U' | 'R' | 'F' | 'D' | 'L' | 'B'
 
-// Standard CFOP orientation: U=Yellow, D=White, F=Green, B=Blue, R=Red, L=Orange
+// Standard Western (WCA) color scheme in CFOP orientation (Yellow top, White bottom, Green front):
+// U=Yellow, D=White, F=Green, B=Blue, R=Orange (right of Green), L=Red (left of Green)
 export const FACE_HEX: Record<FaceColor, string> = {
   U: '#FACC15',
   D: '#F8FAFC',
   F: '#22C55E',
   B: '#3B82F6',
-  R: '#EF4444',
-  L: '#F97316'
+  R: '#F97316',
+  L: '#EF4444'
 }
 
 export function createSolvedCube(): FaceColor[] {

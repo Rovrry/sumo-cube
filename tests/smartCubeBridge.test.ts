@@ -18,7 +18,8 @@ import {
 } from '@/core/smartCubeProtocols'
 import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
 import { applyMoveToCubies, createSolvedCubies, isCubiesSolved } from '@/core/cube3dEngine'
-import { expandFormulaMoves } from '@/core/cubeSimulator'
+import { expandFormulaMoves, FACE_HEX } from '@/core/cubeSimulator'
+import { generateQrDataUri, generateQrMatrix } from '@/core/qrCodeSvg'
 import {
   computeLatencyMetrics,
   deviceOrientationToEuler,
@@ -215,5 +216,31 @@ describe('phoneGyroProtocol (phone BLE gyro parser & latency telemetry)', () => 
     expect(metrics.maxMs).toBe(16)
     expect(metrics.jitterMs).toBe(3.3)
     expect(metrics.sampleRateHz).toBe(50)
+  })
+})
+
+describe('WCA standard Rubik cube color scheme & offline QR code generator', () => {
+  it('enforces real Western WCA BOY chirality (Yellow top + Green front => Orange right, Red left)', () => {
+    expect(FACE_HEX.U).toBe('#FACC15') // Yellow
+    expect(FACE_HEX.D).toBe('#F8FAFC') // White
+    expect(FACE_HEX.F).toBe('#22C55E') // Green
+    expect(FACE_HEX.B).toBe('#3B82F6') // Blue
+    expect(FACE_HEX.R).toBe('#F97316') // Orange (right of Green when Yellow is on top)
+    expect(FACE_HEX.L).toBe('#EF4444') // Red (left of Green when Yellow is on top)
+  })
+
+  it('generates a valid ISO/IEC 18004 offline QR matrix and SVG data URI for LAN URLs', () => {
+    const url = 'https://192.168.1.105:48291'
+    const qr = generateQrMatrix(url)
+    expect(qr.version).toBeGreaterThanOrEqual(2)
+    expect(qr.size).toBe(qr.version * 4 + 17)
+    // Verify 3 corner finder centers (3,3), (3, size-4), (size-4, 3) and dark module (size-8, 8)
+    expect(qr.modules[3][3]).toBe(true)
+    expect(qr.modules[3][qr.size - 4]).toBe(true)
+    expect(qr.modules[qr.size - 4][3]).toBe(true)
+    expect(qr.modules[qr.size - 8][8]).toBe(true)
+
+    const uri = generateQrDataUri(url)
+    expect(uri.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true)
   })
 })

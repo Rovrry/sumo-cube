@@ -30,7 +30,6 @@ import {
 import {
   computeLatencyMetrics,
   deviceOrientationToEuler,
-  parsePhoneBleGyroPayload,
   type LatencyMetrics
 } from '@/core/phoneGyroProtocol'
 import { WORLD_RECORD_PRESETS, type WorldRecordPreset } from '@/data/presets/worldRecords'
@@ -93,7 +92,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
 
   // Connection state
   const connectionStatus = ref<'disconnected' | 'scanning' | 'connecting' | 'connected' | 'error'>('disconnected')
-  const connectionMode = ref<'none' | 'bluetooth' | 'phone-ble' | 'phone-bridge' | 'virtual'>('none')
+  const connectionMode = ref<'none' | 'bluetooth' | 'phone-bridge' | 'virtual'>('none')
   const brandId = ref<SmartCubeBrandId>('virtual')
   const deviceName = ref('')
   const macAddress = ref('')
@@ -103,7 +102,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const statusNotice = ref('')
   const discoveredBleDevices = ref<BluetoothDeviceSummary[]>([])
   const blePickerVisible = ref(false)
-  const blePickerMode = ref<'cube' | 'phone'>('cube')
 
   // Phone Gyro Bridge + Latency Telemetry
   const phoneBridgeInfo = ref<PhoneGyroBridgeInfo>({
@@ -115,7 +113,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   })
   const latencySamples = ref<number[]>([])
   const packetTimestamps = ref<number[]>([])
-  const phoneBleGyroActive = ref(false)
 
   // Live 3D / 54-sticker cube state
   const cubies = ref<Cubie3D[]>(createSolvedCubies(3))
@@ -152,7 +149,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   let activeNotifyChar: WebBluetoothCharacteristicLike | null = null
   let removeBleListListener: (() => void) | null = null
   let removePhonePacketListener: (() => void) | null = null
-  let blePingIntervalId: ReturnType<typeof setInterval> | null = null
   let simTimerId: ReturnType<typeof setTimeout> | null = null
   let lastGanMoveCounter = -1
   let moveSeqCounter = 0
@@ -178,8 +174,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
 
   const brandLabel = computed(() => {
     if (connectionMode.value === 'virtual') return '虚拟智能魔方（本地仿真）'
-    if (connectionMode.value === 'phone-ble') return `蓝牙手机 · ${deviceName.value || 'BLE'}`
-    if (connectionMode.value === 'phone-bridge') return '手机真机陀螺仪通道'
+    if (connectionMode.value === 'phone-bridge') return '手机网页陀螺仪通道'
     const profile = SMART_CUBE_PROFILES.find((p) => p.id === brandId.value)
     return profile?.label ?? '未连接'
   })
@@ -195,13 +190,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   function resetLatencyStats(): void {
     latencySamples.value = []
     packetTimestamps.value = []
-  }
-
-  function stopBlePingLoop(): void {
-    if (blePingIntervalId !== null) {
-      clearInterval(blePingIntervalId)
-      blePingIntervalId = null
-    }
   }
 
   function subscribeMoves(fn: MoveSubscriber): () => void {
@@ -481,7 +469,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     errorMessage.value = ''
     statusNotice.value = ''
     connectionStatus.value = 'scanning'
-    blePickerMode.value = 'cube'
     discoveredBleDevices.value = []
     blePickerVisible.value = Boolean(window.cubebaseAPI?.onBluetoothDeviceList)
     lastGanMoveCounter = -1
@@ -626,164 +613,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   }
 
   /**
-   * Connects to a nearby smartphone over Bluetooth (BLE) to test real Bluetooth link RTT latency
-   * and (if a BLE IMU/UART peripheral app is running on the phone) live 3-axis gyroscope posture.
-   */
-  async function connectBluetoothPhone(): Promise<void> {
-    const check = await ensureBluetoothReady()
-    if (!check.ok || !check.navBt) return
-    const navBt = check.navBt
-
-    await disconnect()
-    errorMessage.value = ''
-    statusNotice.value = ''
-    connectionStatus.value = 'scanning'
-    blePickerMode.value = 'phone'
-    discoveredBleDevices.value = []
-    blePickerVisible.value = Boolean(window.cubebaseAPI?.onBluetoothDeviceList)
-    phoneBleGyroActive.value = false
-
-    removeBleListListener?.()
-    removeBleListListener =
-      platformBridge.onBluetoothDeviceList?.((devices) => {
-        discoveredBleDevices.value = devices
-        blePickerVisible.value = true
-      }) ?? null
-
-    try {
-      const device = await navBt.requestDevice({
-        acceptAllDevices: true,
-        optionalServices: [
-          0x1800,
-          0x180f,
-          0xffe0,
-          '6e400001-b5a3-f393-e0a9-e50e24dc4179',
-          '0000ffe0-0000-1000-8000-00805f9b34fb'
-        ]
-      })
-      blePickerVisible.value = false
-      connectionStatus.value = 'connecting'
-
-      if (!device.gatt) {
-        throw new Error('所选手机蓝牙设备不支持 GATT 连接')
-      }
-
-      const server = await device.gatt.connect()
-      activeBleDevice = device
-      deviceName.value = device.name || '蓝牙手机'
-      supportsGyro.value = true
-      resetLatencyStats()
-
-      // 1. Try subscribing to standard BLE UART / IMU peripheral notification characteristic
-      const gyroCandidates: Array<{ svc: string | number; ch: string | number }> = [
-        { svc: '6e400001-b5a3-f393-e0a9-e50e24dc4179', ch: '6e400003-b5a3-f393-e0a9-e50e24dc4179' },
-        { svc: 0xffe0, ch: 0xffe1 },
-        { svc: '0000ffe0-0000-1000-8000-00805f9b34fb', ch: '0000ffe1-0000-1000-8000-00805f9b34fb' }
-      ]
-      for (const cand of gyroCandidates) {
-        try {
-          const svc = await server.getPrimaryService(cand.svc)
-          const ch = await svc.getCharacteristic(cand.ch)
-          ch.addEventListener('characteristicvaluechanged', (ev: Event) => {
-            const dv = (ev.target as WebBluetoothCharacteristicLike | null)?.value
-            if (!dv || dv.byteLength === 0) return
-            const raw = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)
-            const parsed = parsePhoneBleGyroPayload(raw)
-            if (!parsed) return
-            phoneBleGyroActive.value = true
-            applyGyroPosture(parsed.posture)
-            recordPacketTelemetry(parsed.latencyMs)
-            if (parsed.move) applyIncomingMove(parsed.move, '手机蓝牙', true)
-          })
-          await ch.startNotifications()
-          activeNotifyChar = ch
-          phoneBleGyroActive.value = true
-          break
-        } catch {
-          // Service not advertised on this phone; continue probing
-        }
-      }
-
-      // 2. Find a readable GATT characteristic (Battery 0x2A19 or Device Name 0x2A00) to measure real BLE RTT latency
-      let pingChar: WebBluetoothCharacteristicLike | null = null
-      try {
-        const battSvc = await server.getPrimaryService(0x180f)
-        const battChar = await battSvc.getCharacteristic(0x2a19)
-        if (typeof battChar.readValue === 'function') {
-          const dv = await battChar.readValue()
-          if (dv.byteLength > 0) batteryLevel.value = dv.getUint8(0)
-          pingChar = battChar
-        }
-      } catch {
-        // Battery service unavailable
-      }
-      if (!pingChar) {
-        try {
-          const gapSvc = await server.getPrimaryService(0x1800)
-          const nameChar = await gapSvc.getCharacteristic(0x2a00)
-          if (typeof nameChar.readValue === 'function') {
-            pingChar = nameChar
-          }
-        } catch {
-          // Generic access read unavailable
-        }
-      }
-
-      if (pingChar && typeof pingChar.readValue === 'function') {
-        const readable = pingChar
-        const runPing = async () => {
-          if (!activeBleDevice?.gatt?.connected || connectionMode.value !== 'phone-ble') {
-            stopBlePingLoop()
-            return
-          }
-          const t0 = performance.now()
-          try {
-            await readable.readValue?.()
-            const rtt = performance.now() - t0
-            recordPacketTelemetry(rtt)
-          } catch {
-            // Skip single failed read
-          }
-        }
-        void runPing()
-        blePingIntervalId = setInterval(() => void runPing(), 450)
-      }
-
-      device.addEventListener('gattserverdisconnected', () => {
-        if (connectionMode.value === 'phone-ble') {
-          stopBlePingLoop()
-          connectionStatus.value = 'disconnected'
-          connectionMode.value = 'none'
-          phoneBleGyroActive.value = false
-        }
-      })
-
-      connectionStatus.value = 'connected'
-      connectionMode.value = 'phone-ble'
-      statusNotice.value = phoneBleGyroActive.value
-        ? `已通过蓝牙连接 ${deviceName.value}，正在实时接收 BLE 陀螺仪数据并测算延迟。`
-        : `已通过蓝牙连接 ${deviceName.value}（正在持续测量 BLE GATT 往返延迟）。普通手机系统默认不通过 BLE 广播陀螺仪，若需实测真机陀螺仪姿态同步，请开启下方“手机陀螺仪通道”并在手机浏览器打开链接。`
-    } catch (err) {
-      blePickerVisible.value = false
-      const msg = err instanceof Error ? err.message : String(err)
-      if (/User cancelled|cancelled the|canceled/i.test(msg)) {
-        connectionStatus.value = 'disconnected'
-        errorMessage.value = ''
-      } else if (/adapter not available|globally disabled|Bluetooth turned off/i.test(msg)) {
-        connectionStatus.value = 'error'
-        errorMessage.value = '电脑蓝牙未开启或不可用：请先打开系统蓝牙开关，再尝试连接手机。'
-      } else {
-        connectionStatus.value = 'error'
-        errorMessage.value = `蓝牙连接手机失败：${msg}`
-      }
-    } finally {
-      removeBleListListener?.()
-      removeBleListListener = null
-    }
-  }
-
-  /**
-   * Starts the local on-demand Phone Gyroscope Bridge (supports Bluetooth Tethering, Wi-Fi LAN, or USB adb reverse)
+   * Starts the local on-demand Phone Gyroscope Bridge (supports Wi-Fi LAN, Bluetooth Tethering, or USB adb reverse)
    * so any Android/iOS smartphone can drive the 3D cube's real-time gyroscope posture at 60Hz and report RTT latency.
    */
   async function startPhoneGyroBridge(): Promise<void> {
@@ -838,7 +668,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
 
   async function disconnect(): Promise<void> {
     stopVirtualSimulation()
-    stopBlePingLoop()
     blePickerVisible.value = false
     removeBleListListener?.()
     removeBleListListener = null
@@ -855,7 +684,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     connectionMode.value = 'none'
     deviceName.value = ''
     batteryLevel.value = null
-    phoneBleGyroActive.value = false
     errorMessage.value = ''
     statusNotice.value = ''
     if (wasBridge) {
@@ -896,9 +724,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     statusNotice,
     discoveredBleDevices,
     blePickerVisible,
-    blePickerMode,
     phoneBridgeInfo,
-    phoneBleGyroActive,
     latencyMetrics,
     cubies,
     facesGrid,
@@ -939,7 +765,6 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     stopVirtualSimulation,
     triggerManualMove,
     connectBluetooth,
-    connectBluetoothPhone,
     startPhoneGyroBridge,
     stopPhoneGyroBridge,
     selectDiscoveredBleDevice,

@@ -8,7 +8,7 @@ import type { AppRuntimeInfo } from '@/types/domain'
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '0.8.2',
+  version: '0.8.3',
   platform: 'linux',
   isElectron: false
 })
