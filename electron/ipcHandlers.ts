@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { App, Dialog, IpcMain, Shell } from 'electron'
+import { checkLinuxBluetoothStatus } from './bluetoothHelper'
 
 const ALLOWED_EXTERNAL_URLS = new Set([
   'https://github.com/Kidd-ing/CubeBase',
@@ -105,6 +106,10 @@ export function registerIpcHandlers(
       return { canceled: false, filePath: res.filePath }
     }
   )
+
+  ipcMain.handle('cubebase:check-bluetooth-status', async () => {
+    return checkLinuxBluetoothStatus()
+  })
 
   ipcMain.handle('cubebase:open-external', async (_event, url: string) => {
     if (!isAllowedExternalUrl(url)) {

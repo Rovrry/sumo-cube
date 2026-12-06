@@ -228,7 +228,7 @@ describe('UI component smoke tests', () => {
 
     const smartWrapper = mount(SmartCubeView, { global: { plugins: [pinia] } })
     expect(smartWrapper.text()).toContain('CubeBridge 智能魔方')
-    expect(smartWrapper.text()).toContain('GAN / CubeBridge')
+    expect(smartWrapper.text()).toContain('GAN Gen2')
     expect(smartWrapper.text()).toContain('魔域 MHC')
     expect(smartWrapper.text()).toContain('奇艺 QYSC')
     expect(smartWrapper.text()).toContain('54 色实时展开图')
@@ -237,6 +237,36 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).toContain('杜宇生 · 3.47s')
     expect(smartWrapper.text()).toContain('横屏 16:9')
     expect(smartWrapper.text()).toContain('竖屏 9:16')
+    expect(smartWrapper.text()).not.toContain('或打开 ESP32 CubeBridge 网关电源')
+    expect(smartWrapper.find('[data-testid="phone-test-panel"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="latency-monitor"]').exists()).toBe(true)
+
+    // Toggle smart cube connection tutorial panel
+    expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').exists()).toBe(false)
+    await smartWrapper.find('button[data-testid="toggle-guide-btn"]').trigger('click')
+    expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').text()).toContain('智能魔方连接使用教程')
+
+    // Clicking Connect Bluetooth when Bluetooth is OFF shows clear visible warning banner
+    window.cubebaseAPI = {
+      exportJsonFile: async () => ({ canceled: true }),
+      importJsonFile: async () => ({ canceled: true }),
+      exportBinaryFile: async () => ({ canceled: true }),
+      checkBluetoothStatus: async () => ({
+        available: false,
+        hasAdapter: true,
+        powered: false,
+        blocked: false,
+        message: '电脑蓝牙未开启：请先在系统设置 / 顶部状态栏打开蓝牙开关，然后再点击连接。'
+      }),
+      getAppInfo: async () => ({ appName: 'CubeBase Linux', version: '0.8.2', platform: 'linux', isElectron: true }),
+      openExternalUrl: async () => ({ ok: true })
+    }
+    await smartWrapper.find('button[data-testid="connect-ble-cube-btn"]').trigger('click')
+    await flushPromises()
+    expect(smartWrapper.find('[data-testid="smartcube-error-banner"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="smartcube-error-banner"]').text()).toContain('电脑蓝牙未开启')
+    delete window.cubebaseAPI
 
     // Connect virtual smart cube and send manual move
     smartStore.connectVirtualCube()

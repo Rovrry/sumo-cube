@@ -1,6 +1,13 @@
-import type { AppRuntimeInfo, BluetoothDeviceSummary, CubebaseElectronAPI } from '@/types/domain'
+import type {
+  AppRuntimeInfo,
+  BluetoothAdapterStatus,
+  BluetoothDeviceSummary,
+  CubebaseElectronAPI,
+  PhoneGyroBridgeInfo,
+  PhoneGyroPacket
+} from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.8.1'
+const WEB_FALLBACK_VERSION = '0.8.2'
 
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {
@@ -63,6 +70,45 @@ export const platformBridge: CubebaseElectronAPI = {
     return { canceled: false, filePath: link.download }
   },
 
+  async checkBluetoothStatus(): Promise<BluetoothAdapterStatus> {
+    if (window.cubebaseAPI?.checkBluetoothStatus) {
+      return window.cubebaseAPI.checkBluetoothStatus()
+    }
+    const navBt = (navigator as Navigator & { bluetooth?: { getAvailability?: () => Promise<boolean> } }).bluetooth
+    if (!navBt) {
+      return {
+        available: false,
+        hasAdapter: false,
+        powered: false,
+        blocked: false,
+        message: '当前环境不支持 Web Bluetooth，请使用 Linux 桌面版或开启系统蓝牙。'
+      }
+    }
+    if (typeof navBt.getAvailability === 'function') {
+      try {
+        const ok = await navBt.getAvailability()
+        if (!ok) {
+          return {
+            available: false,
+            hasAdapter: true,
+            powered: false,
+            blocked: false,
+            message: '电脑蓝牙未开启：请先打开系统蓝牙开关，然后再点击连接。'
+          }
+        }
+      } catch {
+        // Ignore browser availability error
+      }
+    }
+    return {
+      available: true,
+      hasAdapter: true,
+      powered: true,
+      blocked: false,
+      message: '蓝牙可用'
+    }
+  },
+
   onBluetoothDeviceList(listener: (devices: BluetoothDeviceSummary[]) => void) {
     if (window.cubebaseAPI?.onBluetoothDeviceList) {
       return window.cubebaseAPI.onBluetoothDeviceList(listener)
@@ -74,6 +120,27 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.selectBluetoothDevice) {
       await window.cubebaseAPI.selectBluetoothDevice(deviceId)
     }
+  },
+
+  async startPhoneGyroBridge(): Promise<PhoneGyroBridgeInfo> {
+    if (window.cubebaseAPI?.startPhoneGyroBridge) {
+      return window.cubebaseAPI.startPhoneGyroBridge()
+    }
+    throw new Error('手机陀螺仪本地服务仅在 Linux 桌面客户端中可用')
+  },
+
+  async stopPhoneGyroBridge(): Promise<PhoneGyroBridgeInfo> {
+    if (window.cubebaseAPI?.stopPhoneGyroBridge) {
+      return window.cubebaseAPI.stopPhoneGyroBridge()
+    }
+    return { running: false, protocol: 'https', port: 0, urls: [], adbCommand: '' }
+  },
+
+  onPhoneGyroPacket(listener: (packet: PhoneGyroPacket) => void) {
+    if (window.cubebaseAPI?.onPhoneGyroPacket) {
+      return window.cubebaseAPI.onPhoneGyroPacket(listener)
+    }
+    return () => {}
   },
 
   async getAppInfo(): Promise<AppRuntimeInfo> {

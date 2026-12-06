@@ -38,14 +38,14 @@ export const QIYI_AES_KEY = new Uint8Array([87, 177, 249, 171, 205, 90, 232, 167
 export const SMART_CUBE_PROFILES: readonly SmartCubeBrandProfile[] = [
   {
     id: 'gan-gen2',
-    label: 'GAN Gen2 / CubeBridge 网关',
-    shortLabel: 'GAN / CubeBridge',
+    label: 'GAN Gen2 蓝牙直连',
+    shortLabel: 'GAN Gen2',
     serviceUuid: '6e400001-b5a3-f393-e0a9-e50e24dc4179',
     notifyUuid: '28be4cb6-cd67-11e9-a32f-2a2ae2dbcce4',
     writeUuid: '28be4a4a-cd67-11e9-a32f-2a2ae2dbcce4',
     namePrefixes: ['GAN', 'MG', 'AiCube'],
     supportsGyro: true,
-    notes: '兼容 GAN 356 iCarry / i3 / 12ui 及 ESP32 CubeBridge 广播的 GAN356iCarry'
+    notes: '原生蓝牙直连 GAN 356 iCarry / i3 / 12ui（亦兼容 CubeBridge 广播协议）'
   },
   {
     id: 'moyu-mhc',

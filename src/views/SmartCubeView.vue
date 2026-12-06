@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
+  Activity,
+  AlertTriangle,
   Bluetooth,
   BluetoothConnected,
+  BookOpen,
   Camera,
   CheckCircle2,
   Compass,
+  Copy,
   Cpu,
   Download,
   Film,
@@ -13,8 +17,9 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Smartphone,
   Square,
-  Video,
+  Wifi,
   WifiOff,
   X
 } from 'lucide-vue-next'
@@ -39,10 +44,12 @@ import { formatTimerMs } from '@/core/cubeTimer'
 import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
+import { useUiStore } from '@/stores/uiStore'
 import { platformBridge } from '@/utils/platformBridge'
 
 const smartStore = useSmartCubeStore()
 const settingStore = useSettingStore()
+const uiStore = useUiStore()
 
 // Camera & 3D stage state
 const DEFAULT_YAW = -0.56
@@ -72,6 +79,9 @@ let rafId: number | null = null
 // MAC hint input for encrypted BLE cubes
 const showMacBox = ref(false)
 const macHint = ref('')
+
+// Connection tutorial toggle
+const showGuide = ref(false)
 
 // Custom draft editing toggle
 const showCustomEditor = ref(false)
@@ -362,6 +372,45 @@ function handleCancelExport(): void {
   exportAbortController?.abort()
 }
 
+async function handleConnectBluetoothCube(): Promise<void> {
+  await smartStore.connectBluetooth(macHint.value)
+  if (smartStore.errorMessage) {
+    uiStore.notify(smartStore.errorMessage, 'warning', 4800)
+  }
+}
+
+async function handleConnectBluetoothPhone(): Promise<void> {
+  await smartStore.connectBluetoothPhone()
+  if (smartStore.errorMessage) {
+    uiStore.notify(smartStore.errorMessage, 'warning', 4800)
+  } else if (smartStore.isConnected) {
+    uiStore.notify(`已蓝牙连接手机 ${smartStore.deviceName}，正在测算延迟`, 'success', 2600)
+  }
+}
+
+async function handleTogglePhoneBridge(): Promise<void> {
+  if (smartStore.phoneBridgeInfo.running) {
+    await smartStore.stopPhoneGyroBridge()
+    uiStore.notify('已关闭手机陀螺仪测试通道', 'info', 1800)
+    return
+  }
+  await smartStore.startPhoneGyroBridge()
+  if (smartStore.errorMessage) {
+    uiStore.notify(smartStore.errorMessage, 'warning', 4200)
+  } else {
+    uiStore.notify('手机陀螺仪测试通道已开启，请用手机浏览器访问下方地址', 'success', 3200)
+  }
+}
+
+async function copyText(text: string, label: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    uiStore.notify(`已复制${label}`, 'success', 1600)
+  } catch {
+    uiStore.notify('请手动选中复制', 'warning', 1800)
+  }
+}
+
 onMounted(() => {
   rafId = requestAnimationFrame(drawStageFrame)
 })
@@ -420,7 +469,7 @@ onUnmounted(() => {
                 </span>
               </div>
               <p class="text-[12px] text-[var(--text-muted)] mt-0.5">
-                多品牌 BLE 直连 + CubeBridge 网关兼容 · 54 色实时体态同步与高清复原视频离线导出
+                电脑蓝牙原生直连多品牌智能魔方（无需额外硬件） · 54 色实时体态同步与高清复原视频离线导出
               </p>
             </div>
           </div>
@@ -429,11 +478,23 @@ onUnmounted(() => {
           <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              data-testid="connect-ble-cube-btn"
               class="h-9 px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-              @click="smartStore.connectBluetooth(macHint)"
+              @click="handleConnectBluetoothCube"
             >
               <Bluetooth class="w-4 h-4" />
               连接蓝牙魔方
+            </button>
+
+            <button
+              type="button"
+              data-testid="connect-phone-ble-btn"
+              class="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] text-[12px] font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] transition-colors"
+              title="蓝牙连接附近手机以测试真实 BLE 延迟与陀螺仪数据"
+              @click="handleConnectBluetoothPhone"
+            >
+              <Smartphone class="w-3.5 h-3.5 text-[var(--accent)]" />
+              蓝牙连手机测延迟
             </button>
 
             <button
@@ -454,6 +515,21 @@ onUnmounted(() => {
             >
               <BluetoothConnected class="w-4 h-4" />
               启动虚拟智能魔方（无硬件测试）
+            </button>
+
+            <button
+              type="button"
+              data-testid="toggle-guide-btn"
+              class="h-9 px-3 rounded-xl border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              :class="
+                showGuide
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+              "
+              @click="showGuide = !showGuide"
+            >
+              <BookOpen class="w-3.5 h-3.5" />
+              连接使用教程
             </button>
 
             <button
@@ -495,13 +571,98 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <p
+        <div
           v-if="smartStore.errorMessage"
-          class="text-[12px] text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2"
+          data-testid="smartcube-error-banner"
+          role="alert"
+          class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-amber-800 dark:text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded-xl px-3.5 py-2.5"
         >
-          {{ smartStore.errorMessage }}
-        </p>
+          <div class="flex items-start gap-2 min-w-0">
+            <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+            <span class="leading-relaxed">{{ smartStore.errorMessage }}</span>
+          </div>
+          <button
+            type="button"
+            class="shrink-0 text-[11px] font-mono px-2.5 py-1 rounded-lg border border-amber-500/40 bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent)] inline-flex items-center gap-1"
+            @click="copyText('rfkill unblock bluetooth && bluetoothctl power on', '蓝牙开启命令')"
+          >
+            <Copy class="w-3 h-3" />
+            复制开启蓝牙命令
+          </button>
+        </div>
+
+        <div
+          v-if="smartStore.statusNotice"
+          class="flex items-start gap-2 text-[12px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3.5 py-2"
+        >
+          <CheckCircle2 class="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" />
+          <span class="leading-relaxed">{{ smartStore.statusNotice }}</span>
+        </div>
       </header>
+
+      <!-- Collapsible Smart Cube Connection Tutorial Panel -->
+      <section
+        v-if="showGuide"
+        data-testid="smartcube-guide-panel"
+        class="rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-5 flex flex-col gap-4"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <BookOpen class="w-4 h-4 text-[var(--accent)]" />
+            <h2 class="text-[15px] font-bold text-[var(--text-primary)]">智能魔方连接使用教程（Linux 蓝牙直连）</h2>
+          </div>
+          <button
+            type="button"
+            class="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1"
+            @click="showGuide = false"
+          >
+            <X class="w-4 h-4" />收起教程
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-[12px]">
+          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+            <div class="font-bold text-[var(--text-primary)]">第 1 步 · 打开电脑蓝牙并唤醒魔方</div>
+            <p class="text-[var(--text-secondary)] leading-relaxed">
+              <strong>无需 ESP32</strong>，电脑自带蓝牙或普通 USB 蓝牙适配器即可直连。先在 Linux 右上角打开蓝牙开关，然后<strong>随手转动魔方任意一面</strong>唤醒蓝牙广播。
+            </p>
+            <button
+              type="button"
+              class="mt-auto w-fit text-[11px] font-mono px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)] inline-flex items-center gap-1"
+              @click="copyText('sudo systemctl start bluetooth && bluetoothctl power on', '蓝牙启动命令')"
+            >
+              <Copy class="w-3 h-3" />复制启动蓝牙命令
+            </button>
+          </div>
+
+          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+            <div class="font-bold text-[var(--text-primary)]">第 2 步 · 核对是否需要 MAC 密钥</div>
+            <ul class="text-[var(--text-secondary)] space-y-1 leading-relaxed list-disc pl-4">
+              <li><strong>魔域 MHC / 奇艺 QY-QYSC</strong>：直接点「连接蓝牙魔方」即可，无需填 MAC。</li>
+              <li><strong>GAN Gen2 / 魔域 WCU_MY3</strong>：需点「MAC 密钥」填入魔方蓝牙 MAC 地址（可在终端执行 <code class="font-mono">bluetoothctl devices</code> 查看）。</li>
+            </ul>
+          </div>
+
+          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+            <div class="font-bold text-[var(--text-primary)]">第 3 步 · 对齐朝向与计时联动</div>
+            <p class="text-[var(--text-secondary)] leading-relaxed">
+              连接成功后，将魔方按<strong>绿面朝前、黄面朝上</strong>握持，点击「校准朝向」归零陀螺仪偏移。切换到「训练计时」后，转动第一步将自动起表、六面复原自动停表并支持导出视频。
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+            <div class="font-bold text-[var(--text-primary)]">第 4 步 · 无魔方怎么测试陀螺仪与延迟？</div>
+            <p class="text-[var(--text-secondary)] leading-relaxed">
+              ① 点「蓝牙连手机测延迟」直连手机测 BLE RTT 毫秒延迟；② 点下方「开启手机陀螺仪通道」，手机浏览器打开地址即可 60Hz 真机旋转驱动 3D 魔方并实时查看延迟与帧率；③ 或点「启动虚拟智能魔方」测试世界纪录复原。
+            </p>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-[11.5px] text-[var(--text-secondary)] flex flex-wrap gap-x-6 gap-y-1">
+          <span><strong>搜不到魔方？</strong> 确认魔方未休眠（转一下）、且未在手机 App 上保持占用连接。</span>
+          <span><strong>连上后转动无反应？</strong> GAN / 魔域 MY3 请核对「MAC 密钥」格式为 <code class="font-mono">AA:BB:CC:DD:EE:FF</code>。</span>
+        </div>
+      </section>
 
       <!-- Main 2-Column Studio Body -->
       <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_430px] gap-4 items-start">
@@ -586,6 +747,16 @@ onUnmounted(() => {
                   <span>Roll {{ deg(smartStore.calibratedGyro.roll) }}</span>
                 </div>
                 <div
+                  v-if="smartStore.latencyMetrics.sampleCount > 0"
+                  class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-[var(--bg-surface)] text-[11px] font-mono text-emerald-600 dark:text-emerald-400 w-fit"
+                >
+                  <Activity class="w-3 h-3" />
+                  <span v-if="smartStore.latencyMetrics.currentMs !== null">
+                    延迟 {{ smartStore.latencyMetrics.currentMs }} ms（均 {{ smartStore.latencyMetrics.avgMs }} ms）
+                  </span>
+                  <span>{{ smartStore.latencyMetrics.sampleRateHz }} Hz</span>
+                </div>
+                <div
                   v-if="smartStore.isSimulating || smartStore.simElapsedMs > 0"
                   class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono font-bold text-[var(--text-primary)] w-fit"
                 >
@@ -666,6 +837,129 @@ onUnmounted(() => {
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Phone Bluetooth & Real Gyroscope Latency Testbench -->
+          <div
+            data-testid="phone-test-panel"
+            class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <Smartphone class="w-4 h-4 text-[var(--accent)]" />
+                <h3 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                  手机蓝牙联调 · 陀螺仪跟踪与实时延迟测试（无魔方实测）
+                </h3>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] text-[11.5px] font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)]"
+                  @click="handleConnectBluetoothPhone"
+                >
+                  <Bluetooth class="w-3.5 h-3.5 text-[var(--accent)]" />
+                  蓝牙连接手机（测 BLE 延迟）
+                </button>
+                <button
+                  type="button"
+                  data-testid="toggle-phone-bridge-btn"
+                  class="h-8 px-3 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  :class="
+                    smartStore.phoneBridgeInfo.running
+                      ? 'bg-rose-600 text-white hover:opacity-90'
+                      : 'bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] hover:opacity-90'
+                  "
+                  @click="handleTogglePhoneBridge"
+                >
+                  <Wifi class="w-3.5 h-3.5" />
+                  {{ smartStore.phoneBridgeInfo.running ? '停止手机陀螺仪通道' : '开启手机真机陀螺仪通道' }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Real-Time Latency & Sampling Telemetry Grid -->
+            <div data-testid="latency-monitor" class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                <div class="text-[10.5px] text-[var(--text-muted)]">当前延迟 (RTT)</div>
+                <div class="font-mono text-[15px] font-bold text-[var(--accent)] mt-0.5">
+                  {{ smartStore.latencyMetrics.currentMs !== null ? `${smartStore.latencyMetrics.currentMs} ms` : '-- ms' }}
+                </div>
+              </div>
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                <div class="text-[10.5px] text-[var(--text-muted)]">平均延迟</div>
+                <div class="font-mono text-[15px] font-bold text-[var(--text-primary)] mt-0.5">
+                  {{ smartStore.latencyMetrics.avgMs !== null ? `${smartStore.latencyMetrics.avgMs} ms` : '-- ms' }}
+                </div>
+              </div>
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                <div class="text-[10.5px] text-[var(--text-muted)]">最小 / 最大</div>
+                <div class="font-mono text-[13px] font-semibold text-[var(--text-primary)] mt-1">
+                  {{
+                    smartStore.latencyMetrics.minMs !== null
+                      ? `${smartStore.latencyMetrics.minMs} / ${smartStore.latencyMetrics.maxMs} ms`
+                      : '-- / --'
+                  }}
+                </div>
+              </div>
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+                <div class="text-[10.5px] text-[var(--text-muted)]">延迟抖动 (Jitter)</div>
+                <div class="font-mono text-[15px] font-bold text-[var(--text-primary)] mt-0.5">
+                  {{ smartStore.latencyMetrics.jitterMs !== null ? `${smartStore.latencyMetrics.jitterMs} ms` : '-- ms' }}
+                </div>
+              </div>
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 flex items-center justify-between gap-1">
+                <div>
+                  <div class="text-[10.5px] text-[var(--text-muted)]">采样频率</div>
+                  <div class="font-mono text-[15px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {{ smartStore.latencyMetrics.sampleRateHz }} Hz
+                  </div>
+                </div>
+                <button
+                  v-if="smartStore.latencyMetrics.sampleCount > 0"
+                  type="button"
+                  class="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--accent)]"
+                  title="清空延迟统计"
+                  @click="smartStore.resetLatencyStats()"
+                >
+                  清零
+                </button>
+              </div>
+            </div>
+
+            <!-- Phone Bridge URLs (shown when active) -->
+            <div
+              v-if="smartStore.phoneBridgeInfo.running"
+              class="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 flex flex-col gap-2 text-[12px]"
+            >
+              <div class="font-semibold text-[var(--text-primary)]">
+                请用手机浏览器打开以下任一地址（首次打开本地 HTTPS 证书点「高级 → 继续访问」即可授权手机陀螺仪）：
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <div
+                  v-for="u in smartStore.phoneBridgeInfo.urls"
+                  :key="u"
+                  class="inline-flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--text-primary)]"
+                >
+                  <span class="select-all">{{ u }}</span>
+                  <button
+                    type="button"
+                    class="text-[11px] text-[var(--accent)] hover:underline inline-flex items-center gap-0.5"
+                    @click="copyText(u, '手机访问地址')"
+                  >
+                    <Copy class="w-3 h-3" />复制
+                  </button>
+                </div>
+              </div>
+              <div class="text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-2">
+                <span>支持通过<strong>手机蓝牙网络共享</strong>、同一 Wi-Fi，或 USB 线执行：</span>
+                <code class="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] font-mono text-[11px]">{{ smartStore.phoneBridgeInfo.adbCommand }}</code>
+                <span>后手机访问 <code class="font-mono">https://127.0.0.1:{{ smartStore.phoneBridgeInfo.port }}</code></span>
+              </div>
+            </div>
+
+            <p v-else class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+              说明：点击<strong>「蓝牙连接手机」</strong>可直接与附近手机建立 BLE 链路并持续测算蓝牙延迟（若手机运行 nRF Connect / LightBlue 等 BLE 外设应用向 NUS <code class="font-mono">6e400001</code> 或 <code class="font-mono">0xFFE0</code> 发送 JSON/CSV 欧拉角，也可直接驱动陀螺仪）；若要免装 App 直接用手机硬件陀螺仪实时旋转上方 3D 魔方，请点击<strong>「开启手机真机陀螺仪通道」</strong>。
+            </p>
           </div>
         </div>
 
@@ -976,9 +1270,10 @@ onUnmounted(() => {
       <div class="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl flex flex-col gap-3">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <Video class="w-4 h-4 text-[var(--accent)] hidden" />
             <Bluetooth class="w-4 h-4 text-[var(--accent)]" />
-            <h3 class="text-[14px] font-semibold text-[var(--text-primary)]">选择附近的蓝牙智能魔方</h3>
+            <h3 class="text-[14px] font-semibold text-[var(--text-primary)]">
+              {{ smartStore.blePickerMode === 'phone' ? '选择附近的蓝牙手机（测延迟与陀螺仪）' : '选择附近的蓝牙智能魔方' }}
+            </h3>
           </div>
           <button
             type="button"
@@ -990,7 +1285,11 @@ onUnmounted(() => {
         </div>
 
         <p class="text-[12px] text-[var(--text-muted)]">
-          请转动智能魔方唤醒蓝牙广播，或打开 ESP32 CubeBridge 网关电源。
+          {{
+            smartStore.blePickerMode === 'phone'
+              ? '请确保手机已开启蓝牙并靠近电脑，点击手机名称建立 BLE 连接并实时测量往返延迟。'
+              : '请转动智能魔方唤醒蓝牙广播，保持魔方靠近电脑。'
+          }}
         </p>
 
         <div class="max-h-60 overflow-y-auto flex flex-col gap-1.5">

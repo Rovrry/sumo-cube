@@ -173,6 +173,32 @@ export interface BluetoothDeviceSummary {
   deviceName: string
 }
 
+export interface BluetoothAdapterStatus {
+  available: boolean
+  hasAdapter: boolean
+  powered: boolean
+  blocked: boolean
+  adapterName?: string
+  message: string
+}
+
+export interface PhoneGyroBridgeInfo {
+  running: boolean
+  protocol: 'https' | 'http'
+  port: number
+  urls: string[]
+  adbCommand: string
+}
+
+export interface PhoneGyroPacket {
+  alpha: number
+  beta: number
+  gamma: number
+  move?: string
+  rttMs?: number
+  receivedAt: number
+}
+
 export interface CubebaseElectronAPI {
   exportJsonFile: (suggestedName: string, content: string) => Promise<{ canceled: boolean; filePath?: string }>
   importJsonFile: () => Promise<{ canceled: boolean; content?: string; fileName?: string }>
@@ -181,8 +207,12 @@ export interface CubebaseElectronAPI {
     data: Uint8Array,
     extension: 'webm' | 'mp4'
   ) => Promise<{ canceled: boolean; filePath?: string }>
+  checkBluetoothStatus?: () => Promise<BluetoothAdapterStatus>
   onBluetoothDeviceList?: (listener: (devices: BluetoothDeviceSummary[]) => void) => () => void
   selectBluetoothDevice?: (deviceId: string) => Promise<void>
+  startPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
+  stopPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
+  onPhoneGyroPacket?: (listener: (packet: PhoneGyroPacket) => void) => () => void
   getAppInfo: () => Promise<AppRuntimeInfo>
   openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
 }

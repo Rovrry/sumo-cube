@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron'
 import { isAllowedExternalUrl, registerIpcHandlers } from './ipcHandlers'
+import { PhoneGyroBridgeServer } from './phoneGyroServer'
 
 const isDev = !app.isPackaged && Boolean(process.env.VITE_DEV_SERVER_URL || process.env.NODE_ENV === 'development')
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173'
@@ -10,6 +11,7 @@ app.commandLine.appendSwitch('enable-experimental-web-platform-features')
 
 let mainWindow: BrowserWindow | null = null
 let pendingBluetoothCallback: ((deviceId: string) => void) | null = null
+const phoneGyroServer = new PhoneGyroBridgeServer()
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -75,6 +77,7 @@ function createMainWindow(): BrowserWindow {
       pendingBluetoothCallback('')
       pendingBluetoothCallback = null
     }
+    void phoneGyroServer.stop()
   })
 
   if (isDev) {
@@ -119,6 +122,16 @@ app.whenReady().then(() => {
       pendingBluetoothCallback = null
       cb(String(deviceId || ''))
     }
+  })
+  ipcMain.handle('cubebase:phone-gyro-start', async () => {
+    return phoneGyroServer.start((packet) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('cubebase:phone-gyro-packet', packet)
+      }
+    })
+  })
+  ipcMain.handle('cubebase:phone-gyro-stop', async () => {
+    return phoneGyroServer.stop()
   })
   mainWindow = createMainWindow()
 

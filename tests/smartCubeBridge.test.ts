@@ -20,6 +20,11 @@ import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
 import { applyMoveToCubies, createSolvedCubies, isCubiesSolved } from '@/core/cube3dEngine'
 import { expandFormulaMoves } from '@/core/cubeSimulator'
 import {
+  computeLatencyMetrics,
+  deviceOrientationToEuler,
+  parsePhoneBleGyroPayload
+} from '@/core/phoneGyroProtocol'
+import {
   buildSolveTimeline,
   computeVideoCanvasLayout,
   getVideoDimensions
@@ -168,5 +173,47 @@ describe('solveVideoExporter timeline & layout engine', () => {
     for (let i = 1; i < tl1x.segments.length; i++) {
       expect(tl1x.segments[i].startMs).toBeGreaterThanOrEqual(tl1x.segments[i - 1].endMs)
     }
+  })
+})
+
+describe('phoneGyroProtocol (phone BLE gyro parser & latency telemetry)', () => {
+  it('converts DeviceOrientation degrees to continuous radians and parses JSON, CSV, and binary payloads', () => {
+    const neutral = deviceOrientationToEuler(0, 45, 0)
+    expect(neutral.yaw).toBeCloseTo(0, 5)
+    expect(neutral.pitch).toBeCloseTo(0, 5)
+    expect(neutral.roll).toBeCloseTo(0, 5)
+
+    const enc = new TextEncoder()
+    const jsonSample = parsePhoneBleGyroPayload(
+      enc.encode(JSON.stringify({ alpha: 90, beta: 60, gamma: -15, rttMs: 14.5, move: "R'" }))
+    )
+    expect(jsonSample).not.toBeNull()
+    expect(jsonSample!.posture.yaw).toBeCloseTo(Math.PI / 2, 3)
+    expect(jsonSample!.latencyMs).toBe(14.5)
+    expect(jsonSample!.move).toBe("R'")
+
+    const csvSample = parsePhoneBleGyroPayload(enc.encode('45,-30,15'))
+    expect(csvSample).not.toBeNull()
+    expect(csvSample!.posture.yaw).toBeCloseTo(Math.PI / 4, 3)
+
+    const binBuf = new ArrayBuffer(12)
+    const f32 = new Float32Array(binBuf)
+    f32[0] = 0.5
+    f32[1] = -0.25
+    f32[2] = 0.1
+    const binSample = parsePhoneBleGyroPayload(new Uint8Array(binBuf))
+    expect(binSample).not.toBeNull()
+    expect(binSample!.posture.yaw).toBeCloseTo(0.5, 4)
+    expect(binSample!.posture.pitch).toBeCloseTo(-0.25, 4)
+  })
+
+  it('computes RTT current/avg/min/max/jitter and sampling rate Hz accurately', () => {
+    const metrics = computeLatencyMetrics([10, 14, 12, 16], [1000, 1020, 1040, 1060])
+    expect(metrics.currentMs).toBe(16)
+    expect(metrics.avgMs).toBe(13)
+    expect(metrics.minMs).toBe(10)
+    expect(metrics.maxMs).toBe(16)
+    expect(metrics.jitterMs).toBe(3.3)
+    expect(metrics.sampleRateHz).toBe(50)
   })
 })
