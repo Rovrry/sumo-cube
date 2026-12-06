@@ -30,6 +30,7 @@ const UI_FONT_SIZE_KEY = 'cubebase-ui-font-size'
 const FORMULA_FONT_SIZE_KEY = 'cubebase-formula-font-size'
 const FONT_FAMILY_KEY = 'cubebase-font-family'
 const LOCALE_KEY = 'cubebase-locale'
+const SIDEBAR_COLLAPSED_KEY = 'cubebase-sidebar-collapsed'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
@@ -123,6 +124,9 @@ export const useSettingStore = defineStore('setting', () => {
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
   const detailPaneWidth = ref<number>(readStoredWidth())
   const detailExpanded = ref<boolean>(false)
+  const sidebarCollapsed = ref<boolean>(
+    typeof localStorage !== 'undefined' ? localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true' : false
+  )
   const cube3dSpeed = ref<number>(readStoredNumber(CUBE3D_SPEED_KEY, 0.25, 2.5, 1.0))
   const cube3dZoom = ref<number>(readStoredNumber(CUBE3D_ZOOM_KEY, 0.6, 1.8, 1.0))
   const cube3dStageSize = ref<Cube3dStageSize>(readStored(CUBE3D_STAGE_KEY, VALID_STAGES, 'md'))
@@ -207,6 +211,13 @@ export const useSettingStore = defineStore('setting', () => {
 
   function toggleDetailExpanded(force?: boolean) {
     detailExpanded.value = typeof force === 'boolean' ? force : !detailExpanded.value
+  }
+
+  function toggleSidebarCollapsed(force?: boolean) {
+    sidebarCollapsed.value = typeof force === 'boolean' ? force : !sidebarCollapsed.value
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed.value))
+    }
   }
 
   function setCube3dSpeed(speed: number) {
@@ -336,6 +347,7 @@ export const useSettingStore = defineStore('setting', () => {
     graphicScale,
     detailPaneWidth,
     detailExpanded,
+    sidebarCollapsed,
     cube3dSpeed,
     cube3dZoom,
     cube3dStageSize,
@@ -354,6 +366,7 @@ export const useSettingStore = defineStore('setting', () => {
     setGraphicScale,
     setDetailPaneWidth,
     toggleDetailExpanded,
+    toggleSidebarCollapsed,
     setCube3dSpeed,
     setCube3dZoom,
     setCube3dStageSize,

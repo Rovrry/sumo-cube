@@ -12,6 +12,7 @@ import {
   Info,
   Layers,
   Moon,
+  PanelLeftClose,
   Plus,
   Search,
   Settings,
@@ -252,30 +253,31 @@ function toggleThemeMode() {
 
 <template>
   <aside
-    class="cb-glass-sidebar flex h-full w-64 shrink-0 flex-col border-r"
+    class="cb-glass-sidebar flex h-full w-[252px] shrink-0 flex-col border-r"
     style="border-color: var(--border-subtle)"
   >
-    <!-- Brand + Single Clean Theme Icon Toggle -->
-    <div class="flex items-center justify-between border-b px-4 py-3.5">
-      <div class="flex items-center gap-2.5">
+    <!-- macOS 52px Sidebar Top Header Bar -->
+    <div class="flex h-[52px] shrink-0 items-center justify-between border-b px-3.5" style="border-color: var(--border-subtle)">
+      <div class="flex min-w-0 items-center gap-2.5">
         <div
-          class="flex h-8 w-8 items-center justify-center rounded-lg shadow-sm transition-colors"
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-sm transition-colors"
           style="background: var(--accent); color: var(--accent-fg, #ffffff)"
         >
-          <Layers class="h-4 w-4" />
+          <Layers class="h-3.5 w-3.5" />
         </div>
-        <div>
-          <div class="text-sm font-bold leading-tight" style="color: var(--text-primary)">CubeBase</div>
-          <div class="text-[11px] leading-tight" style="color: var(--text-muted)">{{ t('brand.subtitle') }}</div>
+        <div class="min-w-0">
+          <div class="truncate text-[13.5px] font-semibold tracking-tight leading-tight" style="color: var(--text-primary)">CubeBase</div>
+          <div class="truncate text-[10.5px] leading-tight" style="color: var(--text-muted)">{{ t('brand.subtitle') }}</div>
         </div>
       </div>
 
-      <div class="flex items-center gap-1">
+      <div class="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           data-testid="sidebar-locale-toggle"
-          class="rounded-lg border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-          style="border-color: var(--border-subtle); color: var(--text-secondary)"
+          :aria-label="t('nav.switchLang')"
+          class="flex h-7 min-w-[28px] items-center justify-center rounded-md px-1.5 font-mono text-[10.5px] font-semibold transition-colors hover:bg-[var(--bg-hover)]"
+          style="color: var(--text-secondary)"
           :title="t('nav.switchLang')"
           @click="toggleLocale"
         >
@@ -285,31 +287,41 @@ function toggleThemeMode() {
         <button
           type="button"
           data-testid="sidebar-theme-toggle"
-          class="rounded-lg p-1.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          :aria-label="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
+          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           :title="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
           style="color: var(--text-secondary)"
           @click="toggleThemeMode"
         >
           <Transition name="cb-icon-spin" mode="out-in">
-            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="h-4 w-4" />
-            <Moon v-else key="moon" class="h-4 w-4" />
+            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="h-3.5 w-3.5" />
+            <Moon v-else key="moon" class="h-3.5 w-3.5" />
           </Transition>
+        </button>
+
+        <button
+          type="button"
+          data-testid="sidebar-collapse-btn"
+          :aria-label="isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
+          :title="isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
+          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+          style="color: var(--text-secondary)"
+          @click="settings.toggleSidebarCollapsed(true)"
+        >
+          <PanelLeftClose class="h-3.5 w-3.5" />
         </button>
       </div>
     </div>
 
-    <!-- Prominent Primary Workspace Switcher (Algorithm Library / Speedcubing Timer / Smart Cube) -->
+    <!-- Primary Workspace Segmented Switcher (Apple HIG: Calm Segmented Navigation) -->
     <div class="px-3 pt-3">
-      <div
-        class="grid grid-cols-3 gap-1 rounded-xl border p-1"
-        style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
-      >
+      <div class="cb-segmented grid grid-cols-3 gap-0.5">
         <button
           type="button"
           data-testid="primary-nav-library"
-          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition-all"
-          :class="route.path === '/' ? 'cb-btn-primary shadow-sm' : ''"
-          :style="route.path === '/' ? undefined : { color: 'var(--text-secondary)' }"
+          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] py-1.5 text-[11px] font-medium transition-all"
+          :class="route.path === '/' ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
+          :style="route.path === '/' ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
           @click="router.push('/')"
         >
           <BookOpen class="h-3.5 w-3.5 shrink-0" />
@@ -318,9 +330,9 @@ function toggleThemeMode() {
         <button
           type="button"
           data-testid="primary-nav-timer"
-          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition-all"
-          :class="route.path === '/timer' ? 'cb-btn-primary shadow-sm' : ''"
-          :style="route.path === '/timer' ? undefined : { color: 'var(--text-secondary)' }"
+          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] py-1.5 text-[11px] font-medium transition-all"
+          :class="route.path === '/timer' ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
+          :style="route.path === '/timer' ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
           @click="router.push('/timer')"
         >
           <Timer class="h-3.5 w-3.5 shrink-0" />
@@ -329,31 +341,31 @@ function toggleThemeMode() {
         <button
           type="button"
           data-testid="primary-nav-smart-cube"
-          class="relative inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition-all"
-          :class="route.path === '/smart-cube' ? 'cb-btn-primary shadow-sm' : ''"
-          :style="route.path === '/smart-cube' ? undefined : { color: 'var(--text-secondary)' }"
+          class="relative inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] py-1.5 text-[11px] font-medium transition-all"
+          :class="route.path === '/smart-cube' ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
+          :style="route.path === '/smart-cube' ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
           @click="router.push('/smart-cube')"
         >
           <Cpu class="h-3.5 w-3.5 shrink-0" />
           <span>{{ t('nav.smartCube') }}</span>
           <span
             v-if="smartCube.isConnected"
-            class="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            class="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500"
             :title="isEn ? 'Smart Cube Connected' : '智能魔方已连接'"
           />
         </button>
       </div>
     </div>
 
-    <!-- Cube Mode Switcher -->
-    <div class="px-3 pt-2.5">
-      <div class="grid grid-cols-3 gap-1 rounded-lg p-1" style="background: var(--bg-surface-muted)">
+    <!-- Cube Mode Segmented Control -->
+    <div class="px-3 pt-2">
+      <div class="cb-segmented grid grid-cols-3 gap-0.5">
         <button
           v-for="m in ALL_MODES"
           :key="m"
           type="button"
-          class="rounded-md py-1.5 text-xs font-semibold transition-all"
-          :class="modeStore.currentMode === m ? 'cb-glass-active-tab' : ''"
+          class="rounded-[7px] py-1 text-[11.5px] font-medium transition-all"
+          :class="modeStore.currentMode === m ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
           :style="modeStore.currentMode === m ? undefined : { color: 'var(--text-muted)' }"
           @click="switchMode(m)"
         >
@@ -362,28 +374,29 @@ function toggleThemeMode() {
       </div>
     </div>
 
-    <!-- Global Search Button -->
+    <!-- Spotlight-style Search Field Trigger -->
     <div class="px-3 pt-2.5">
       <button
         type="button"
-        class="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs transition-colors"
-        style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-muted)"
+        class="flex h-8 w-full items-center justify-between rounded-lg border px-2.5 text-xs transition-colors hover:border-[var(--border-strong)]"
+        style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-muted)"
         @click="ui.searchOpen = true"
       >
-        <span class="inline-flex items-center gap-2"><Search class="h-3.5 w-3.5" />{{ t('nav.searchPlaceholder') }}</span>
-        <kbd class="rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: var(--border-strong)">Ctrl K</kbd>
+        <span class="inline-flex items-center gap-2 truncate"><Search class="h-3.5 w-3.5 shrink-0" />{{ t('nav.searchPlaceholder') }}</span>
+        <kbd class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: var(--border-subtle); background: var(--bg-surface-muted)">Ctrl K</kbd>
       </button>
     </div>
 
-    <!-- Scrollable Modules Tree + Sets -->
-    <div class="cb-scroll mt-3 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+    <!-- Scrollable macOS Finder-style Sidebar Tree -->
+    <div class="cb-scroll mt-3.5 flex-1 space-y-5 overflow-y-auto px-2.5 pb-4">
       <!-- Modules & Folders -->
       <div>
-        <div class="mb-1.5 flex items-center justify-between px-1">
-          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">{{ t('nav.systems') }}</span>
+        <div class="mb-1 flex items-center justify-between px-2">
+          <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-muted)">{{ t('nav.systems') }}</span>
           <button
             type="button"
-            class="rounded p-0.5 transition-colors hover:bg-black/5"
+            :aria-label="t('nav.newModule')"
+            class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
             :title="t('nav.newModule')"
             style="color: var(--text-muted)"
             @click="openCreateModule"
@@ -392,22 +405,17 @@ function toggleThemeMode() {
           </button>
         </div>
 
-        <div v-if="sidebarEntries.length === 0" class="rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
+        <div v-if="sidebarEntries.length === 0" class="mx-1 rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
           {{ t('nav.emptyModules') }}
         </div>
 
-        <div class="space-y-1.5">
+        <div class="space-y-0.5">
           <template v-for="entry in sidebarEntries" :key="entry.kind === 'folder' ? `folder-${entry.name}` : `mod-${entry.module.id}`">
-            <!-- Collapsible Folder (e.g. CFOP containing F2L / OLL / PLL) -->
-            <div
-              v-if="entry.kind === 'folder'"
-              data-testid="sidebar-folder"
-              class="rounded-xl border p-1.5 transition-colors"
-              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
-            >
+            <!-- Collapsible Folder (macOS Clean Disclosure Group) -->
+            <div v-if="entry.kind === 'folder'" data-testid="sidebar-folder" class="py-0.5">
               <button
                 type="button"
-                class="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                class="cb-sidebar-row flex w-full items-center justify-between px-2 py-1.5 text-left"
                 @click="toggleFolder(entry.name)"
               >
                 <div class="flex min-w-0 items-center gap-2">
@@ -416,34 +424,23 @@ function toggleThemeMode() {
                     :class="expandedFolders[entry.name] ? 'rotate-90' : ''"
                     style="color: var(--text-muted)"
                   />
-                  <FolderOpen v-if="expandedFolders[entry.name]" class="h-4 w-4 shrink-0" style="color: var(--accent)" />
-                  <Folder v-else class="h-4 w-4 shrink-0" style="color: var(--accent)" />
-                  <span class="truncate text-sm font-semibold" style="color: var(--text-primary)">{{ entry.name }}</span>
+                  <FolderOpen v-if="expandedFolders[entry.name]" class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
+                  <Folder v-else class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
+                  <span class="truncate text-[13px] font-semibold" style="color: var(--text-primary)">{{ entry.name }}</span>
                 </div>
                 <span class="text-[11px] font-medium tabular-nums" style="color: var(--text-muted)">
                   {{ getFolderProgress(entry.modules).mastered }}/{{ getFolderProgress(entry.modules).total }}
                 </span>
               </button>
 
-              <!-- Folder Aggregate Progress Bar -->
-              <div class="mx-2 mb-1.5 mt-0.5 h-1 overflow-hidden rounded-full" style="background: var(--border-subtle)">
-                <div
-                  class="h-full rounded-full transition-all duration-300"
-                  :style="{
-                    width: `${getFolderProgress(entry.modules).percent}%`,
-                    backgroundColor: 'var(--accent)'
-                  }"
-                />
-              </div>
-
-              <!-- Nested Sub-Modules (F2L, OLL, PLL) with Smooth Grid Accordion -->
+              <!-- Nested Sub-Modules (F2L, OLL, PLL) -->
               <div class="cb-accordion-grid" :data-open="expandedFolders[entry.name] ? 'true' : 'false'">
                 <div class="cb-accordion-inner">
-                  <div class="mt-1 space-y-1 pl-3">
+                  <div class="mt-0.5 space-y-0.5 pl-4">
                     <div
                       v-for="mod in entry.modules"
                       :key="mod.id"
-                      class="group rounded-lg px-2.5 py-1.5 transition-colors"
+                      class="cb-sidebar-row group px-2.5 py-1.5"
                       :style="
                         route.path === '/' && library.selectedModuleId === mod.id
                           ? { background: 'var(--accent-soft)' }
@@ -454,9 +451,10 @@ function toggleThemeMode() {
                         <div class="flex min-w-0 items-center gap-2">
                           <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
                           <span
-                            class="truncate text-xs font-semibold"
+                            class="truncate text-[12.5px] font-medium"
                             :style="{
-                              color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
+                              color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)',
+                              fontWeight: route.path === '/' && library.selectedModuleId === mod.id ? 600 : 500
                             }"
                           >
                             {{ entityName(mod.name) }}
@@ -476,7 +474,7 @@ function toggleThemeMode() {
                           </button>
                         </div>
                       </div>
-                      <div class="mt-1 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                      <div class="mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
                         <div
                           class="h-full rounded-full transition-all duration-300"
                           :style="{
@@ -491,23 +489,24 @@ function toggleThemeMode() {
               </div>
             </div>
 
-            <!-- Standalone Top-Level Module (e.g. 层先法 / Custom Modules) -->
+            <!-- Standalone Top-Level Module (macOS Clean Row) -->
             <div
               v-else
-              class="group rounded-xl border px-3 py-2 transition-colors"
+              class="cb-sidebar-row group px-2.5 py-1.5"
               :style="
                 route.path === '/' && library.selectedModuleId === entry.module.id
-                  ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
-                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+                  ? { background: 'var(--accent-soft)' }
+                  : undefined
               "
             >
               <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(entry.module.id!)">
                 <div class="flex min-w-0 items-center gap-2">
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: entry.module.color }" />
+                  <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: entry.module.color }" />
                   <span
-                    class="truncate text-sm font-semibold"
+                    class="truncate text-[13px]"
                     :style="{
-                      color: route.path === '/' && library.selectedModuleId === entry.module.id ? 'var(--accent)' : 'var(--text-primary)'
+                      color: route.path === '/' && library.selectedModuleId === entry.module.id ? 'var(--accent)' : 'var(--text-primary)',
+                      fontWeight: route.path === '/' && library.selectedModuleId === entry.module.id ? 600 : 500
                     }"
                   >
                     {{ entityName(entry.module.name) }}
@@ -537,7 +536,7 @@ function toggleThemeMode() {
                 </div>
               </div>
 
-              <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+              <div class="mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
                 <div
                   class="h-full rounded-full transition-all duration-300"
                   :style="{
@@ -553,11 +552,12 @@ function toggleThemeMode() {
 
       <!-- State Sets for Active Module -->
       <div v-if="library.selectedModuleId">
-        <div class="mb-1.5 flex items-center justify-between px-1">
-          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">{{ t('nav.sets') }}</span>
+        <div class="mb-1 flex items-center justify-between px-2">
+          <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-muted)">{{ t('nav.sets') }}</span>
           <button
             type="button"
-            class="rounded p-0.5 transition-colors hover:bg-black/5"
+            :aria-label="t('nav.newSet')"
+            class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
             :title="t('nav.newSet')"
             style="color: var(--text-muted)"
             @click="openCreateSet"
@@ -570,7 +570,7 @@ function toggleThemeMode() {
           <div
             v-for="setItem in activeModuleSets"
             :key="setItem.id"
-            class="group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors"
+            class="cb-sidebar-row group flex cursor-pointer items-center justify-between px-2.5 py-1.5 text-[12.5px]"
             :style="
               route.path === '/' && library.selectedSetId === setItem.id
                 ? { background: 'var(--bg-hover)', color: 'var(--text-primary)', fontWeight: 600 }
@@ -607,25 +607,28 @@ function toggleThemeMode() {
       </div>
     </div>
 
-    <!-- Bottom Nav (Secondary Utility Pages) -->
-    <div class="space-y-1 border-t p-2.5">
+    <!-- Bottom Utility Footer -->
+    <div class="space-y-0.5 border-t px-2.5 py-2" style="border-color: var(--border-subtle)">
       <button
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
+        class="cb-sidebar-row flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium"
         :style="route.path === '/settings' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
         @click="router.push('/settings')"
       >
-        <Settings class="h-4 w-4" />
-        <span>{{ t('nav.settings') }}</span>
+        <span class="inline-flex min-w-0 items-center gap-2 truncate">
+          <Settings class="h-3.5 w-3.5 shrink-0" />
+          <span class="truncate">{{ t('nav.settings') }}</span>
+        </span>
+        <kbd class="shrink-0 font-mono text-[10px] opacity-65">Ctrl ,</kbd>
       </button>
       <button
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
+        class="cb-sidebar-row flex w-full items-center gap-2 px-2.5 py-1.5 text-xs font-medium"
         :style="route.path === '/about' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
         @click="router.push('/about')"
       >
-        <Info class="h-4 w-4" />
-        <span>{{ t('nav.about') }}</span>
+        <Info class="h-3.5 w-3.5 shrink-0" />
+        <span class="truncate">{{ t('nav.about') }}</span>
       </button>
     </div>
 

@@ -23,6 +23,23 @@
     box-sizing: border-box;
     border-color: var(--border-subtle);
   }
+
+  /* Apple macOS-style Accessible Keyboard Focus Ring (focus-and-selection.md) */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2.5px solid var(--focus-ring, var(--accent));
+    outline-offset: 2px;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline-offset: 0;
+  }
 }
 
 .cb-app-shell {
@@ -39,25 +56,57 @@
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  transition: border-color 140ms ease, background-color 160ms ease;
+  transition: border-color 140ms ease, background-color 160ms ease, box-shadow 150ms ease;
+}
+
+/* macOS System Settings Inset Grouped Preference Container */
+.cb-pref-group {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+/* macOS Unified Segmented Control Track */
+.cb-segmented {
+  background-color: var(--bg-surface-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+/* macOS Pane Header Toolbar */
+.cb-toolbar {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .cb-glass-modal {
   background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-modal);
 }
 
 .cb-glass-pill {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-muted);
   border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-card);
 }
 
 .cb-glass-active-tab {
   background-color: var(--bg-surface);
-  color: var(--accent);
-  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-segmented);
+  font-weight: 600;
+}
+
+/* macOS Sidebar Clean Selectable Row */
+.cb-sidebar-row {
+  border-radius: 8px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cb-sidebar-row:hover {
+  background-color: var(--bg-hover);
 }
 
 /* Selected State / Active Card Ring */
@@ -73,12 +122,14 @@
   transform: translate3d(0, 0, 0);
   transition:
     transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 140ms ease;
+    border-color 140ms ease,
+    box-shadow 150ms ease;
 }
 
 .cb-card-interactive:hover {
-  transform: translate3d(0, -2px, 0);
+  transform: translate3d(0, -1.5px, 0);
   border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .cb-card-interactive:active {
@@ -153,13 +204,26 @@
   transform: translate3d(0, -2px, 0) scale(1.04);
 }
 
+/* Apple HIG Thin 1px Split View Divider with Comfortable 7px Pointer Hit Region */
 .cb-splitter {
-  width: 6px;
+  width: 7px;
+  margin-left: -3px;
+  margin-right: -3px;
   cursor: col-resize;
   position: relative;
+  z-index: 10;
   flex-shrink: 0;
   background: transparent;
-  transition: background-color 130ms ease;
+}
+
+.cb-splitter::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background-color: var(--border-subtle);
+  transition: background-color 130ms ease, width 130ms ease;
 }
 
 .cb-splitter::after {
@@ -167,24 +231,25 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 2px;
-  height: 36px;
+  width: 3px;
+  height: 32px;
   border-radius: 9999px;
   transform: translate(-50%, -50%);
   background-color: var(--border-strong);
-  opacity: 0.55;
+  opacity: 0;
   transition: opacity 130ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 130ms ease;
 }
 
-.cb-splitter:hover,
-.cb-splitter[data-dragging='true'] {
-  background-color: var(--accent-soft);
+.cb-splitter:hover::before,
+.cb-splitter[data-dragging='true']::before {
+  width: 2px;
+  background-color: var(--accent);
 }
 
 .cb-splitter:hover::after,
 .cb-splitter[data-dragging='true']::after {
   opacity: 1;
-  transform: translate(-50%, -50%) scaleY(1.5);
+  transform: translate(-50%, -50%) scaleY(1.2);
   background-color: var(--accent);
 }
 

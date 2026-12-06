@@ -160,18 +160,18 @@ async function handleDrop(targetStateId: number) {
 </script>
 
 <template>
-  <section class="flex h-full min-w-0 flex-1 flex-col border-r" style="border-color: var(--border-subtle)">
-    <!-- Header Toolbar -->
-    <div class="cb-surface cb-glass-toolbar border-x-0 border-t-0 px-5 py-3.5">
+  <section class="flex h-full min-w-0 flex-1 flex-col">
+    <!-- Unified macOS Pane Header Bar -->
+    <div class="cb-toolbar shrink-0 px-5 py-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h2 class="truncate text-base font-bold" style="color: var(--text-primary)">
+          <div class="flex items-baseline gap-2">
+            <h2 class="truncate text-[15px] font-semibold tracking-tight" style="color: var(--text-primary)">
               {{ currentModule ? entityName(currentModule.name) : isEn ? 'Select a Method' : '请选择模块' }}
             </h2>
-            <span v-if="currentSet" class="text-xs" style="color: var(--text-muted)">/ {{ entityName(currentSet.name) }}</span>
+            <span v-if="currentSet" class="truncate text-xs" style="color: var(--text-muted)">/ {{ entityName(currentSet.name) }}</span>
           </div>
-          <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
+          <p class="mt-0.5 text-[11.5px] tabular-nums" style="color: var(--text-muted)">
             {{
               isEn
                 ? `${filteredStates.length} cases shown (${rawStates.length} total in group)`
@@ -183,7 +183,7 @@ async function handleDrop(targetStateId: number) {
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+            class="cb-btn-ghost inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
             :style="multiSelect ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined"
             @click="multiSelect = !multiSelect; selectedIds = []"
           >
@@ -194,7 +194,7 @@ async function handleDrop(targetStateId: number) {
           <button
             v-if="currentSet"
             type="button"
-            class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+            class="cb-btn-primary inline-flex h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
             @click="showAddStateModal = true"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -204,8 +204,8 @@ async function handleDrop(targetStateId: number) {
       </div>
 
       <!-- Filter & View Row -->
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1 rounded-lg p-0.5" style="background: var(--bg-surface-muted)">
+      <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="cb-segmented flex items-center gap-0.5">
           <button
             v-for="tab in [
               { id: 'all', label: t('common.all') },
@@ -214,7 +214,7 @@ async function handleDrop(targetStateId: number) {
             ]"
             :key="tab.id"
             type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+            class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
             :class="filterMode === tab.id ? 'cb-glass-active-tab' : ''"
             :style="filterMode === tab.id ? undefined : { color: 'var(--text-muted)' }"
             @click="filterMode = tab.id as 'all' | 'mastered' | 'unmastered'"
@@ -230,26 +230,30 @@ async function handleDrop(targetStateId: number) {
               v-model="keyword"
               type="text"
               :placeholder="isEn ? 'Filter in current group...' : '当前集合内筛选...'"
-              class="w-full rounded-lg border py-1.5 pl-8 pr-3 text-xs outline-none"
+              class="h-8 w-full rounded-lg border pl-8 pr-3 text-xs"
               style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
             />
           </div>
 
-          <div class="flex rounded-lg border p-0.5" style="border-color: var(--border-subtle)">
+          <div class="cb-segmented flex">
             <button
               type="button"
-              class="rounded p-1"
-              :style="viewMode === 'grid' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
-              title="网格卡片视图"
+              :aria-label="isEn ? 'Grid View' : '网格卡片视图'"
+              class="flex h-6 w-6 items-center justify-center rounded-[6px]"
+              :class="viewMode === 'grid' ? 'cb-glass-active-tab' : ''"
+              :style="viewMode === 'grid' ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
+              :title="isEn ? 'Grid View' : '网格卡片视图'"
               @click="viewMode = 'grid'"
             >
               <Grid class="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              class="rounded p-1"
-              :style="viewMode === 'list' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
-              title="列表视图"
+              :aria-label="isEn ? 'List View' : '列表视图'"
+              class="flex h-6 w-6 items-center justify-center rounded-[6px]"
+              :class="viewMode === 'list' ? 'cb-glass-active-tab' : ''"
+              :style="viewMode === 'list' ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
+              :title="isEn ? 'List View' : '列表视图'"
               @click="viewMode = 'list'"
             >
               <List class="h-3.5 w-3.5" />

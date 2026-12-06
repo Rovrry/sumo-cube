@@ -28,6 +28,17 @@ const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
 
+type SettingsPaneId = 'all' | 'appearance' | 'ai' | 'data' | 'notation'
+
+const activePane = ref<SettingsPaneId>('all')
+const SETTINGS_PANES: ReadonlyArray<{ id: SettingsPaneId; label: string; labelEn: string }> = [
+  { id: 'all', label: '全部设置', labelEn: 'All' },
+  { id: 'appearance', label: '语言与外观', labelEn: 'Appearance' },
+  { id: 'ai', label: 'AI 模型', labelEn: 'AI Coach' },
+  { id: 'data', label: '数据备份', labelEn: 'Backups' },
+  { id: 'notation', label: '动作图示', labelEn: 'Notation' }
+]
+
 const activeLetterMode = ref<CubeMode>(modeStore.currentMode)
 const backups = ref<BackupRecord[]>([])
 const busy = ref(false)
@@ -209,17 +220,46 @@ async function handleResetLetterIcon(letter: string) {
 </script>
 
 <template>
-  <div class="cb-scroll h-full flex-1 overflow-y-auto p-6">
-    <div class="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 class="text-xl font-bold" style="color: var(--text-primary)">{{ t('settings.title') }}</h1>
-        <p class="mt-1 text-xs" style="color: var(--text-muted)">
-          {{ t('settings.subtitle') }}
-        </p>
-      </div>
+  <div class="flex h-full flex-1 flex-col overflow-hidden">
+    <!-- macOS System Settings Sticky Top Toolbar with Pane Switcher -->
+    <header class="cb-toolbar shrink-0 px-6 py-3">
+      <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h1 class="text-[17px] font-semibold tracking-tight" style="color: var(--text-primary)">{{ t('settings.title') }}</h1>
+          <p class="mt-0.5 text-[11.5px]" style="color: var(--text-muted)">
+            {{ t('settings.subtitle') }}
+          </p>
+        </div>
 
-      <!-- Language Selector (zh-CN / en-US) -->
-      <section data-testid="language-settings" class="cb-surface rounded-xl p-5">
+        <nav
+          data-testid="settings-pane-nav"
+          :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
+          class="cb-segmented flex flex-wrap items-center gap-0.5"
+        >
+          <button
+            v-for="pane in SETTINGS_PANES"
+            :key="pane.id"
+            type="button"
+            :data-testid="`settings-pane-${pane.id}`"
+            class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-all"
+            :class="activePane === pane.id ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
+            :style="activePane === pane.id ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+            @click="activePane = pane.id"
+          >
+            {{ isEn ? pane.labelEn : pane.label }}
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <div class="cb-scroll flex-1 overflow-y-auto px-6 py-6">
+      <div class="mx-auto max-w-4xl space-y-6">
+        <!-- Language Selector (zh-CN / en-US) -->
+        <section
+          v-if="activePane === 'all' || activePane === 'appearance'"
+          data-testid="language-settings"
+          class="cb-pref-group p-5"
+        >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <Languages class="h-4 w-4" style="color: var(--accent)" />
@@ -255,7 +295,7 @@ async function handleResetLetterIcon(letter: string) {
       </section>
 
       <!-- Accent Theme -->
-      <section class="cb-surface rounded-xl p-5">
+      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
           <span class="text-[11px]" style="color: var(--text-muted)">
@@ -285,7 +325,11 @@ async function handleResetLetterIcon(letter: string) {
       </section>
 
       <!-- Typography & Font Controls -->
-      <section data-testid="typography-settings" class="cb-surface rounded-xl p-5">
+      <section
+        v-if="activePane === 'all' || activePane === 'appearance'"
+        data-testid="typography-settings"
+        class="cb-pref-group p-5"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <Type class="h-4 w-4" style="color: var(--accent)" />
@@ -422,7 +466,11 @@ async function handleResetLetterIcon(letter: string) {
       </section>
 
       <!-- AI Model Gateway Settings -->
-      <section data-testid="settings-ai-section" class="cb-surface rounded-xl p-5">
+      <section
+        v-show="activePane === 'all' || activePane === 'ai'"
+        data-testid="settings-ai-section"
+        class="cb-pref-group p-5"
+      >
         <div class="flex items-center gap-2">
           <Sparkles class="h-4 w-4" style="color: var(--accent)" />
           <h2 class="text-sm font-semibold">{{ t('settings.aiTitle') }}</h2>
@@ -436,7 +484,7 @@ async function handleResetLetterIcon(letter: string) {
       </section>
 
       <!-- Backup, Import/Export & Presets -->
-      <section class="cb-surface rounded-xl p-5">
+      <section v-if="activePane === 'all' || activePane === 'data'" class="cb-pref-group p-5">
         <h2 class="text-sm font-semibold">{{ t('settings.backupTitle') }}</h2>
         <div class="mt-4 flex flex-wrap gap-2.5">
           <button type="button" class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleExportJson">
@@ -485,7 +533,7 @@ async function handleResetLetterIcon(letter: string) {
       </section>
 
       <!-- Letter Move Icon Mapping -->
-      <section class="cb-surface rounded-xl p-5">
+      <section v-if="activePane === 'all' || activePane === 'notation'" class="cb-pref-group p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
@@ -542,6 +590,7 @@ async function handleResetLetterIcon(letter: string) {
           </div>
         </div>
       </section>
+      </div>
     </div>
   </div>
 </template>

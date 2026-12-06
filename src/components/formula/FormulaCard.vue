@@ -99,54 +99,59 @@ async function copyFormula(text: string) {
 
         <button
           type="button"
-          class="rounded-md p-1.5 transition-colors hover:bg-black/5"
+          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+          :aria-label="copied ? '已复制' : '复制公式'"
           :title="copied ? '已复制' : '复制公式'"
           style="color: var(--text-secondary)"
           @click="copyFormula(formula.formatted)"
         >
-          <Check v-if="copied" class="h-4 w-4 text-emerald-500" />
-          <Copy v-else class="h-4 w-4" />
+          <Check v-if="copied" class="h-3.5 w-3.5 text-emerald-500" />
+          <Copy v-else class="h-3.5 w-3.5" />
         </button>
 
         <button
           type="button"
-          class="rounded-md p-1.5 transition-colors hover:bg-black/5"
+          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+          aria-label="切换图形公式显示"
           title="切换图形公式显示"
           :style="{ color: showGraphic ? 'var(--accent)' : 'var(--text-muted)' }"
           @click="showGraphic = !showGraphic"
         >
-          <Eye class="h-4 w-4" />
+          <Eye class="h-3.5 w-3.5" />
         </button>
 
         <button
           v-if="!formula.isScramble"
           type="button"
-          class="rounded-md p-1.5 transition-colors hover:bg-black/5"
+          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+          :aria-label="formula.mastered ? '取消已掌握' : '标记为已掌握'"
           :title="formula.mastered ? '取消已掌握' : '标记为已掌握'"
           :class="formula.mastered ? 'text-emerald-500' : ''"
           :style="formula.mastered ? undefined : { color: 'var(--text-muted)' }"
           @click="emit('toggle-mastered')"
         >
-          <CheckCircle2 class="h-4 w-4" />
+          <CheckCircle2 class="h-3.5 w-3.5" />
         </button>
 
         <button
           type="button"
-          class="rounded-md p-1.5 transition-colors hover:bg-black/5"
+          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+          aria-label="编辑公式"
           title="编辑公式"
           style="color: var(--text-secondary)"
           @click="emit('edit')"
         >
-          <Edit3 class="h-4 w-4" />
+          <Edit3 class="h-3.5 w-3.5" />
         </button>
 
         <button
           type="button"
-          class="rounded-md p-1.5 text-red-500 transition-colors hover:bg-red-500/10"
+          class="flex h-7 w-7 items-center justify-center rounded-md text-red-500 transition-colors hover:bg-red-500/10"
+          aria-label="删除公式"
           title="删除公式"
           @click="emit('delete')"
         >
-          <Trash2 class="h-4 w-4" />
+          <Trash2 class="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

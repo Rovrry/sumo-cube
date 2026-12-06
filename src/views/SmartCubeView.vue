@@ -542,21 +542,21 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Streamlined Primary Action Row -->
+          <!-- Streamlined Primary Action Row (Apple HIG: 1 Prominent Primary Button, Quiet Secondary Actions) -->
           <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
               data-testid="connect-ble-cube-btn"
-              class="h-9 px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              class="cb-btn-primary h-8 px-3.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5"
               @click="handleConnectBluetoothCube"
             >
-              <Bluetooth class="w-4 h-4" />
+              <Bluetooth class="w-3.5 h-3.5" />
               {{ t('smart.connectBle') }}
             </button>
 
             <button
               type="button"
-              class="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] text-[12px] font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] transition-colors"
+              class="cb-btn-ghost h-8 px-2.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5"
               @click="showMacBox = !showMacBox"
               title="为 GAN Gen2 / MoYu MY3 填入蓝牙 MAC 地址以派生 AES 密钥"
             >
@@ -567,21 +567,21 @@ onUnmounted(() => {
             <button
               v-if="!smartStore.isConnected || smartStore.connectionMode !== 'virtual'"
               type="button"
-              class="h-9 px-3 rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)] text-[12px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              class="cb-btn-ghost h-8 px-2.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5"
               @click="smartStore.connectVirtualCube()"
             >
-              <BluetoothConnected class="w-4 h-4" />
+              <BluetoothConnected class="w-3.5 h-3.5" />
               {{ t('smart.virtualCube') }}
             </button>
 
             <button
               type="button"
               data-testid="toggle-guide-btn"
-              class="h-9 px-3 rounded-xl border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              class="h-8 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
               :class="
                 showGuide
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               "
               @click="showGuide = !showGuide"
             >
@@ -592,7 +592,7 @@ onUnmounted(() => {
             <button
               v-if="smartStore.isConnected"
               type="button"
-              class="h-9 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-rose-500/15"
+              class="h-8 px-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-rose-500/15"
               @click="smartStore.disconnect()"
             >
               <WifiOff class="w-3.5 h-3.5" />
@@ -717,12 +717,12 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- MAIN WORKSPACE: Big 3D Posture Stage (Left) + Unified 3-Tab Studio Panel (Right) -->
-      <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_430px] gap-4 items-start">
+      <!-- MAIN WORKSPACE: Big 3D Posture Stage (Left) + Unified 4-Tab Studio Panel (Right) -->
+      <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_420px] gap-4 items-start">
         <!-- LEFT COLUMN: Hero 3D Posture Stage + Compact 2D Net & Keypad -->
         <div class="flex flex-col gap-3.5 min-w-0">
           <!-- Hero 3D Real-Time Posture Stage -->
-          <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+          <div class="cb-pref-group overflow-hidden">
             <div class="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <Camera class="w-4 h-4 text-[var(--accent)]" />
@@ -771,8 +771,8 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <!-- Interactive 3D Canvas Stage (Larger & Cleaner) -->
-            <div class="relative h-[400px] sm:h-[445px] bg-[var(--bg-canvas)] select-none">
+            <!-- Interactive 3D Canvas Stage (Spacious Hero Focal Point) -->
+            <div class="relative h-[425px] sm:h-[465px] bg-[var(--bg-canvas)] select-none">
               <canvas
                 ref="canvasRef"
                 class="w-full h-full block cursor-grab active:cursor-grabbing"
@@ -890,20 +890,17 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- RIGHT COLUMN: Unified 3-Tab Studio Workbench -->
-        <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden flex flex-col min-w-0">
-          <!-- 4-Tab Switcher Header -->
-          <div class="p-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]">
-            <div class="grid grid-cols-4 gap-1">
+        <!-- RIGHT COLUMN: Unified 4-Tab Studio Workbench -->
+        <div class="cb-pref-group overflow-hidden flex flex-col min-w-0">
+          <!-- 4-Tab Segmented Header -->
+          <div class="p-2.5 border-b border-[var(--border-subtle)]">
+            <div class="cb-segmented grid grid-cols-4 gap-0.5">
               <button
                 type="button"
                 data-testid="studio-tab-records"
-                class="h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="
-                  activeRightTab === 'records'
-                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                "
+                class="h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :class="activeRightTab === 'records' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+                :style="activeRightTab === 'records' ? { color: 'var(--accent)' } : undefined"
                 @click="activeRightTab = 'records'"
               >
                 <Trophy class="w-3.5 h-3.5 shrink-0" />
@@ -912,12 +909,9 @@ onUnmounted(() => {
               <button
                 type="button"
                 data-testid="studio-tab-ai"
-                class="h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="
-                  activeRightTab === 'ai'
-                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                "
+                class="h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :class="activeRightTab === 'ai' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+                :style="activeRightTab === 'ai' ? { color: 'var(--accent)' } : undefined"
                 @click="openAiTab"
               >
                 <Sparkles class="w-3.5 h-3.5 shrink-0" />
@@ -926,12 +920,9 @@ onUnmounted(() => {
               <button
                 type="button"
                 data-testid="studio-tab-export"
-                class="h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="
-                  activeRightTab === 'export'
-                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                "
+                class="h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :class="activeRightTab === 'export' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+                :style="activeRightTab === 'export' ? { color: 'var(--accent)' } : undefined"
                 @click="activeRightTab = 'export'"
               >
                 <Film class="w-3.5 h-3.5 shrink-0" />
@@ -940,12 +931,9 @@ onUnmounted(() => {
               <button
                 type="button"
                 data-testid="studio-tab-phone"
-                class="relative h-9 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="
-                  activeRightTab === 'phone'
-                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm border border-[var(--border-subtle)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                "
+                class="relative h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :class="activeRightTab === 'phone' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+                :style="activeRightTab === 'phone' ? { color: 'var(--accent)' } : undefined"
                 @click="activeRightTab = 'phone'"
               >
                 <Smartphone class="w-3.5 h-3.5 shrink-0" />

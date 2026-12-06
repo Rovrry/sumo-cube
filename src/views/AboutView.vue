@@ -10,7 +10,7 @@ const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '1.0.1',
+  version: '1.0.2',
   platform: 'linux',
   isElectron: false
 })
@@ -65,7 +65,7 @@ async function copyCmd(cmd: string) {
 <template>
   <div class="cb-scroll h-full flex-1 overflow-y-auto p-6">
     <div class="mx-auto max-w-3xl space-y-6">
-      <div class="cb-surface flex items-center gap-4 rounded-xl p-6">
+      <div class="cb-pref-group flex items-center gap-4 p-6">
         <div
           class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-md transition-colors"
           style="background: var(--accent); color: var(--accent-fg, #ffffff)"
@@ -81,7 +81,7 @@ async function copyCmd(cmd: string) {
       </div>
 
       <!-- Beginner Linux Uninstall Guide -->
-      <section data-testid="uninstall-guide" class="cb-surface rounded-xl p-5">
+      <section data-testid="uninstall-guide" class="cb-pref-group p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Trash2 class="h-4 w-4 text-red-500" />
           <span>{{ t('about.uninstallTitle') }}</span>
@@ -120,7 +120,7 @@ async function copyCmd(cmd: string) {
       </section>
 
       <!-- Upstream Attribution -->
-      <section class="cb-surface rounded-xl p-5">
+      <section class="cb-pref-group p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Heart class="h-4 w-4 text-rose-500" />
           <span>{{ t('about.attributionTitle') }}</span>

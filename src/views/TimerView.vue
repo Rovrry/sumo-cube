@@ -429,8 +429,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-1 overflow-hidden p-5">
-    <div class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
+  <div class="flex h-full flex-1 overflow-hidden p-5 lg:p-6">
+    <div class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
       <!-- Left Column: Training Stage (Header + Scramble + Hero Timer Pad + Keybind Controls) -->
       <div class="flex min-h-0 flex-col gap-4">
         <!-- Header Bar with Prominent Year-Month-Day -->
@@ -477,12 +477,12 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Mode Selector -->
-          <div class="flex items-center gap-1 rounded-lg border p-1" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+          <div class="cb-segmented flex items-center gap-0.5">
             <button
               v-for="m in ALL_MODES"
               :key="m"
               type="button"
-              class="rounded-md px-3 py-1 text-xs font-semibold transition-colors"
+              class="rounded-[7px] px-3 py-1 text-xs font-medium transition-colors"
               :class="activeMode === m ? 'cb-glass-active-tab' : ''"
               :style="activeMode === m ? undefined : { color: 'var(--text-muted)' }"
               @click="switchTimerMode(m)"
@@ -532,7 +532,7 @@ onBeforeUnmount(() => {
         <section
           data-testid="timer-pad"
           :data-state="timerState"
-          class="cb-surface flex min-h-[250px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-6 py-8 transition-colors"
+          class="cb-surface flex min-h-[260px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-8 py-10 transition-colors"
           :class="settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default'"
           :style="{
             borderColor:
@@ -542,6 +542,14 @@ onBeforeUnmount(() => {
                   ? '#F59E0B'
                   : timerState === 'running'
                     ? 'var(--accent)'
+                    : undefined,
+            boxShadow:
+              timerState === 'ready'
+                ? '0 0 0 2px rgba(16, 185, 129, 0.25)'
+                : timerState === 'holding'
+                  ? '0 0 0 2px rgba(245, 158, 11, 0.25)'
+                  : timerState === 'running'
+                    ? '0 0 0 2px var(--accent-soft)'
                     : undefined
           }"
           @pointerdown="handlePadPointerDown"
@@ -550,7 +558,7 @@ onBeforeUnmount(() => {
         >
           <div
             data-testid="timer-display"
-            class="font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-8xl"
+            class="font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-[5.75rem]"
             :style="{ color: displayColor }"
           >
             {{ displayText }}
@@ -693,11 +701,11 @@ onBeforeUnmount(() => {
               <span>{{ t('timer.mouseToggle') }}: {{ settings.timerMouseEnabled ? (isEn ? 'ON' : '开') : (isEn ? 'OFF' : '关') }}</span>
             </button>
 
-            <div class="flex items-center gap-0.5 rounded-lg border p-0.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+            <div class="cb-segmented flex items-center gap-0.5">
               <button
                 type="button"
                 data-testid="timer-mode-instant"
-                class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
                 :class="settings.timerStartMode === 'instant' ? 'cb-glass-active-tab' : ''"
                 :style="settings.timerStartMode === 'instant' ? undefined : { color: 'var(--text-muted)' }"
                 @click="settings.setTimerStartMode('instant')"
@@ -707,7 +715,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 data-testid="timer-mode-hold"
-                class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
                 :class="settings.timerStartMode === 'hold' ? 'cb-glass-active-tab' : ''"
                 :style="settings.timerStartMode === 'hold' ? undefined : { color: 'var(--text-muted)' }"
                 title="WCA 标准：长按 0.3 秒变绿后松手起表"

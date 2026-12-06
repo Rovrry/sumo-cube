@@ -210,7 +210,14 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('F2L')
     expect(wrapper.text()).toContain('桥式 (Roux)')
     expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').attributes('aria-label')).toBeTruthy()
     expect(wrapper.find('[data-testid="sidebar-locale-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sidebar-collapse-btn"]').exists()).toBe(true)
+    const sidebarSettings = useSettingStore()
+    expect(sidebarSettings.sidebarCollapsed).toBe(false)
+    await wrapper.find('[data-testid="sidebar-collapse-btn"]').trigger('click')
+    expect(sidebarSettings.sidebarCollapsed).toBe(true)
+    sidebarSettings.toggleSidebarCollapsed(false)
     expect(wrapper.find('[data-testid="primary-nav-library"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-timer"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-smart-cube"]').exists()).toBe(true)
@@ -491,6 +498,16 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
+
+    // macOS Settings segmented pane filter switches visibility cleanly and restores All
+    await settingsWrapper.find('button[data-testid="settings-pane-ai"]').trigger('click')
+    await flushPromises()
+    expect(settingsWrapper.find('[data-testid="settings-ai-section"]').isVisible()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(false)
+    await settingsWrapper.find('button[data-testid="settings-pane-all"]').trigger('click')
+    await flushPromises()
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
 
     // Language switch inside SettingsView (zh-CN -> en-US -> zh-CN) including typography & accents
