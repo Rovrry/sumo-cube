@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Download, RefreshCw, RotateCcw, Save, Trash2, Upload } from 'lucide-vue-next'
+import { Download, RefreshCw, RotateCcw, Save, Trash2, Type, Upload } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
-import { useSettingStore } from '@/stores/settingStore'
+import {
+  FONT_FAMILY_OPTIONS,
+  MAX_FORMULA_FONT_SIZE,
+  MAX_UI_FONT_SIZE,
+  MIN_FORMULA_FONT_SIZE,
+  MIN_UI_FONT_SIZE,
+  useSettingStore
+} from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { createLocalSnapshot, exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
 import { processUploadedImage } from '@/utils/imageHandler'
@@ -30,6 +37,20 @@ const ACCENTS: Array<{ id: AccentTheme; label: string; color: string }> = [
   { id: 'teal', label: '海盐青 Teal', color: '#0D9488' },
   { id: 'indigo', label: '靛紫 Indigo', color: '#4F46E5' },
   { id: 'amber', label: '琥珀 Amber', color: '#D97706' }
+]
+
+const UI_FONT_PRESETS = [
+  { label: '偏小', size: 14 },
+  { label: '标准', size: 16 },
+  { label: '舒适', size: 18 },
+  { label: '大号', size: 20 }
+]
+
+const FORMULA_FONT_PRESETS = [
+  { label: '紧凑', size: 16 },
+  { label: '标准', size: 19 },
+  { label: '清晰', size: 23 },
+  { label: '超大', size: 28 }
 ]
 
 async function refreshBackups() {
@@ -202,6 +223,139 @@ async function handleResetLetterIcon(letter: string) {
               <span>{{ item.label }}</span>
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- Typography & Font Controls -->
+      <section data-testid="typography-settings" class="cb-surface rounded-xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Type class="h-4 w-4" style="color: var(--accent)" />
+            <h2 class="text-sm font-semibold">字体与字号调节</h2>
+          </div>
+          <button
+            type="button"
+            data-testid="font-reset-btn"
+            class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+            @click="settings.resetTypographyDefaults(); ui.notify('已恢复默认字体设置', 'info', 1500)"
+          >
+            <RotateCcw class="h-3.5 w-3.5" />恢复默认
+          </button>
+        </div>
+
+        <div class="mt-4 grid gap-4 md:grid-cols-2">
+          <!-- Global UI Font Size -->
+          <div class="rounded-xl border p-3.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+            <div class="flex items-center justify-between text-xs font-medium">
+              <span style="color: var(--text-secondary)">全局界面字号</span>
+              <span data-testid="font-ui-value" class="font-mono font-semibold" style="color: var(--accent)">
+                {{ settings.uiFontSize }}px（{{ Math.round((settings.uiFontSize / 16) * 100) }}%）
+              </span>
+            </div>
+            <input
+              data-testid="font-ui-slider"
+              type="range"
+              :min="MIN_UI_FONT_SIZE"
+              :max="MAX_UI_FONT_SIZE"
+              step="1"
+              :value="settings.uiFontSize"
+              class="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
+              @input="settings.setUiFontSize(Number(($event.target as HTMLInputElement).value))"
+            />
+            <div class="mt-2.5 flex flex-wrap gap-1.5">
+              <button
+                v-for="preset in UI_FONT_PRESETS"
+                :key="preset.size"
+                type="button"
+                class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="
+                  settings.uiFontSize === preset.size
+                    ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                "
+                @click="settings.setUiFontSize(preset.size)"
+              >
+                {{ preset.label }} {{ preset.size }}px
+              </button>
+            </div>
+          </div>
+
+          <!-- Formula Font Size -->
+          <div class="rounded-xl border p-3.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+            <div class="flex items-center justify-between text-xs font-medium">
+              <span style="color: var(--text-secondary)">公式展示字号（独立调节）</span>
+              <span data-testid="font-formula-value" class="font-mono font-semibold" style="color: var(--accent)">
+                {{ settings.formulaFontSize }}px
+              </span>
+            </div>
+            <input
+              data-testid="font-formula-slider"
+              type="range"
+              :min="MIN_FORMULA_FONT_SIZE"
+              :max="MAX_FORMULA_FONT_SIZE"
+              step="1"
+              :value="settings.formulaFontSize"
+              class="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
+              @input="settings.setFormulaFontSize(Number(($event.target as HTMLInputElement).value))"
+            />
+            <div class="mt-2.5 flex flex-wrap gap-1.5">
+              <button
+                v-for="preset in FORMULA_FONT_PRESETS"
+                :key="preset.size"
+                type="button"
+                class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="
+                  settings.formulaFontSize === preset.size
+                    ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                "
+                @click="settings.setFormulaFontSize(preset.size)"
+              >
+                {{ preset.label }} {{ preset.size }}px
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Font Family Selector -->
+        <div class="mt-4">
+          <div class="text-xs font-medium" style="color: var(--text-secondary)">字体风格</div>
+          <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <button
+              v-for="item in FONT_FAMILY_OPTIONS"
+              :key="item.id"
+              type="button"
+              :data-testid="`font-family-${item.id}`"
+              class="rounded-xl border p-3 text-left transition-all"
+              :style="
+                settings.fontFamilyPreset === item.id
+                  ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="settings.setFontFamilyPreset(item.id)"
+            >
+              <div class="text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
+                {{ item.label }}
+              </div>
+              <div class="mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
+                {{ item.desc }}
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Typography Preview -->
+        <div class="mt-4 rounded-xl border p-3.5" style="background: var(--bg-canvas); border-color: var(--border-subtle)">
+          <div class="text-[11px] font-medium" style="color: var(--text-muted)">实时排版预览</div>
+          <p class="mt-1 text-sm font-medium" style="color: var(--text-primary)">
+            PLL T-Perm · 顶层四角与对棱交换（实时跟随全局界面字号与字体风格）
+          </p>
+          <p
+            class="mt-1.5 font-mono font-semibold tracking-wide"
+            style="color: var(--accent); font-size: var(--cb-formula-font-size, 19px)"
+          >
+            R U R' U' R' F R2 U' R' U' R U R' F'
+          </p>
         </div>
       </section>
 

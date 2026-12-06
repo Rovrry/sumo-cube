@@ -12,6 +12,8 @@ export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 
 export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
+export type FontFamilyPreset = 'system' | 'sans' | 'serif' | 'mono'
+
 export type SolvePenalty = 'ok' | '+2' | 'DNF'
 
 export type TimerStartMode = 'instant' | 'hold'

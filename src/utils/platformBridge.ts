@@ -1,6 +1,6 @@
 import type { AppRuntimeInfo, BluetoothDeviceSummary, CubebaseElectronAPI } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.8.0'
+const WEB_FALLBACK_VERSION = '0.8.1'
 
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {

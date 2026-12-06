@@ -301,6 +301,28 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.text()).toContain('强调色')
     expect(settingsWrapper.text()).toContain('极简黑白 Mono')
     expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
+
+    // Typography & Font Adjustment controls
+    expect(settingsWrapper.find('[data-testid="typography-settings"]').exists()).toBe(true)
+    const settingsStore = useSettingStore()
+    const uiSlider = settingsWrapper.find('input[data-testid="font-ui-slider"]')
+    await uiSlider.setValue('19')
+    expect(settingsStore.uiFontSize).toBe(19)
+    expect(document.documentElement.style.fontSize).toBe('19px')
+
+    const formulaSlider = settingsWrapper.find('input[data-testid="font-formula-slider"]')
+    await formulaSlider.setValue('26')
+    expect(settingsStore.formulaFontSize).toBe(26)
+    expect(document.documentElement.style.getPropertyValue('--cb-formula-font-size')).toBe('26px')
+
+    await settingsWrapper.find('button[data-testid="font-family-serif"]').trigger('click')
+    expect(settingsStore.fontFamilyPreset).toBe('serif')
+    expect(document.documentElement.getAttribute('data-font-family')).toBe('serif')
+
+    await settingsWrapper.find('button[data-testid="font-reset-btn"]').trigger('click')
+    expect(settingsStore.uiFontSize).toBe(16)
+    expect(settingsStore.formulaFontSize).toBe(19)
+    expect(settingsStore.fontFamilyPreset).toBe('system')
   })
 
   it('TimerView supports Space/mouse start-stop and custom key rebinding', async () => {

@@ -6,6 +6,7 @@ export default {
     extend: {
       fontFamily: {
         sans: [
+          'var(--cb-font-sans, "Noto Sans CJK SC")',
           '"Noto Sans CJK SC"',
           '"Noto Sans SC"',
           '"Inter"',
@@ -15,6 +16,7 @@ export default {
           'sans-serif'
         ],
         mono: [
+          'var(--cb-font-mono, "JetBrains Mono")',
           '"JetBrains Mono"',
           '"Fira Code"',
           '"Ubuntu Mono"',

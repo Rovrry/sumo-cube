@@ -13,7 +13,7 @@
     padding: 0;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: "Noto Sans CJK SC", "Noto Sans SC", "Inter", "Ubuntu", system-ui, sans-serif;
+    font-family: var(--cb-font-sans, "Noto Sans CJK SC", "Noto Sans SC", "Inter", "Ubuntu", system-ui, sans-serif);
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
     transition: background-color 160ms ease, color 160ms ease;

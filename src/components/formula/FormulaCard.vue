@@ -72,7 +72,10 @@ async function copyFormula(text: string) {
             </span>
           </div>
 
-          <p class="mt-2 select-all break-words font-mono text-lg font-semibold tracking-wide" style="color: var(--text-primary)">
+          <p
+            class="mt-2 select-all break-words font-mono font-semibold leading-snug tracking-wide"
+            style="color: var(--text-primary); font-size: var(--cb-formula-font-size, 19px)"
+          >
             {{ formula.formatted }}
           </p>
         </div>

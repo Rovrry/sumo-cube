@@ -8,6 +8,7 @@ import type {
   AccentTheme,
   Cube3dStageSize,
   CubeMode,
+  FontFamilyPreset,
   GraphicScale,
   LetterImageRecord,
   ThemeMode,
@@ -24,15 +25,64 @@ const CUBE3D_STAGE_KEY = 'cubebase-3d-stage'
 const TIMER_TRIGGER_KEY = 'cubebase-timer-trigger-key'
 const TIMER_MOUSE_KEY = 'cubebase-timer-mouse-enabled'
 const TIMER_START_MODE_KEY = 'cubebase-timer-start-mode'
+const UI_FONT_SIZE_KEY = 'cubebase-ui-font-size'
+const FORMULA_FONT_SIZE_KEY = 'cubebase-formula-font-size'
+const FONT_FAMILY_KEY = 'cubebase-font-family'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
 const VALID_TIMER_START_MODES: TimerStartMode[] = ['instant', 'hold']
+const VALID_FONT_FAMILIES: FontFamilyPreset[] = ['system', 'sans', 'serif', 'mono']
 
 export const MIN_DETAIL_WIDTH = 360
 export const MAX_DETAIL_WIDTH = 1080
 export const DEFAULT_DETAIL_WIDTH = 540
+
+export const MIN_UI_FONT_SIZE = 13
+export const MAX_UI_FONT_SIZE = 20
+export const DEFAULT_UI_FONT_SIZE = 16
+
+export const MIN_FORMULA_FONT_SIZE = 15
+export const MAX_FORMULA_FONT_SIZE = 30
+export const DEFAULT_FORMULA_FONT_SIZE = 19
+
+export const FONT_FAMILY_OPTIONS: ReadonlyArray<{
+  id: FontFamilyPreset
+  label: string
+  desc: string
+  sans: string
+  mono: string
+}> = [
+  {
+    id: 'system',
+    label: '系统黑体',
+    desc: 'Noto Sans / Ubuntu 默认清晰黑体',
+    sans: '"Noto Sans CJK SC", "Noto Sans SC", "Inter", "Ubuntu", system-ui, -apple-system, sans-serif',
+    mono: '"JetBrains Mono", "Fira Code", "Ubuntu Mono", ui-monospace, monospace'
+  },
+  {
+    id: 'sans',
+    label: '现代无衬线',
+    desc: '圆润柔和阅读体（WenQuanYi / DejaVu）',
+    sans: '"WenQuanYi Micro Hei", "PingFang SC", "DejaVu Sans", "Noto Sans CJK SC", sans-serif',
+    mono: '"Fira Code", "DejaVu Sans Mono", "Ubuntu Mono", ui-monospace, monospace'
+  },
+  {
+    id: 'serif',
+    label: '经典宋体',
+    desc: '书卷衬线风格（Noto Serif / Georgia）',
+    sans: '"Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, "Liberation Serif", serif',
+    mono: '"JetBrains Mono", "Ubuntu Mono", ui-monospace, monospace'
+  },
+  {
+    id: 'mono',
+    label: '极客等宽',
+    desc: '全界面等宽对齐，字母符号最醒目',
+    sans: '"JetBrains Mono", "Ubuntu Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", ui-monospace, monospace',
+    mono: '"JetBrains Mono", "Ubuntu Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", ui-monospace, monospace'
+  }
+]
 
 function readStored<T extends string>(key: string, valid: readonly T[], fallback: T): T {
   if (typeof localStorage === 'undefined') return fallback
@@ -74,6 +124,15 @@ export const useSettingStore = defineStore('setting', () => {
   const timerStartMode = ref<TimerStartMode>(
     readStored(TIMER_START_MODE_KEY, VALID_TIMER_START_MODES, 'instant')
   )
+  const uiFontSize = ref<number>(
+    Math.round(readStoredNumber(UI_FONT_SIZE_KEY, MIN_UI_FONT_SIZE, MAX_UI_FONT_SIZE, DEFAULT_UI_FONT_SIZE))
+  )
+  const formulaFontSize = ref<number>(
+    Math.round(
+      readStoredNumber(FORMULA_FONT_SIZE_KEY, MIN_FORMULA_FONT_SIZE, MAX_FORMULA_FONT_SIZE, DEFAULT_FORMULA_FONT_SIZE)
+    )
+  )
+  const fontFamilyPreset = ref<FontFamilyPreset>(readStored(FONT_FAMILY_KEY, VALID_FONT_FAMILIES, 'system'))
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -81,8 +140,15 @@ export const useSettingStore = defineStore('setting', () => {
     const root = document.documentElement
     root.setAttribute('data-theme-mode', themeMode.value)
     root.setAttribute('data-accent', accentTheme.value)
+    root.setAttribute('data-font-family', fontFamilyPreset.value)
     root.removeAttribute('data-material')
     root.removeAttribute('data-glass-intensity')
+
+    const family = FONT_FAMILY_OPTIONS.find((item) => item.id === fontFamilyPreset.value) ?? FONT_FAMILY_OPTIONS[0]
+    root.style.fontSize = `${uiFontSize.value}px`
+    root.style.setProperty('--cb-formula-font-size', `${formulaFontSize.value}px`)
+    root.style.setProperty('--cb-font-sans', family.sans)
+    root.style.setProperty('--cb-font-mono', family.mono)
   }
 
   function setThemeMode(mode: ThemeMode) {
@@ -160,6 +226,38 @@ export const useSettingStore = defineStore('setting', () => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(TIMER_START_MODE_KEY, mode)
   }
 
+  function setUiFontSize(size: number) {
+    const clamped = Math.min(MAX_UI_FONT_SIZE, Math.max(MIN_UI_FONT_SIZE, Math.round(size)))
+    uiFontSize.value = clamped
+    if (typeof localStorage !== 'undefined') localStorage.setItem(UI_FONT_SIZE_KEY, String(clamped))
+    applyThemeToDocument()
+  }
+
+  function setFormulaFontSize(size: number) {
+    const clamped = Math.min(MAX_FORMULA_FONT_SIZE, Math.max(MIN_FORMULA_FONT_SIZE, Math.round(size)))
+    formulaFontSize.value = clamped
+    if (typeof localStorage !== 'undefined') localStorage.setItem(FORMULA_FONT_SIZE_KEY, String(clamped))
+    applyThemeToDocument()
+  }
+
+  function setFontFamilyPreset(preset: FontFamilyPreset) {
+    fontFamilyPreset.value = preset
+    if (typeof localStorage !== 'undefined') localStorage.setItem(FONT_FAMILY_KEY, preset)
+    applyThemeToDocument()
+  }
+
+  function resetTypographyDefaults() {
+    uiFontSize.value = DEFAULT_UI_FONT_SIZE
+    formulaFontSize.value = DEFAULT_FORMULA_FONT_SIZE
+    fontFamilyPreset.value = 'system'
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(UI_FONT_SIZE_KEY, String(DEFAULT_UI_FONT_SIZE))
+      localStorage.setItem(FORMULA_FONT_SIZE_KEY, String(DEFAULT_FORMULA_FONT_SIZE))
+      localStorage.setItem(FONT_FAMILY_KEY, 'system')
+    }
+    applyThemeToDocument()
+  }
+
   async function loadLetterImages() {
     const rows = await db.letterImages.toArray()
     const map: Record<string, LetterImageRecord> = {}
@@ -218,6 +316,9 @@ export const useSettingStore = defineStore('setting', () => {
     timerTriggerKey,
     timerMouseEnabled,
     timerStartMode,
+    uiFontSize,
+    formulaFontSize,
+    fontFamilyPreset,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
@@ -232,6 +333,10 @@ export const useSettingStore = defineStore('setting', () => {
     setTimerTriggerKey,
     setTimerMouseEnabled,
     setTimerStartMode,
+    setUiFontSize,
+    setFormulaFontSize,
+    setFontFamilyPreset,
+    resetTypographyDefaults,
     loadLetterImages,
     saveCustomLetterImage,
     resetCustomLetterImage,
