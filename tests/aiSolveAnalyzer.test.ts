@@ -3,9 +3,14 @@ import {
   AI_MODEL_PRESETS,
   analyzeMoveMistakesAndRotations,
   analyzeSolveL1L3Local,
+  formatAnalysisReportToMarkdown,
   mergeExternalLlmIntoReport
 } from '@/core/aiSolveAnalyzer'
-import { validateAiEndpointUrl } from '../electron/aiGateway'
+import {
+  buildThinkingRequestBody,
+  splitInlineThinkTags,
+  validateAiEndpointUrl
+} from '../electron/aiGateway'
 import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
 
 describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
@@ -68,6 +73,12 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
         l1Insight: 'XX-Cross 与 F2L 衔接极快，几乎无观察停顿。',
         l2Insight: '无回退失误，换手极少，手速极为连贯。',
         l3Summary: '这是一把教科书级别的 CFOP 复原，可重点研究 OLLCP 跳 PLL 思路。',
+        alternativeSolution: {
+          phaseLabel: 'F2L 第 4 组',
+          originalMoves: "U' R U R' d R' U' R",
+          suggestedMoves: "U' R U R' y' U R' U' R",
+          explanation: '示例替代手法对比'
+        },
         optimizationTips: [
           { phase: 'f2l', title: '巩固后槽观察', detail: '保持盲入后槽视野。', impact: 'medium' }
         ],
@@ -81,18 +92,69 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     const merged = mergeExternalLlmIntoReport(base, llmReply, {
       protocol: 'anthropic',
       model: 'claude-sonnet-4-20250514',
+      thinkingDepth: 'high',
+      reasoningContent: '先分析 12 步 XX-Cross，再评估后两组 F2L 连贯度...',
       latencyMs: 420
     })
 
     expect(merged.llmMeta.usedExternalLlm).toBe(true)
     expect(merged.llmMeta.protocol).toBe('anthropic')
+    expect(merged.llmMeta.thinkingDepth).toBe('high')
+    expect(merged.llmMeta.reasoningContent).toContain('XX-Cross')
     expect(merged.l1.llmInsight).toContain('XX-Cross')
     expect(merged.l2.llmInsight).toContain('无回退失误')
     expect(merged.l3.summary).toContain('教科书级别')
+    expect(merged.l3.alternativeSolution?.suggestedMoves).toContain("y'")
     expect(merged.l3.targetedDrills[0].targetModule).toBe('OLL')
     // Hard numbers stay untouched
     expect(merged.totalMoves).toBe(base.totalMoves)
     expect(merged.l2.totalErrorCount).toBe(base.l2.totalErrorCount)
+
+    const md = formatAnalysisReportToMarkdown(merged)
+    expect(md).toContain('## L1 · 还原过程与停顿观察')
+    expect(md).toContain('## L2 · 手法连贯性与错误次数')
+    expect(md).toContain('## L3 · 教练总结与优化建议')
+    expect(md).toContain('替代优化解法')
+  })
+
+  it('maps 4 thinking depths cleanly across OpenAI, Anthropic, and Ollama protocols and strips inline <think> tags', () => {
+    const oaiHigh = buildThinkingRequestBody({
+      protocol: 'openai-compat',
+      model: 'o3-mini',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'high',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(oaiHigh.reasoning_effort).toBe('high')
+
+    const claudeMed = buildThinkingRequestBody({
+      protocol: 'anthropic',
+      model: 'claude-sonnet-4-20250514',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'medium',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(claudeMed.thinking).toEqual({ type: 'enabled', budget_tokens: 4096 })
+    expect(claudeMed.temperature).toBeUndefined()
+
+    const ollamaLow = buildThinkingRequestBody({
+      protocol: 'ollama',
+      model: 'qwen3:8b',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'low',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(ollamaLow.think).toBe(true)
+
+    const split = splitInlineThinkTags('<think>正在检查 F2L 停顿</think>{"l3Summary":"完成"}')
+    expect(split.reasoning).toBe('正在检查 F2L 停顿')
+    expect(split.content).toBe('{"l3Summary":"完成"}')
   })
 
   it('validates external LLM endpoint URLs and includes OpenAI, Anthropic, and Ollama presets', () => {

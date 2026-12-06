@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { App, Dialog, IpcMain, Shell } from 'electron'
 import {
+  fetchGatewayModels,
   getPublicAiConfig,
   runExternalLlmCompletion,
   saveAiConfig,
@@ -124,6 +125,10 @@ export function registerIpcHandlers(
 
   ipcMain.handle('cubebase:ai-save-config', async (_event, payload: AiGatewaySavePayload) => {
     return saveAiConfig(app, payload)
+  })
+
+  ipcMain.handle('cubebase:ai-fetch-models', async (_event, override?: Partial<AiGatewaySavePayload>) => {
+    return fetchGatewayModels(app, override)
   })
 
   ipcMain.handle('cubebase:ai-test-connection', async (_event, override?: Partial<AiGatewaySavePayload>) => {

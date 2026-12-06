@@ -1,9 +1,25 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { CheckCircle2, KeyRound, PlugZap, Save, ShieldCheck, Trash2, XCircle } from 'lucide-vue-next'
-import { AI_MODEL_PRESETS, type AiApiProtocol, type PauseThresholdMode } from '@/core/aiSolveAnalyzer'
+import { computed, onMounted, ref, watch } from 'vue'
+import {
+  Brain,
+  CheckCircle2,
+  KeyRound,
+  PlugZap,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Trash2,
+  XCircle
+} from 'lucide-vue-next'
+import {
+  AI_MODEL_PRESETS,
+  AI_THINKING_DEPTH_OPTIONS,
+  type AiApiProtocol,
+  type PauseThresholdMode
+} from '@/core/aiSolveAnalyzer'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
+import type { AiFetchedModelItem, AiThinkingDepth } from '@/types/domain'
 
 const props = defineProps<{
   compact?: boolean
@@ -21,13 +37,27 @@ const presetId = ref('deepseek')
 const protocol = ref<AiApiProtocol>('openai-compat')
 const baseUrl = ref('https://api.deepseek.com/v1')
 const model = ref('deepseek-chat')
+const thinkingDepth = ref<AiThinkingDepth>('medium')
 const apiKeyInput = ref('')
 const pauseThresholdMode = ref<PauseThresholdMode>('auto')
 const customPauseThresholdMs = ref(400)
 
+const fetchedModels = ref<AiFetchedModelItem[]>([])
+const modelFilter = ref('')
+const fetchingModels = ref(false)
+const fetchModelsError = ref('')
+
 const saving = ref(false)
 const testing = ref(false)
 const testResult = ref<{ ok: boolean; text: string } | null>(null)
+
+const filteredFetchedModels = computed(() => {
+  const kw = modelFilter.value.trim().toLowerCase()
+  if (!kw) return fetchedModels.value
+  return fetchedModels.value.filter(
+    (m) => m.id.toLowerCase().includes(kw) || (m.label && m.label.toLowerCase().includes(kw))
+  )
+})
 
 function syncFromStore() {
   const c = smartStore.aiConfig
@@ -36,6 +66,7 @@ function syncFromStore() {
   protocol.value = c.protocol
   baseUrl.value = c.baseUrl
   model.value = c.model
+  thinkingDepth.value = c.thinkingDepth || 'medium'
   pauseThresholdMode.value = c.pauseThresholdMode
   customPauseThresholdMs.value = c.customPauseThresholdMs
 }
@@ -60,7 +91,33 @@ function applyPreset(id: string) {
   protocol.value = found.protocol
   if (found.baseUrl) baseUrl.value = found.baseUrl
   if (found.defaultModel) model.value = found.defaultModel
+  fetchedModels.value = []
+  fetchModelsError.value = ''
   testResult.value = null
+}
+
+async function handleFetchModels() {
+  fetchingModels.value = true
+  fetchModelsError.value = ''
+  try {
+    const res = await smartStore.fetchAiGatewayModels({
+      protocol: protocol.value,
+      baseUrl: baseUrl.value,
+      apiKey: apiKeyInput.value.trim() || undefined
+    })
+    if (!res.ok) {
+      fetchModelsError.value = res.error || '未能拉取模型列表'
+      return
+    }
+    fetchedModels.value = res.models
+    modelFilter.value = ''
+    if (!model.value.trim() && res.models[0]) {
+      model.value = res.models[0].id
+    }
+    uiStore.notify(`已从网关拉取 ${res.models.length} 个可用模型`, 'success', 2000)
+  } finally {
+    fetchingModels.value = false
+  }
 }
 
 async function handleSave(clearApiKey = false) {
@@ -72,6 +129,7 @@ async function handleSave(clearApiKey = false) {
       protocol: protocol.value,
       baseUrl: baseUrl.value,
       model: model.value,
+      thinkingDepth: thinkingDepth.value,
       pauseThresholdMode: pauseThresholdMode.value,
       customPauseThresholdMs: customPauseThresholdMs.value,
       apiKey: apiKeyInput.value.trim() || undefined,
@@ -123,9 +181,9 @@ async function handleTestConnection() {
     <!-- Enable External LLM Toggle -->
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0">
-        <div class="text-[12.5px] font-semibold text-[var(--text-primary)]">启用外部大模型增强分析</div>
+        <div class="text-[12.5px] font-semibold text-[var(--text-primary)]">启用外部大模型 API</div>
         <div class="text-[11px] text-[var(--text-muted)]">
-          关闭时默认 100% 离线运行本地 L1–L3 精准引擎；开启后自动融合大模型教练解读
+          AI 复盘分析需先配置并开启外部大模型接口（支持云端 API 或本地 Ollama）
         </div>
       </div>
       <button
@@ -166,7 +224,7 @@ async function handleTestConnection() {
       </div>
     </div>
 
-    <!-- Protocol + Model + Base URL -->
+    <!-- Protocol + Base URL -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
       <div class="flex flex-col gap-1">
         <label class="text-[11px] text-[var(--text-muted)]">接口协议</label>
@@ -182,26 +240,15 @@ async function handleTestConnection() {
       </div>
 
       <div class="flex flex-col gap-1">
-        <label class="text-[11px] text-[var(--text-muted)]">模型名称 (Model)</label>
+        <label class="text-[11px] text-[var(--text-muted)]">接口地址 (Base URL)</label>
         <input
-          v-model="model"
-          data-testid="ai-model-input"
+          v-model="baseUrl"
+          data-testid="ai-baseurl-input"
           type="text"
-          placeholder="如 deepseek-chat / claude-sonnet-4-20250514 / qwen2.5:7b"
+          placeholder="https://api.deepseek.com/v1"
           class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
         />
       </div>
-    </div>
-
-    <div class="flex flex-col gap-1">
-      <label class="text-[11px] text-[var(--text-muted)]">接口地址 (Base URL)</label>
-      <input
-        v-model="baseUrl"
-        data-testid="ai-baseurl-input"
-        type="text"
-        placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1"
-        class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-      />
     </div>
 
     <!-- Encrypted API Key Input -->
@@ -229,9 +276,97 @@ async function handleTestConnection() {
         data-testid="ai-apikey-input"
         type="password"
         autocomplete="off"
-        :placeholder="smartStore.aiConfig.hasApiKey ? '留空则继续使用已加密保存的密钥，输入新值可覆盖' : '粘贴你的 API Key'"
+        :placeholder="smartStore.aiConfig.hasApiKey ? '留空继续使用已保存密钥，输入新值可覆盖' : '粘贴你的 API Key'"
         class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
       />
+    </div>
+
+    <!-- Model Selection + Fetch Models from Gateway -->
+    <div class="flex flex-col gap-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <label class="text-[11px] text-[var(--text-muted)]">模型名称 (Model)</label>
+        <button
+          type="button"
+          data-testid="ai-fetch-models-btn"
+          class="text-[11px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-1 disabled:opacity-60"
+          :disabled="fetchingModels"
+          @click="handleFetchModels"
+        >
+          <RefreshCw class="w-3 h-3" :class="fetchingModels ? 'animate-spin' : ''" />
+          {{ fetchingModels ? '正在拉取网关模型...' : '拉取网关模型' }}
+        </button>
+      </div>
+
+      <input
+        v-model="model"
+        data-testid="ai-model-input"
+        type="text"
+        placeholder="手动填写或点右上角「拉取网关模型」选择"
+        class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+      />
+
+      <p v-if="fetchModelsError" class="text-[11px] text-rose-500 leading-snug">
+        {{ fetchModelsError }}
+      </p>
+
+      <!-- Fetched Models Dropdown Picker -->
+      <div
+        v-if="fetchedModels.length > 0"
+        class="rounded-lg border border-[var(--accent)]/35 bg-[var(--bg-surface)] p-2 flex flex-col gap-1.5"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+            已拉取 {{ fetchedModels.length }} 个网关模型（点击即选）
+          </span>
+          <input
+            v-if="fetchedModels.length > 8"
+            v-model="modelFilter"
+            type="text"
+            placeholder="筛选模型..."
+            class="h-6 w-32 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10.5px] text-[var(--text-primary)] outline-none"
+          />
+        </div>
+        <select
+          data-testid="ai-fetched-models-select"
+          :value="model"
+          class="h-8 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          @change="model = ($event.target as HTMLSelectElement).value"
+        >
+          <option v-for="m in filteredFetchedModels" :key="m.id" :value="m.id">
+            {{ m.label ? `${m.id} (${m.label})` : m.id }}
+          </option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Thinking / Reasoning Depth Selector -->
+    <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex flex-col gap-1.5">
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
+          <Brain class="w-3.5 h-3.5 text-[var(--accent)]" />
+          模型思考深度
+        </span>
+        <span class="text-[10px] text-[var(--text-muted)]">
+          {{ AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === thinkingDepth)?.desc }}
+        </span>
+      </div>
+      <div class="grid grid-cols-4 gap-1">
+        <button
+          v-for="opt in AI_THINKING_DEPTH_OPTIONS"
+          :key="opt.id"
+          type="button"
+          :data-testid="`ai-thinking-${opt.id}`"
+          class="h-7 rounded-lg border text-[11.5px] font-medium transition-colors"
+          :class="
+            thinkingDepth === opt.id
+              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+          "
+          @click="thinkingDepth = opt.id"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
     </div>
 
     <!-- L1 Pause Threshold Control -->

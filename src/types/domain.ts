@@ -201,12 +201,27 @@ export interface PhoneGyroPacket {
 
 export type AiApiProtocol = 'openai-compat' | 'anthropic' | 'ollama'
 
+export type AiThinkingDepth = 'off' | 'low' | 'medium' | 'high'
+
+export interface AiFetchedModelItem {
+  id: string
+  label?: string
+  ownedBy?: string
+}
+
+export interface AiFetchModelsResult {
+  ok: boolean
+  models: AiFetchedModelItem[]
+  error?: string
+}
+
 export interface AiGatewayPublicConfig {
   enabled: boolean
   presetId: string
   protocol: AiApiProtocol
   baseUrl: string
   model: string
+  thinkingDepth: AiThinkingDepth
   pauseThresholdMode: 'auto' | 'manual'
   customPauseThresholdMs: number
   hasApiKey: boolean
@@ -219,6 +234,7 @@ export interface AiGatewaySavePayload {
   protocol: AiApiProtocol
   baseUrl: string
   model: string
+  thinkingDepth: AiThinkingDepth
   pauseThresholdMode: 'auto' | 'manual'
   customPauseThresholdMs: number
   apiKey?: string
@@ -235,9 +251,11 @@ export interface AiGatewayTestResult {
 export interface AiLlmCompletionResult {
   ok: boolean
   content?: string
+  reasoningContent?: string
   latencyMs?: number
   model?: string
   protocol?: AiApiProtocol
+  thinkingDepth?: AiThinkingDepth
   error?: string
 }
 
@@ -257,6 +275,7 @@ export interface CubebaseElectronAPI {
   onPhoneGyroPacket?: (listener: (packet: PhoneGyroPacket) => void) => () => void
   getAiConfig?: () => Promise<AiGatewayPublicConfig>
   saveAiConfig?: (payload: AiGatewaySavePayload) => Promise<AiGatewayPublicConfig>
+  fetchAiModels?: (override?: Partial<AiGatewaySavePayload>) => Promise<AiFetchModelsResult>
   testAiConnection?: (override?: Partial<AiGatewaySavePayload>) => Promise<AiGatewayTestResult>
   runAiCompletion?: (systemPrompt: string, userPrompt: string) => Promise<AiLlmCompletionResult>
   getAppInfo: () => Promise<AppRuntimeInfo>

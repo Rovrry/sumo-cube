@@ -1,4 +1,5 @@
 import type {
+  AiFetchModelsResult,
   AiGatewayPublicConfig,
   AiGatewaySavePayload,
   AiGatewayTestResult,
@@ -11,7 +12,7 @@ import type {
   PhoneGyroPacket
 } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.9.5'
+const WEB_FALLBACK_VERSION = '0.9.6'
 
 const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
   enabled: false,
@@ -19,6 +20,7 @@ const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
   protocol: 'openai-compat',
   baseUrl: 'https://api.deepseek.com/v1',
   model: 'deepseek-chat',
+  thinkingDepth: 'medium',
   pauseThresholdMode: 'auto',
   customPauseThresholdMs: 400,
   hasApiKey: false,
@@ -178,12 +180,20 @@ export const platformBridge: CubebaseElectronAPI = {
       protocol: payload.protocol,
       baseUrl: payload.baseUrl,
       model: payload.model,
+      thinkingDepth: payload.thinkingDepth,
       pauseThresholdMode: payload.pauseThresholdMode,
       customPauseThresholdMs: payload.customPauseThresholdMs,
       hasApiKey: nextHasKey,
       maskedApiKey: nextHasKey ? '••••' : ''
     }
     return { ...webFallbackAiConfig }
+  },
+
+  async fetchAiModels(override?: Partial<AiGatewaySavePayload>): Promise<AiFetchModelsResult> {
+    if (window.cubebaseAPI?.fetchAiModels) {
+      return window.cubebaseAPI.fetchAiModels(override)
+    }
+    return { ok: false, models: [], error: '拉取网关模型列表仅支持在 Linux 桌面客户端中运行' }
   },
 
   async testAiConnection(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {

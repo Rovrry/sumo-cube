@@ -40,6 +40,7 @@ import {
 } from '@/core/phoneGyroProtocol'
 import { WORLD_RECORD_PRESETS, type WorldRecordPreset } from '@/data/presets/worldRecords'
 import type {
+  AiFetchModelsResult,
   AiGatewayPublicConfig,
   AiGatewaySavePayload,
   AiGatewayTestResult,
@@ -158,13 +159,14 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const recordedMoveTimestamps = ref<number[]>([])
   const draftMoveTimestampsMs = ref<number[] | undefined>(undefined)
 
-  // L1–L3 AI Solve Analysis & External LLM Gateway Config
+  // L1–L3 AI Solve Analysis & External LLM Gateway Config (External API required — no local offline fallback)
   const aiConfig = ref<AiGatewayPublicConfig>({
     enabled: false,
     presetId: 'deepseek',
     protocol: 'openai-compat',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat',
+    thinkingDepth: 'medium',
     pauseThresholdMode: 'auto',
     customPauseThresholdMs: 400,
     hasApiKey: false,
@@ -173,6 +175,8 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const aiConfigLoaded = ref(false)
   const aiReport = ref<AiSolveAnalysisReport | null>(null)
   const aiAnalyzing = ref(false)
+  const aiError = ref('')
+  const aiModalOpen = ref(false)
   let recordStartPerfMs = 0
 
   // Internal handles
@@ -191,6 +195,13 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const latencyMetrics = computed<LatencyMetrics>(() =>
     computeLatencyMetrics(latencySamples.value, packetTimestamps.value)
   )
+  const isAiConfigured = computed(() => {
+    const c = aiConfig.value
+    if (!c.enabled) return false
+    if (!c.baseUrl.trim() || !c.model.trim()) return false
+    if (c.protocol !== 'ollama' && !c.hasApiKey) return false
+    return true
+  })
 
   const calibratedGyro = computed<EulerPosture>(() => {
     if (!gyroEnabled.value || !supportsGyro.value) {
@@ -370,7 +381,15 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       aiConfig.value = await platformBridge.saveAiConfig(payload)
     }
     aiConfigLoaded.value = true
+    aiError.value = ''
     return aiConfig.value
+  }
+
+  async function fetchAiGatewayModels(override?: Partial<AiGatewaySavePayload>): Promise<AiFetchModelsResult> {
+    if (platformBridge.fetchAiModels) {
+      return platformBridge.fetchAiModels(override)
+    }
+    return { ok: false, models: [], error: '当前环境不支持拉取网关模型列表' }
   }
 
   async function testAiGatewayConfig(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
@@ -380,14 +399,35 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     return { ok: false, error: '当前环境不支持连通性测试' }
   }
 
-  async function runAiSolveAnalysis(): Promise<AiSolveAnalysisReport> {
+  async function runAiSolveAnalysis(): Promise<AiSolveAnalysisReport | null> {
     if (!aiConfigLoaded.value) {
       await loadAiConfig()
     }
+    aiError.value = ''
+
+    // Strictly require configured external LLM API (no local offline fallback report)
+    if (!isAiConfigured.value) {
+      aiReport.value = null
+      aiModalOpen.value = false
+      if (!aiConfig.value.enabled) {
+        aiError.value = '尚未开启外部大模型 API，无法使用 AI 分析。请先在下方配置接口、拉取模型并开启开关。'
+      } else if (!aiConfig.value.baseUrl.trim() || !aiConfig.value.model.trim()) {
+        aiError.value = '模型接口地址或模型名称为空，无法使用 AI 分析，请先完成配置。'
+      } else {
+        aiError.value = '尚未填写 API Key，无法使用 AI 分析（本地 Ollama 可免 Key）。'
+      }
+      return null
+    }
+
+    if (!platformBridge.runAiCompletion) {
+      aiError.value = '当前预览环境不支持调用外部大模型接口，请在 Linux 桌面端使用。'
+      return null
+    }
+
     aiAnalyzing.value = true
     try {
-      // 1. Compute zero-hallucination L1 (process + pauses) & L2 (fluency + errors) locally at 0ms
-      const localReport = analyzeSolveL1L3Local({
+      // Background 3D telemetry preprocessing prevents LLM move-count/timestamp hallucinations
+      const telemetryBase = analyzeSolveL1L3Local({
         title: draftTitle.value || '智能魔方复原分析',
         scramble: draftScramble.value,
         inspection: draftInspection.value,
@@ -398,27 +438,22 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
         customPauseThresholdMs: aiConfig.value.customPauseThresholdMs
       })
 
-      // 2. If external LLM is enabled, enrich L1/L2 commentary & L3 coaching summary via Electron main gateway
-      if (aiConfig.value.enabled && platformBridge.runAiCompletion) {
-        const res = await platformBridge.runAiCompletion(L1_L3_SYSTEM_PROMPT, localReport.llmPromptPayload)
-        if (res.ok && res.content) {
-          const enriched = mergeExternalLlmIntoReport(localReport, res.content, {
-            protocol: res.protocol ?? aiConfig.value.protocol,
-            model: res.model ?? aiConfig.value.model,
-            latencyMs: res.latencyMs ?? 0
-          })
-          aiReport.value = enriched
-          return enriched
-        }
-        // Graceful fallback to full offline L1–L3 report with visible fallback note
-        localReport.llmMeta = {
-          ...localReport.llmMeta,
-          fallbackReason: res.error || '外部大模型调用失败，已自动降级为本地 L1–L3 离线分析'
-        }
+      const res = await platformBridge.runAiCompletion(L1_L3_SYSTEM_PROMPT, telemetryBase.llmPromptPayload)
+      if (!res.ok || !res.content) {
+        aiError.value = res.error || '外部大模型分析请求失败，请检查网络、模型名称与 API Key。'
+        return null
       }
 
-      aiReport.value = localReport
-      return localReport
+      const enriched = mergeExternalLlmIntoReport(telemetryBase, res.content, {
+        protocol: res.protocol ?? aiConfig.value.protocol,
+        model: res.model ?? aiConfig.value.model,
+        thinkingDepth: res.thinkingDepth ?? aiConfig.value.thinkingDepth,
+        latencyMs: res.latencyMs ?? 0,
+        reasoningContent: res.reasoningContent
+      })
+      aiReport.value = enriched
+      aiModalOpen.value = true
+      return enriched
     } finally {
       aiAnalyzing.value = false
     }
@@ -867,8 +902,11 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     recordedMoveTimestamps,
     aiConfig,
     aiConfigLoaded,
+    isAiConfigured,
     aiReport,
     aiAnalyzing,
+    aiError,
+    aiModalOpen,
     subscribeMoves,
     applyIncomingMove,
     applyGyroPosture,
@@ -881,6 +919,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     useRecordedMovesAsDraft,
     loadAiConfig,
     saveAiGatewayConfig,
+    fetchAiGatewayModels,
     testAiGatewayConfig,
     runAiSolveAnalysis,
     connectVirtualCube,

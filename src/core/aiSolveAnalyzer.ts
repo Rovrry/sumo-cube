@@ -19,11 +19,23 @@ import {
   type FaceDirKey
 } from '@/core/cube3dEngine'
 import { expandFormulaMoves, type FaceColor } from '@/core/cubeSimulator'
+import type { AiThinkingDepth } from '@/types/domain'
 
 export type CfopPhaseId = 'cross' | 'f2l' | 'oll' | 'pll'
 export type PhaseRating = 'excellent' | 'good' | 'slow' | 'bottleneck' | 'skipped'
 export type AiApiProtocol = 'openai-compat' | 'anthropic' | 'ollama'
 export type PauseThresholdMode = 'auto' | 'manual'
+
+export const AI_THINKING_DEPTH_OPTIONS: ReadonlyArray<{
+  id: AiThinkingDepth
+  label: string
+  desc: string
+}> = [
+  { id: 'off', label: '关闭', desc: '直接作答，响应最快（适合普通对话模型）' },
+  { id: 'low', label: '低', desc: '轻度推理，兼顾速度与条理' },
+  { id: 'medium', label: '中', desc: '标准深度推理（推荐用于 F2L/观察复盘）' },
+  { id: 'high', label: '高', desc: '深度慢思考，细致拆解替代优化解法' }
+]
 
 export interface AiModelPreset {
   id: string
@@ -173,9 +185,17 @@ export interface TargetedDrillPlan {
   goal: string
 }
 
+export interface AlternativeSolutionNote {
+  phaseLabel: string
+  originalMoves: string
+  suggestedMoves: string
+  explanation: string
+}
+
 export interface L3SummaryOptimization {
   bottleneckPhase: CfopPhaseId | null
   summary: string
+  alternativeSolution?: AlternativeSolutionNote
   optimizationTips: OptimizationSuggestion[]
   targetedDrills: TargetedDrillPlan[]
 }
@@ -185,7 +205,9 @@ export interface AiLlmMeta {
   providerLabel: string
   protocol?: AiApiProtocol
   model?: string
+  thinkingDepth?: AiThinkingDepth
   latencyMs?: number
+  reasoningContent?: string
   fallbackReason?: string
 }
 
@@ -790,13 +812,19 @@ export function buildL1L3PromptPayload(
     .join('\n')
 }
 
-export const L1_L3_SYSTEM_PROMPT = `你是一名 WCA 专业三阶速拧教练，请基于用户提供的【本地精准测算 L1 还原过程与停顿数据】和【L2 手法连贯与错误统计】，输出简洁、专业、可执行的中文 L1–L3 复盘。
+export const L1_L3_SYSTEM_PROMPT = `你是一名 WCA 专业三阶速拧教练，请基于用户提供的【3D 引擎精确测算的 L1 还原过程与停顿数据】和【L2 手法连贯与错误统计】，输出专业、深度、可执行的中文 L1–L3 复盘。
 严禁编造或篡改已提供的步数、毫秒数与错误次数。
-请严格仅输出合法 JSON（不要附加 Markdown 解释），结构如下：
+请严格仅输出合法 JSON（不要附加多余文字），结构如下：
 {
-  "l1Insight": "针对还原过程、F2L时长占比与观察停顿位置的 2-3 句专业点评",
-  "l2Insight": "针对手法连贯性、换手次数与失误原因的 2-3 句专业点评",
-  "l3Summary": "L3 综合总结与最优先提速抓手（2-4 句）",
+  "l1Insight": "针对还原过程、F2L时长占比与观察停顿位置的 2-4 句深度点评",
+  "l2Insight": "针对手法连贯性、净手速与综合手速差距、换手与失误原因的 2-4 句深度点评",
+  "l3Summary": "L3 教练综合总结与最优先提速抓手（3-4 句）",
+  "alternativeSolution": {
+    "phaseLabel": "如 Cross 或 F2L 某一段",
+    "originalMoves": "选手本把可优化的原步骤片段",
+    "suggestedMoves": "更顺手/少步的替代优化公式或消步思路",
+    "explanation": "说明为什么这样改更省步或更利于观察"
+  },
   "optimizationTips": [
     { "phase": "f2l", "title": "简短优化标题", "detail": "具体可执行的替代思路或手法优化建议", "impact": "high" }
   ],
@@ -808,17 +836,22 @@ export const L1_L3_SYSTEM_PROMPT = `你是一名 WCA 专业三阶速拧教练，
 
 /**
  * Merges external LLM structured JSON output (or graceful plain-text fallback) into our deterministic
- * local L1–L3 report without ever corrupting exact hard numbers.
+ * 3D L1/L2 factual telemetry without ever corrupting exact hard numbers.
  */
 export function mergeExternalLlmIntoReport(
   baseReport: AiSolveAnalysisReport,
   rawLlmContent: string,
-  meta: { protocol: AiApiProtocol; model: string; latencyMs: number }
+  meta: {
+    protocol: AiApiProtocol
+    model: string
+    latencyMs: number
+    thinkingDepth?: AiThinkingDepth
+    reasoningContent?: string
+  }
 ): AiSolveAnalysisReport {
   const trimmed = rawLlmContent.trim()
   let parsed: Record<string, unknown> | null = null
 
-  // Extract JSON object even if model wraps it in ```json ... ```
   const jsonMatch = trimmed.match(/\{[\s\S]*\}/)
   if (jsonMatch) {
     try {
@@ -835,17 +868,18 @@ export function mergeExternalLlmIntoReport(
     l3: { ...baseReport.l3 },
     llmMeta: {
       usedExternalLlm: true,
-      providerLabel: `外部大模型 (${meta.model})`,
+      providerLabel: `${meta.model}`,
       protocol: meta.protocol,
       model: meta.model,
-      latencyMs: meta.latencyMs
+      thinkingDepth: meta.thinkingDepth,
+      latencyMs: meta.latencyMs,
+      reasoningContent: meta.reasoningContent
     }
   }
 
   if (!parsed) {
-    // Graceful fallback: model replied in plain prose -> place in L3 summary while preserving L1/L2 hard metrics
     if (trimmed.length > 0) {
-      next.l3.summary = trimmed.slice(0, 1200)
+      next.l3.summary = trimmed.slice(0, 1800)
     }
     return next
   }
@@ -858,6 +892,20 @@ export function mergeExternalLlmIntoReport(
   }
   if (typeof parsed.l3Summary === 'string' && parsed.l3Summary.trim()) {
     next.l3.summary = parsed.l3Summary.trim()
+  }
+
+  if (parsed.alternativeSolution && typeof parsed.alternativeSolution === 'object') {
+    const alt = parsed.alternativeSolution as Record<string, unknown>
+    const suggestedMoves = typeof alt.suggestedMoves === 'string' ? alt.suggestedMoves.trim() : ''
+    const explanation = typeof alt.explanation === 'string' ? alt.explanation.trim() : ''
+    if (suggestedMoves && explanation) {
+      next.l3.alternativeSolution = {
+        phaseLabel: typeof alt.phaseLabel === 'string' && alt.phaseLabel.trim() ? alt.phaseLabel.trim() : '关键阶段',
+        originalMoves: typeof alt.originalMoves === 'string' ? alt.originalMoves.trim() : '',
+        suggestedMoves,
+        explanation
+      }
+    }
   }
 
   if (Array.isArray(parsed.optimizationTips) && parsed.optimizationTips.length > 0) {
@@ -906,4 +954,43 @@ export function mergeExternalLlmIntoReport(
   }
 
   return next
+}
+
+/**
+ * Exports an AI solve analysis report to clean Markdown for clipboard sharing or study notes.
+ */
+export function formatAnalysisReportToMarkdown(report: AiSolveAnalysisReport): string {
+  const lines: string[] = [
+    `# CubeBase AI 复原复盘报告（L1–L3）`,
+    ``,
+    `- **复原标题**：${report.solveTitle}`,
+    `- **总耗时 / 总步数**：${(report.totalDurationMs / 1000).toFixed(2)}s / ${report.totalMoves} STM`,
+    `- **分析模型**：${report.llmMeta.model || report.llmMeta.providerLabel}${report.llmMeta.thinkingDepth ? `（思考深度：${report.llmMeta.thinkingDepth}）` : ''}`,
+    ``,
+    `## L1 · 还原过程与停顿观察`,
+    ...report.l1.phases.map(
+      (p) => `- **${p.label}**：${(p.durationMs / 1000).toFixed(2)}s（${p.sharePercent}%）· ${p.moveCount} 步 · ${p.tps} TPS`
+    ),
+    `- **观察停顿**：共 ${report.l1.pauseCount} 次，累计 ${(report.l1.totalPauseMs / 1000).toFixed(2)}s（占比 ${report.l1.pauseSharePercent}%），最长 ${(report.l1.longestPauseMs / 1000).toFixed(2)}s`,
+    report.l1.llmInsight ? `\n> **AI L1 点评**：${report.l1.llmInsight}` : '',
+    ``,
+    `## L2 · 手法连贯性与错误次数`,
+    `- **连贯评分**：${report.l2.fluencyScore}/100（${report.l2.tpsStabilityLabel}）`,
+    `- **净手速 / 综合手速**：${report.l2.executionTps} / ${report.l2.overallTps} TPS`,
+    `- **错误次数**：${report.l2.totalErrorCount} 次（回退 ${report.l2.backtrackCount} / 未合并 ${report.l2.unmergedSameFaceCount} / 连续 AUF ${report.l2.excessiveAufCount}）· 整体换手 ${report.l2.rotationCount} 次`,
+    report.l2.llmInsight ? `\n> **AI L2 点评**：${report.l2.llmInsight}` : '',
+    ``,
+    `## L3 · 教练总结与优化建议`,
+    report.l3.summary,
+    report.l3.alternativeSolution
+      ? `\n### 替代优化解法（${report.l3.alternativeSolution.phaseLabel}）\n- 原步骤：\`${report.l3.alternativeSolution.originalMoves}\`\n- 建议改法：\`${report.l3.alternativeSolution.suggestedMoves}\`\n- 说明：${report.l3.alternativeSolution.explanation}`
+      : '',
+    ``,
+    `### 优化要点`,
+    ...report.l3.optimizationTips.map((t) => `- **${t.title}**：${t.detail}`),
+    ``,
+    `### 针对性练习`,
+    ...report.l3.targetedDrills.map((d) => `- **${d.title}**（${d.targetModule}）：${d.reason} → ${d.goal}`)
+  ]
+  return lines.filter((l) => l !== '').join('\n')
 }

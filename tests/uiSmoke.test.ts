@@ -235,7 +235,9 @@ describe('UI component smoke tests', () => {
     await smartRouter.isReady()
     const smartStore = useSmartCubeStore()
 
-    const smartWrapper = mount(SmartCubeView, { global: { plugins: [pinia, smartRouter] } })
+    const smartWrapper = mount(SmartCubeView, {
+      global: { plugins: [pinia, smartRouter], stubs: { teleport: true } }
+    })
     expect(smartWrapper.text()).toContain('CubeBridge 智能魔方')
     expect(smartWrapper.text()).toContain('GAN Gen2')
     expect(smartWrapper.text()).toContain('魔域 MHC')
@@ -249,23 +251,79 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).not.toContain('蓝牙连接手机')
     expect(smartWrapper.text()).not.toContain('参考面：')
 
-    // Switch to AI Analysis tab & verify L1–L3 sections + collapsible LLM config drawer render
+    // Switch to AI Analysis tab when API is NOT configured -> must show clear warning & refuse local offline report
     await smartWrapper.find('button[data-testid="studio-tab-ai"]').trigger('click')
     await flushPromises()
     expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-unconfigured-notice"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-fetch-models-btn"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-thinking-high"]').exists()).toBe(true)
+
+    await smartWrapper.find('button[data-testid="run-ai-analysis-btn"]').trigger('click')
+    await flushPromises()
+    expect(smartWrapper.find('[data-testid="ai-error-banner"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-report-modal"]').exists()).toBe(false)
+
+    // Mock configured external LLM API -> fetch gateway models & open wide L1-L3 report modal
+    window.cubebaseAPI = {
+      exportJsonFile: async () => ({ canceled: true }),
+      importJsonFile: async () => ({ canceled: true }),
+      exportBinaryFile: async () => ({ canceled: true }),
+      fetchAiModels: async () => ({
+        ok: true,
+        models: [{ id: 'deepseek-reasoner' }, { id: 'deepseek-chat' }]
+      }),
+      runAiCompletion: async () => ({
+        ok: true,
+        model: 'deepseek-reasoner',
+        protocol: 'openai-compat',
+        thinkingDepth: 'high',
+        latencyMs: 850,
+        reasoningContent: '模型内部推理链：分析 F2L 停顿与手法连贯度。',
+        content: JSON.stringify({
+          l1Insight: 'F2L 阶段耗时紧凑，观察停顿极短。',
+          l2Insight: '无回退错误，整体连贯度极高。',
+          l3Summary: '表现非常出色，可进一步尝试多角度无换手 F2L。',
+          alternativeSolution: {
+            phaseLabel: 'F2L 尾槽',
+            originalMoves: "R U R' U'",
+            suggestedMoves: "U R U' R'",
+            explanation: '减少一次顶层调整'
+          },
+          optimizationTips: [{ phase: 'f2l', title: '后槽优先', detail: '先做后槽保视野', impact: 'high' }],
+          targetedDrills: [{ title: 'F2L 盲入训练', targetModule: 'F2L', reason: '提升预判', goal: '每天 20 组' }]
+        })
+      }),
+      getAppInfo: async () => ({ appName: 'CubeBase Linux', version: '0.9.6', platform: 'linux', isElectron: true }),
+      openExternalUrl: async () => ({ ok: true })
+    }
+
+    await smartWrapper.find('button[data-testid="ai-fetch-models-btn"]').trigger('click')
+    await flushPromises()
+    expect(smartWrapper.find('[data-testid="ai-fetched-models-select"]').exists()).toBe(true)
+
+    smartStore.aiConfig = {
+      ...smartStore.aiConfig,
+      enabled: true,
+      model: 'deepseek-reasoner',
+      thinkingDepth: 'high',
+      hasApiKey: true,
+      maskedApiKey: 'sk-1••••9999'
+    }
+    smartStore.aiConfigLoaded = true
+    await flushPromises()
+
+    await smartWrapper.find('button[data-testid="run-ai-analysis-btn"]').trigger('click')
+    await flushPromises()
+    expect(smartWrapper.find('[data-testid="ai-report-modal"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-l1-section"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-l2-section"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-l3-section"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="ai-phase-f2l"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('手法连贯评分')
-    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('错误总次数')
-    expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').text()).toContain('针对性练习方案')
-
-    // Open inline model config drawer and confirm OpenAI / Claude / Ollama presets exist
-    await smartWrapper.find('button[data-testid="toggle-ai-config-btn"]').trigger('click')
-    expect(smartWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="ai-preset-ollama-local"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="ai-preset-claude-anthropic"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-thinking-trace"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-alt-solution"]').exists()).toBe(true)
+    expect(smartWrapper.find('[data-testid="ai-copy-md-btn"]').exists()).toBe(true)
+    delete window.cubebaseAPI
 
     // Switch to Video Export tab (Tab 2)
     await smartWrapper.find('button[data-testid="studio-tab-export"]').trigger('click')
