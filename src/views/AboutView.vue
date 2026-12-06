@@ -10,7 +10,7 @@ const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '1.0.2',
+  version: '1.1.0',
   platform: 'linux',
   isElectron: false
 })
@@ -136,10 +136,10 @@ async function copyCmd(cmd: string) {
         </p>
         <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary)">
           <template v-if="isEn">
-            Built for Linux desktops with a high-FPS 3D interactive cube player, complete 3×3 Beginner LBL + CFOP (119) + Roux Method (36) presets (176 cases total), WCA speedcubing timer, CubeBridge multi-brand BLE smart cube studio, and streaming L1–L3 AI Solve Coach.
+            Built for Linux desktops with a high-FPS 3D interactive cube player, complete 2×2 (Ortega + CLL, 24) + 3×3 (Beginner LBL + CFOP + Roux, 176) + 4×4 (Redux/Yau + Parity, 18) official presets (218 cases total), 1.0s hold-to-start WCA timer, CubeBridge multi-brand BLE smart cube studio, streaming AI Solve Coach, and interactive CubeBot AI assistant.
           </template>
           <template v-else>
-            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、带固定参考面与转动箭头的交互式 3D 魔方动画演示、完整三阶层先法 + CFOP 119 态 + 桥式 (Roux) 36 态共 176 态公式库，以及基于 <code>bazingamc/cubebridge</code> 协议的多品牌智能魔方工作台与流式 AI 复盘教练。
+            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、带固定参考面与转动箭头的交互式 3D 魔方动画演示、覆盖二阶（Ortega + CLL 共 24 态）、三阶（层先法 + CFOP + 桥式共 176 态）与四阶（降阶 / Yau + 特殊情况共 18 态）的 218 态官方公式库、1 秒长按起表 WCA 计时器、CubeBridge 多品牌智能魔方工作台、流式 AI 复盘教练以及可互动全局 AI 虚拟形象 CubeBot。
           </template>
         </p>
         <div class="mt-4 flex flex-wrap gap-2.5">

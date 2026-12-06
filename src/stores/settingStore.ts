@@ -139,7 +139,7 @@ export const useSettingStore = defineStore('setting', () => {
     typeof localStorage !== 'undefined' ? localStorage.getItem(TIMER_MOUSE_KEY) !== 'false' : true
   )
   const timerStartMode = ref<TimerStartMode>(
-    readStored(TIMER_START_MODE_KEY, VALID_TIMER_START_MODES, 'instant')
+    readStored(TIMER_START_MODE_KEY, VALID_TIMER_START_MODES, 'hold')
   )
   const uiFontSize = ref<number>(
     Math.round(readStoredNumber(UI_FONT_SIZE_KEY, MIN_UI_FONT_SIZE, MAX_UI_FONT_SIZE, DEFAULT_UI_FONT_SIZE))

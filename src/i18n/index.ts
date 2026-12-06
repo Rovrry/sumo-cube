@@ -54,7 +54,7 @@ const MESSAGES = {
     'settings.exportJson': '导出 JSON 全部备份',
     'settings.importJson': '导入 JSON 备份（兼容 CubeBase）',
     'settings.createSnapshot': '立即创建本地快照',
-    'settings.restorePresets': '补充缺失官方预设（层先法 + CFOP + 桥式）',
+    'settings.restorePresets': '补充缺失官方预设（2×2 / 3×3 / 4×4）',
     'settings.resetMode': '重置当前阶数',
     'settings.snapshots': '本地快照历史',
     'settings.noSnapshots': '暂无本地快照。每次覆盖导入或重置前系统会自动保存一份快照。',
@@ -76,7 +76,7 @@ const MESSAGES = {
     'timer.allDates': '全部日期',
     'timer.empty': '按触发键或点击左侧面板开始第一次计时',
     'timer.instantMode': '轻按即启停',
-    'timer.holdMode': 'WCA 长按蓄力',
+    'timer.holdMode': '长按 1.0s 起表',
     'timer.mouseToggle': '鼠标启停',
     'timer.replayExport': '回放 / 导出视频',
 
@@ -172,7 +172,7 @@ const MESSAGES = {
     'settings.exportJson': 'Export Full JSON Backup',
     'settings.importJson': 'Import JSON Backup',
     'settings.createSnapshot': 'Create Local Snapshot',
-    'settings.restorePresets': 'Restore Official Presets (LBL + CFOP + Roux)',
+    'settings.restorePresets': 'Restore Official Presets (2×2 / 3×3 / 4×4)',
     'settings.resetMode': 'Reset Current Puzzle',
     'settings.snapshots': 'Local Snapshots',
     'settings.noSnapshots': 'No snapshots yet. One is automatically created before every destructive import or reset.',
@@ -194,7 +194,7 @@ const MESSAGES = {
     'timer.allDates': 'All Dates',
     'timer.empty': 'Press trigger key or click the pad to start timing',
     'timer.instantMode': 'Instant Tap',
-    'timer.holdMode': 'WCA Hold (0.3s)',
+    'timer.holdMode': 'Hold 1.0s Start',
     'timer.mouseToggle': 'Mouse Trigger',
     'timer.replayExport': 'Replay / Export Video',
 
@@ -263,7 +263,20 @@ const BUILTIN_ENTITY_EN: Record<string, string> = {
   '3.二步 CMLL · 归角': '3. 2-Look CMLL · Permute',
   '4.一步 CMLL 精选': '4. 1-Look CMLL Essentials',
   '5.LSE 4a · 棱块色向': '5. LSE 4a · Edge Orientation',
-  '6.LSE 4b/4c · 棱块归位': '6. LSE 4b/4c · ULUR & 4c'
+  '6.LSE 4b/4c · 棱块归位': '6. LSE 4b/4c · ULUR & 4c',
+  'Ortega 面先法': 'Ortega Method',
+  'CLL 精选': 'CLL Essentials',
+  '1.顶层翻色 (OLL)': '1. Top Orientation (OLL)',
+  '2.上下层归位 (PBL)': '2. Both Layers (PBL)',
+  '1.翻角一步 (Sune/AS)': '1. Sune / Anti-Sune',
+  '2.对称态 (H/Pi)': '2. Symmetric (H / Pi)',
+  '3.双角态 (T/U/L)': '3. Two-Corner (T / U / L)',
+  '降阶法 / Yau 核心': 'Redux / Yau Core',
+  '四阶特殊情况 (Parity)': '4×4 Parity Cases',
+  '1.中心合并与 Yau 基础': '1. Last 2 Centers & Yau',
+  '2.最后两组棱 (L2E)': '2. Last 2 Edges (L2E)',
+  '1.OLL 单翻棱特殊': '1. OLL Edge Flip Parity',
+  '2.PLL 棱块特殊': '2. PLL Edge/Corner Parity'
 }
 
 export function localizeBuiltInLabel(raw: string, locale: AppLocale): string {

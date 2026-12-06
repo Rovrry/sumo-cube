@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
@@ -7,6 +7,7 @@ import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
+import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import SmartCubeView from '@/views/SmartCubeView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
@@ -16,6 +17,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
+import { useAiMascotStore } from '@/stores/aiMascotStore'
 import { useUiStore } from '@/stores/uiStore'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
@@ -500,6 +502,7 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="mascot-visible-toggle"]').exists()).toBe(true)
 
     // macOS Settings segmented pane filter switches visibility cleanly and restores All
     await settingsWrapper.find('button[data-testid="settings-pane-ai"]').trigger('click')
@@ -554,7 +557,7 @@ describe('UI component smoke tests', () => {
     expect(settingsStore.fontFamilyPreset).toBe('system')
   })
 
-  it('TimerView supports Space/mouse start-stop and custom key rebinding', async () => {
+  it('TimerView defaults to 1.0s hold-to-start, supports switching to instant mode, and custom key rebinding', async () => {
     localStorage.clear()
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -571,6 +574,7 @@ describe('UI component smoke tests', () => {
     const settings = useSettingStore()
 
     expect(settings.timerTriggerKey).toBe('Space')
+    expect(settings.timerStartMode).toBe('hold')
     const wrapper = mount(TimerView, { global: { plugins: [pinia, router] } })
     await flushPromises()
 
@@ -578,18 +582,42 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
     expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(true)
 
-    // Start & stop via mouse click on timer pad
     const pad = wrapper.find('[data-testid="timer-pad"]')
-    await pad.trigger('pointerdown', { button: 0 })
-    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('running')
-    await pad.trigger('pointerdown', { button: 0 })
+
+    // 1) In default 1.0s hold mode: short press (<1s) enters 'holding' with progress bar and cancels back to 'idle' on release
+    vi.useFakeTimers()
+    try {
+      await pad.trigger('pointerdown', { button: 0 })
+      expect(pad.attributes('data-state')).toBe('holding')
+      expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(true)
+      vi.advanceTimersByTime(450)
+      await pad.trigger('pointerup', { button: 0 })
+      expect(pad.attributes('data-state')).toBe('idle')
+
+      // 2) Holding >= 1.0s transitions 'holding' -> 'ready', and releasing starts 'running'
+      await pad.trigger('pointerdown', { button: 0 })
+      expect(pad.attributes('data-state')).toBe('holding')
+      vi.advanceTimersByTime(1020)
+      await wrapper.vm.$nextTick()
+      expect(pad.attributes('data-state')).toBe('ready')
+      await pad.trigger('pointerup', { button: 0 })
+      expect(pad.attributes('data-state')).toBe('running')
+
+      // Stop by pressing again -> saves solve record
+      await pad.trigger('pointerdown', { button: 0 })
+      expect(pad.attributes('data-state')).toBe('idle')
+    } finally {
+      vi.useRealTimers()
+    }
     await flushPromises()
-    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
     const rows = wrapper.findAll('[data-testid="timer-solve-row"]')
     expect(rows.length).toBeGreaterThanOrEqual(1)
     expect(rows[0].text()).toMatch(/\d{4}-\d{2}-\d{2}/)
 
-    // Rebind trigger key from Space -> KeyK
+    // 3) Switch to instant mode and verify single-tap start/stop + custom key rebinding
+    await wrapper.find('button[data-testid="timer-mode-instant"]').trigger('click')
+    expect(settings.timerStartMode).toBe('instant')
+
     await wrapper.find('button[data-testid="timer-rebind-btn"]').trigger('click')
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
     await flushPromises()
@@ -608,6 +636,65 @@ describe('UI component smoke tests', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
+
+    wrapper.unmount()
+  })
+
+  it('AiMascotFloating renders globally, responds to clicks/multi-pokes, gets dizzy on drag & snaps to edge, and can be hidden', async () => {
+    localStorage.clear()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/timer', component: { template: '<div />' } },
+        { path: '/smart-cube', component: { template: '<div />' } }
+      ]
+    })
+    await router.push('/')
+    await router.isReady()
+
+    const mascot = useAiMascotStore()
+    const wrapper = mount(AiMascotFloating, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+
+    const avatar = wrapper.find('button[data-testid="ai-mascot-avatar"]')
+    expect(avatar.exists()).toBe(true)
+    expect(avatar.attributes('data-mood')).toBe('idle')
+
+    // Single click (pointerdown + pointerup without movement) opens tip bubble & quick menu
+    await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 500, clientY: 500 }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mascot-popover"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="mascot-bubble-text"]').text().length).toBeGreaterThan(4)
+    expect(avatar.attributes('data-mood')).toBe('happy')
+
+    // 3 rapid clicks trigger shy/embarrassed mood
+    for (let i = 0; i < 2; i++) {
+      await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 500, clientY: 500 }))
+    }
+    await flushPromises()
+    expect(avatar.attributes('data-mood')).toBe('shy')
+
+    // Dragging >40px triggers dizzy mood and snaps to viewport edge on pointerup
+    await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, clientY: 460 }))
+    await flushPromises()
+    expect(avatar.attributes('data-mood')).toBe('dizzy')
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 400, clientY: 460 }))
+    await flushPromises()
+    expect(mascot.position).not.toBeNull()
+
+    // Clicking Hide inside popover hides CubeBot
+    mascot.menuOpen = true
+    await flushPromises()
+    await wrapper.find('button[data-testid="mascot-hide-btn"]').trigger('click')
+    await flushPromises()
+    expect(mascot.visible).toBe(false)
+    expect(wrapper.find('[data-testid="ai-mascot-root"]').exists()).toBe(false)
 
     wrapper.unmount()
   })

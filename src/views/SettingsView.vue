@@ -6,6 +6,7 @@ import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/con
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
 import { useI18n } from '@/i18n'
+import { useAiMascotStore } from '@/stores/aiMascotStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import {
@@ -23,6 +24,7 @@ import { platformBridge } from '@/utils/platformBridge'
 import type { AccentTheme, AppLocale, BackupRecord, CubeMode } from '@/types/domain'
 
 const { t, isEn } = useI18n()
+const mascot = useAiMascotStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
@@ -167,8 +169,8 @@ async function handleRestoreMissingPresets() {
   if (res.addedStates === 0 && res.addedSets === 0) {
     ui.notify(
       isEn.value
-        ? 'All official 3x3 presets (LBL + CFOP + Roux, 176 cases) are already complete.'
-        : '官方 3×3 预设（层先法 + CFOP + 桥式 共 176 态）均已完整存在，无需补充',
+        ? 'All official presets (2×2 Ortega/CLL + 3×3 LBL/CFOP/Roux + 4×4 Redux/Parity, 218 cases) are already complete.'
+        : '全阶官方预设（二阶 24 态 + 三阶 176 态 + 四阶 18 态，共 218 态）均已完整存在，无需补充',
       'info'
     )
   } else {
@@ -319,6 +321,41 @@ async function handleResetLetterIcon(letter: string) {
             >
               <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
               <span>{{ isEn ? item.labelEn : item.label }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Global AI Mascot (CubeBot) Display Controls -->
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
+          <div>
+            <div class="text-xs font-medium" style="color: var(--text-primary)">
+              {{ isEn ? 'Global AI Virtual Mascot (CubeBot)' : '全局悬浮 AI 虚拟形象（CubeBot 魔方小精灵）' }}
+            </div>
+            <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
+              {{ isEn ? 'Click for speedcubing tips & shortcuts, drag to move & snap to edges' : '全局展示，支持点击互动提示、连续戳卖萌、拖动晕眩贴边与 PB 庆祝' }}
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="mascot.position"
+              type="button"
+              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
+              @click="mascot.setPosition(null)"
+            >
+              {{ isEn ? 'Reset Position' : '重置位置' }}
+            </button>
+            <button
+              type="button"
+              data-testid="mascot-visible-toggle"
+              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+              :style="
+                mascot.visible
+                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                  : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="mascot.setVisible(!mascot.visible)"
+            >
+              {{ mascot.visible ? (isEn ? 'Visible' : '已显示') : (isEn ? 'Hidden' : '已隐藏') }}
             </button>
           </div>
         </div>

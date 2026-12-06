@@ -92,13 +92,30 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     await store.deleteStatePermanently(uaPerm.id!)
     expect(store.states.length).toBe(175)
 
-    const result = await restoreMissingPresets()
+    const result = await restoreMissingPresets('3x3')
     expect(result.addedStates).toBe(1)
 
     await store.loadMode('3x3')
     expect(store.states.length).toBe(176)
     expect(store.states.find((s) => s.code === 'PLL-T')?.name).toBe('My Custom T-Perm')
     expect(store.states.find((s) => s.code === 'PLL-Ua')).toBeTruthy()
+  })
+
+  it('seeds official 2x2 (24 states) and 4x4 (18 states) presets idempotently and restores all 218 presets across modes', async () => {
+    await initSeedData('2x2')
+    await initSeedData('2x2')
+    expect(await db.modules.where('cubeMode').equals('2x2').count()).toBe(2)
+    expect(await db.states.where('cubeMode').equals('2x2').count()).toBe(24)
+
+    await initSeedData('4x4')
+    await initSeedData('4x4')
+    expect(await db.modules.where('cubeMode').equals('4x4').count()).toBe(2)
+    expect(await db.states.where('cubeMode').equals('4x4').count()).toBe(18)
+
+    // Calling restoreMissingPresets() with no args fills remaining 3x3 presets too (total 218)
+    const allRes = await restoreMissingPresets()
+    expect(allRes.addedStates).toBe(176)
+    expect(await db.states.count()).toBe(218)
   })
 
   it('auto-adds newly shipped LBL module on upgrade from v1.0.0 DB without overwriting user edits', async () => {

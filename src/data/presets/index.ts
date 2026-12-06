@@ -1,10 +1,14 @@
-import type { PresetPackDefinition } from '@/types/domain'
+import type { CubeMode, PresetPackDefinition } from '@/types/domain'
 import { generateModuleIconSvg } from '@/core/cfopSvgGenerator'
 import { CFOP_LBL_STATES, LBL_GROUPS } from '@/data/presets/cfop3x3/lbl'
 import { CFOP_F2L_STATES, F2L_GROUPS } from '@/data/presets/cfop3x3/f2l'
 import { CFOP_OLL_STATES, OLL_GROUPS } from '@/data/presets/cfop3x3/oll'
 import { CFOP_PLL_STATES, PLL_GROUPS } from '@/data/presets/cfop3x3/pll'
 import { ROUX_STATES, ROUX_GROUPS } from '@/data/presets/cfop3x3/roux'
+import { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION } from '@/data/presets/cube2x2'
+import { CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION } from '@/data/presets/cube4x4'
+
+export { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION, CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION }
 
 export const CFOP_3X3_PRESET_VERSION = '1.3.0'
 
@@ -62,4 +66,10 @@ export const CFOP_3X3_PRESET: PresetPackDefinition = {
       states: ROUX_STATES
     }
   ]
+}
+
+export function getPresetPackForMode(mode: CubeMode): PresetPackDefinition {
+  if (mode === '2x2') return CUBE_2X2_PRESET
+  if (mode === '4x4') return CUBE_4X4_PRESET
+  return CFOP_3X3_PRESET
 }

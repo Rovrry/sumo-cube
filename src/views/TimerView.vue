@@ -28,6 +28,7 @@ import {
 import { db } from '@/db'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
+import { useAiMascotStore } from '@/stores/aiMascotStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -35,12 +36,13 @@ import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
 type TimerState = 'idle' | 'holding' | 'ready' | 'running'
 
-const HOLD_THRESHOLD_MS = 300
+const HOLD_THRESHOLD_MS = 1000
 const POST_STOP_GUARD_MS = 200
 
 const router = useRouter()
 const { t, isEn } = useI18n()
 const modeStore = useCubeModeStore()
+const mascot = useAiMascotStore()
 const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
@@ -54,11 +56,14 @@ const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
 
 const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
+const holdProgress = ref<number>(0)
 const isRecordingKey = ref<boolean>(false)
 
 let startTimestamp = 0
+let holdStartTimestamp = 0
 let lastStopTimestamp = 0
 let rafId: number | null = null
+let holdRafId: number | null = null
 let holdTimeoutId: ReturnType<typeof setTimeout> | null = null
 let dateIntervalId: ReturnType<typeof setInterval> | null = null
 let activeHoldSource: 'key' | 'mouse' | null = null
@@ -151,6 +156,11 @@ function clearHoldTimer() {
     clearTimeout(holdTimeoutId)
     holdTimeoutId = null
   }
+  if (holdRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(holdRafId)
+    holdRafId = null
+  }
+  holdProgress.value = 0
   activeHoldSource = null
 }
 
@@ -203,10 +213,14 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
     source: solutionStr ? solveSource : 'manual',
     createdAt: nowDate.value.toISOString()
   }
+  const prevBest = stats.value.best
+  const isNewBest = prevBest === null || finalMs < prevBest
+
   refreshScramble()
   solves.value = [rec, ...solves.value]
   const id = await db.timerSolves.add({ ...rec })
   solves.value = solves.value.map((s) => (s === rec ? { ...rec, id } : s))
+  mascot.celebrateSolve(finalMs, isNewBest)
 }
 
 function openSolveInSmartCubeStudio(solve: SolveRecord) {
@@ -240,9 +254,28 @@ function beginTriggerDown(source: 'key' | 'mouse') {
   if (timerState.value !== 'idle') return
   timerState.value = 'holding'
   activeHoldSource = source
+  holdStartTimestamp = performance.now()
+  holdProgress.value = 0
+
+  const tickHold = () => {
+    if (timerState.value !== 'holding' || activeHoldSource !== source) {
+      holdRafId = null
+      return
+    }
+    const elapsed = Math.max(0, performance.now() - holdStartTimestamp)
+    holdProgress.value = Math.min(100, Math.round((elapsed / HOLD_THRESHOLD_MS) * 100))
+    if (elapsed < HOLD_THRESHOLD_MS && typeof requestAnimationFrame !== 'undefined') {
+      holdRafId = requestAnimationFrame(tickHold)
+    }
+  }
+  if (typeof requestAnimationFrame !== 'undefined') {
+    holdRafId = requestAnimationFrame(tickHold)
+  }
+
   holdTimeoutId = setTimeout(() => {
     holdTimeoutId = null
     if (timerState.value === 'holding' && activeHoldSource === source) {
+      holdProgress.value = 100
       timerState.value = 'ready'
     }
   }, HOLD_THRESHOLD_MS)
@@ -564,6 +597,23 @@ onBeforeUnmount(() => {
             {{ displayText }}
           </div>
 
+          <!-- 0 -> 1.0s Hold Charge Progress Bar -->
+          <div
+            v-if="timerState === 'holding' || timerState === 'ready'"
+            data-testid="timer-hold-progress"
+            class="mt-4 w-56 max-w-full"
+          >
+            <div class="h-1.5 w-full overflow-hidden rounded-full" style="background: var(--bg-surface-muted)">
+              <div
+                class="h-full rounded-full transition-[width] duration-75"
+                :style="{
+                  width: `${timerState === 'ready' ? 100 : holdProgress}%`,
+                  backgroundColor: timerState === 'ready' ? '#10B981' : '#F59E0B'
+                }"
+              />
+            </div>
+          </div>
+
           <p class="mt-4 text-xs font-medium" style="color: var(--text-muted)">
             <template v-if="timerState === 'running'">
               {{
@@ -573,16 +623,20 @@ onBeforeUnmount(() => {
               }}
             </template>
             <template v-else-if="timerState === 'holding'">
-              {{ isEn ? 'Holding... wait for green then release' : '按住蓄力中，变绿后松手起表...' }}
+              {{
+                isEn
+                  ? `Holding ${(holdProgress / 100).toFixed(1)}s / 1.0s... wait for green then release`
+                  : `长按蓄力中 ${(holdProgress / 100).toFixed(1)}s / 1.0s，变绿后松手起表...`
+              }}
             </template>
             <template v-else-if="timerState === 'ready'">
-              {{ isEn ? 'Ready! Release to start' : '已就绪！松手开始计时' }}
+              {{ isEn ? 'Ready (1.0s)! Release to start' : '蓄力完成（1.0s）！松手立即开始计时' }}
             </template>
             <template v-else-if="settings.timerStartMode === 'hold'">
               {{
                 isEn
-                  ? `Hold "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or press here' : ''} 0.3s until green, release to start`
-                  : `长按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或按住此处' : ''} 0.3 秒变绿，松手开始计时`
+                  ? `Hold "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or press here' : ''} for 1.0s until green, release to start`
+                  : `长按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或按住此处' : ''} 1.0 秒变绿，松手开始计时`
               }}
             </template>
             <template v-else>
@@ -718,7 +772,7 @@ onBeforeUnmount(() => {
                 class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
                 :class="settings.timerStartMode === 'hold' ? 'cb-glass-active-tab' : ''"
                 :style="settings.timerStartMode === 'hold' ? undefined : { color: 'var(--text-muted)' }"
-                title="WCA 标准：长按 0.3 秒变绿后松手起表"
+                title="长按 1.0 秒变绿后松手起表"
                 @click="settings.setTimerStartMode('hold')"
               >
                 {{ t('timer.holdMode') }}

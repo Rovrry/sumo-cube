@@ -4,6 +4,11 @@ import {
   getCaseStateFromAlgorithm,
   type FaceColor
 } from '@/core/cubeSimulator'
+import {
+  extractNxnFaceGrids,
+  getNxnCaseStateFromAlgorithm,
+  type NxnSize
+} from '@/core/nxnCubeSimulator'
 import template2x2Global from '@/assets/legend-templates/2x2/2x2-global.svg?raw'
 import template2x2Top from '@/assets/legend-templates/2x2/2x2-top.svg?raw'
 import template4x4Global from '@/assets/legend-templates/4x4/4x4-global.svg?raw'
@@ -233,12 +238,168 @@ export function generateF2lSvgFromAlg(algorithm: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
 }
 
-export function generateModuleIconSvg(moduleKey: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX'): string {
+function isoPointN(n: NxnSize, u: number, f: number, r: number): [number, number] {
+  const scale = 3 / n
+  return isoPoint(u * scale, f * scale, r * scale)
+}
+
+/**
+ * Generates an exact isometric NxN SVG (U + F + R faces) from a solving algorithm using
+ * strict WCA Western BOY colors (Yellow U, Green F, Orange R, Red L, Blue B, White D).
+ */
+export function generateNxnIsoSvgFromAlg(n: NxnSize, algorithm: string): string {
+  const grids = extractNxnFaceGrids(getNxnCaseStateFromAlgorithm(n, algorithm), n)
+  const polys: string[] = []
+  const strokeW = n === 4 ? '1.15' : '1.6'
+
+  for (let row = 0; row < n; row++) {
+    for (let col = 0; col < n; col++) {
+      const p0 = isoPointN(n, 0, row, col)
+      const p1 = isoPointN(n, 0, row, col + 1)
+      const p2 = isoPointN(n, 0, row + 1, col + 1)
+      const p3 = isoPointN(n, 0, row + 1, col)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${FACE_HEX[grids.U[row][col]]}" stroke="${STROKE_COLOR}" stroke-width="${strokeW}" stroke-linejoin="round" data-cell="U${row * n + col}"/>`
+      )
+    }
+  }
+
+  for (let u = 0; u < n; u++) {
+    for (let col = 0; col < n; col++) {
+      const p0 = isoPointN(n, u, n, col)
+      const p1 = isoPointN(n, u, n, col + 1)
+      const p2 = isoPointN(n, u + 1, n, col + 1)
+      const p3 = isoPointN(n, u + 1, n, col)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${FACE_HEX[grids.F[u][col]]}" stroke="${STROKE_COLOR}" stroke-width="${strokeW}" stroke-linejoin="round" data-cell="F${u * n + col}"/>`
+      )
+    }
+  }
+
+  for (let u = 0; u < n; u++) {
+    for (let col = 0; col < n; col++) {
+      const fCoord = n - col
+      const p0 = isoPointN(n, u, fCoord, n)
+      const p1 = isoPointN(n, u, fCoord - 1, n)
+      const p2 = isoPointN(n, u + 1, fCoord - 1, n)
+      const p3 = isoPointN(n, u + 1, fCoord, n)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${FACE_HEX[grids.R[u][col]]}" stroke="${STROKE_COLOR}" stroke-width="${strokeW}" stroke-linejoin="round" data-cell="R${u * n + col}"/>`
+      )
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+}
+
+/**
+ * Generates an exact top-view NxN SVG (U face + surrounding side bars, optional arrows).
+ * When `ollOnly` is true, highlights only Yellow ('U') stickers for OLL recognition.
+ */
+export function generateNxnTopSvgFromAlg(
+  n: NxnSize,
+  algorithm: string,
+  options?: { ollOnly?: boolean; arrows?: Array<[number, number, boolean?]> }
+): string {
+  const grids = extractNxnFaceGrids(getNxnCaseStateFromAlgorithm(n, algorithm), n)
+  const ollOnly = Boolean(options?.ollOnly)
+  const yellow = FACE_HEX.U
+
+  const origin = 18
+  const span = 84
+  const step = span / n
+  const tileSize = step - 2.5
+  const barPad = 2
+  const barLen = step - 5
+  const rx = n === 2 ? '5' : n === 4 ? '3' : '4'
+
+  const uTiles: string[] = []
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const x = (origin + c * step + 1.25).toFixed(1)
+      const y = (origin + r * step + 1.25).toFixed(1)
+      const color = grids.U[r][c]
+      const fill = ollOnly ? (color === 'U' ? yellow : DARK_STICKER) : FACE_HEX[color]
+      uTiles.push(
+        `<rect x="${x}" y="${y}" width="${tileSize.toFixed(1)}" height="${tileSize.toFixed(1)}" rx="${rx}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="${n === 4 ? '1.3' : '1.8'}" data-cell="U${r * n + c}"/>`
+      )
+    }
+  }
+
+  const sideBars: string[] = []
+  for (let i = 0; i < n; i++) {
+    const pos = (origin + i * step + barPad + 0.5).toFixed(1)
+    const bCol = grids.B[0][n - 1 - i]
+    const fCol = grids.F[0][i]
+    const lCol = grids.L[0][i]
+    const rCol = grids.R[0][n - 1 - i]
+
+    const pick = (c: FaceColor) => (ollOnly ? (c === 'U' ? yellow : '#E2E8F0') : FACE_HEX[c])
+    sideBars.push(
+      `<rect x="${pos}" y="7" width="${barLen.toFixed(1)}" height="7" rx="2.5" fill="${pick(bCol)}" stroke="${STROKE_COLOR}" stroke-width="1.1" data-cell="BT${i}"/>`
+    )
+    sideBars.push(
+      `<rect x="${pos}" y="106" width="${barLen.toFixed(1)}" height="7" rx="2.5" fill="${pick(fCol)}" stroke="${STROKE_COLOR}" stroke-width="1.1" data-cell="FT${i}"/>`
+    )
+    sideBars.push(
+      `<rect x="7" y="${pos}" width="7" height="${barLen.toFixed(1)}" rx="2.5" fill="${pick(lCol)}" stroke="${STROKE_COLOR}" stroke-width="1.1" data-cell="LT${i}"/>`
+    )
+    sideBars.push(
+      `<rect x="106" y="${pos}" width="7" height="${barLen.toFixed(1)}" rx="2.5" fill="${pick(rCol)}" stroke="${STROKE_COLOR}" stroke-width="1.1" data-cell="RT${i}"/>`
+    )
+  }
+
+  let defs = ''
+  let arrowEls = ''
+  if (options?.arrows && options.arrows.length > 0) {
+    const centerOf = (cell: number): [number, number] => {
+      const r = Math.floor(cell / n)
+      const c = cell % n
+      return [origin + (c + 0.5) * step, origin + (r + 0.5) * step]
+    }
+    defs = `<defs><marker id="nxn-arrow-end" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto"><path d="M0,0.6 L5.2,3 L0,5.4 Z" fill="#0F172A"/></marker><marker id="nxn-arrow-start" markerWidth="6" markerHeight="6" refX="1.5" refY="3" orient="auto"><path d="M6,0.6 L0.8,3 L6,5.4 Z" fill="#0F172A"/></marker></defs>`
+    arrowEls = options.arrows
+      .map(([from, to, bidir]) => {
+        const [x1, y1] = centerOf(from)
+        const [x2, y2] = centerOf(to)
+        const dx = x2 - x1
+        const dy = y2 - y1
+        const len = Math.hypot(dx, dy) || 1
+        const padStart = bidir ? 7 : 5
+        const padEnd = 8
+        const sx = (x1 + (dx / len) * padStart).toFixed(1)
+        const sy = (y1 + (dy / len) * padStart).toFixed(1)
+        const ex = (x2 - (dx / len) * padEnd).toFixed(1)
+        const ey = (y2 - (dy / len) * padEnd).toFixed(1)
+        const markerStart = bidir ? ' marker-start="url(#nxn-arrow-start)"' : ''
+        return `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#0F172A" stroke-width="3" stroke-linecap="round"${markerStart} marker-end="url(#nxn-arrow-end)"/>`
+      })
+      .join('')
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${defs}${sideBars.join('')}${uTiles.join('')}${arrowEls}</svg>`
+}
+
+export function generateModuleIconSvg(
+  moduleKey: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX' | 'ORTEGA' | 'CLL' | 'REDUX4' | 'PARITY4'
+): string {
   if (moduleKey === 'LBL') {
     return generateF2lSvgFromAlg("U R U' R' U' F' U F")
   }
   if (moduleKey === 'ROUX') {
     return generateF2lSvgFromAlg("M' U2 M")
+  }
+  if (moduleKey === 'ORTEGA') {
+    return generateNxnIsoSvgFromAlg(2, "R2 U' B2 U2 R2 U' R2")
+  }
+  if (moduleKey === 'CLL') {
+    return generateNxnTopSvgFromAlg(2, "R U R' U R U2 R'")
+  }
+  if (moduleKey === 'REDUX4') {
+    return generateNxnIsoSvgFromAlg(4, "Uw' R U R' F R' F' R Uw")
+  }
+  if (moduleKey === 'PARITY4') {
+    return generateNxnTopSvgFromAlg(4, 'MR2 U2 MR2 Uw2 MR2 MU2')
   }
   if (moduleKey === 'F2L') {
     return generateF2lSvgFromAlg("U R U' R'")
