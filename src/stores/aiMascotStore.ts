@@ -2,48 +2,199 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useSettingStore } from '@/stores/settingStore'
 
-export type MascotMood = 'idle' | 'happy' | 'thinking' | 'dizzy' | 'celebrate' | 'shy'
+export type MascotMood =
+  | 'idle'
+  | 'happy'
+  | 'love'
+  | 'excited'
+  | 'surprised'
+  | 'thinking'
+  | 'confused'
+  | 'sleepy'
+  | 'angry'
+  | 'sad'
+  | 'cool'
+  | 'dizzy'
+  | 'shy'
+  | 'celebrate'
 
 export interface MascotPosition {
   x: number
   y: number
 }
 
+export interface MascotMoodMeta {
+  id: MascotMood
+  emoji: string
+  labelZh: string
+  labelEn: string
+  lineZh: string
+  lineEn: string
+}
+
+export const MASCOT_MIN_SCALE = 0.6
+export const MASCOT_MAX_SCALE = 2.0
+export const MASCOT_SCALE_STEP = 0.1
+
+export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
+  {
+    id: 'idle',
+    emoji: '👀',
+    labelZh: '盯鼠待机',
+    labelEn: 'Watch',
+    lineZh: '我正在跟着你的鼠标指针看哦，随时准备陪你练魔方！',
+    lineEn: 'Eyes locked on your cursor — ready to cube anytime!'
+  },
+  {
+    id: 'happy',
+    emoji: '😊',
+    labelZh: '开心',
+    labelEn: 'Happy',
+    lineZh: '今天手感一定超棒，来一把流畅无停顿的 F2L 吧！',
+    lineEn: 'Great vibes today! Ready for a buttery-smooth F2L solve!'
+  },
+  {
+    id: 'love',
+    emoji: '😍',
+    labelZh: '星星眼',
+    labelEn: 'Love',
+    lineZh: '哇！你的手法太丝滑了，眼睛都冒桃心啦！',
+    lineEn: 'Whoa! That fingertrick flow gave me heart-eyes!'
+  },
+  {
+    id: 'excited',
+    emoji: '🤩',
+    labelZh: '热血燃',
+    labelEn: 'Hyped',
+    lineZh: '火力全开！这一把绝对要刷新你的最好成绩！',
+    lineEn: 'Full throttle! This solve is totally gonna smash your PB!'
+  },
+  {
+    id: 'surprised',
+    emoji: '😮',
+    labelZh: '惊讶',
+    labelEn: 'Surprised',
+    lineZh: '诶？！居然跳 OLL 了？！手速快到我都没看清！',
+    lineEn: 'Whoa?! An OLL skip?! That was so fast I blinked!'
+  },
+  {
+    id: 'thinking',
+    emoji: '🤔',
+    labelZh: '思考',
+    labelEn: 'Thinking',
+    lineZh: '正在高速扫描最佳十字路线与前两层预判方案…',
+    lineEn: 'Scanning optimal Cross paths and F2L lookahead lines…'
+  },
+  {
+    id: 'confused',
+    emoji: '🤨',
+    labelZh: '疑惑',
+    labelEn: 'Confused',
+    lineZh: '咦？刚才这步好像转成镜像公式了，要不要再核对下？',
+    lineEn: 'Wait… was that the mirror case? Let us double-check!'
+  },
+  {
+    id: 'sleepy',
+    emoji: '😴',
+    labelZh: '打盹',
+    labelEn: 'Sleepy',
+    lineZh: '呼呼… Zzz… 梦里都在顺畅拧完四阶特殊情况…',
+    lineEn: 'Zzz… dreaming about solving 4×4 parity in 2 seconds…'
+  },
+  {
+    id: 'angry',
+    emoji: '😤',
+    labelZh: '生气',
+    labelEn: 'Angry',
+    lineZh: '哼！别一直戳我头顶天线啦，再戳我要给你发四阶单翻棱了！',
+    lineEn: 'Hmph! Stop poking my antenna or I will summon 4×4 OLL Parity!'
+  },
+  {
+    id: 'sad',
+    emoji: '🥺',
+    labelZh: '委屈',
+    labelEn: 'Sad',
+    lineZh: '呜呜… 差 0.02 秒就破纪录了，下次一定能稳稳拿下！',
+    lineEn: 'Aww… missed PB by 0.02s! We will nail it next solve!'
+  },
+  {
+    id: 'cool',
+    emoji: '😎',
+    labelZh: '酷炫',
+    labelEn: 'Cool',
+    lineZh: '戴上墨镜，盲拧气场全开 —— Sub-10 指日可待！',
+    lineEn: 'Shades on, zero pauses — Sub-10 energy unlocked!'
+  },
+  {
+    id: 'dizzy',
+    emoji: '😵',
+    labelZh: '晕眩',
+    labelEn: 'Dizzy',
+    lineZh: '天旋地转啦——我的六轴陀螺仪快转冒烟了！',
+    lineEn: 'Spinning out— my 6-axis gyro is totally dizzy!'
+  },
+  {
+    id: 'shy',
+    emoji: '😳',
+    labelZh: '害羞',
+    labelEn: 'Shy',
+    lineZh: '别、别这么一直戳我嘛，我的角块都要害羞翻色啦 >///<',
+    lineEn: 'H-hey, stop poking so much, my corners are blushing >///<'
+  },
+  {
+    id: 'celebrate',
+    emoji: '🥳',
+    labelZh: '庆祝',
+    labelEn: 'Celebrate',
+    lineZh: '太强啦！撒花庆祝！你就是全场的魔方之星！',
+    lineEn: 'Woohoo! Confetti time! Absolute speedcubing mastery!'
+  }
+]
+
 const MASCOT_VISIBLE_KEY = 'cubebase-mascot-visible'
 const MASCOT_POS_KEY = 'cubebase-mascot-pos'
+const MASCOT_SCALE_KEY = 'cubebase-mascot-scale'
 
 const TIPS_ZH = [
   'F2L 降速 15% 练预判（Lookahead），往往比盲目狂飙手速提速更快！',
-  '刚补齐了二阶 Ortega/CLL 与四阶 Parity 公式，快切去 2×2 / 4×4 看看吧！',
-  '计时器已升级为「长按 1.0 秒变绿松手起表」，和赛场手感更接近哦~',
-  '在智能魔方页点 AI 极速分析，2–5 秒即可秒开 L1–L3 复盘大弹窗！',
+  '二阶 Ortega/CLL 与四阶 Parity 全部 42 态公式已就绪，切换阶数就能练！',
+  '计时器默认「长按 1.0 秒变绿松手起表」，鼠标悬停在我身上滚动滚轮就能放大缩小哦~',
+  '右键点我可以随机表演一个新表情，拖到屏幕任意位置我都会乖乖待在原地！',
+  '在智能魔方页点 AI 极速分析，2–5 秒即可秒开流式复盘大弹窗！',
   '试试按 Ctrl+\\ 一键收起左侧栏，享受大屏专注拧魔方体验！',
   '桥式（Roux）核心是少换手 + M 层流畅节奏，36 态精选已在三阶等你！',
-  '四阶对棱特殊公式 MR2 U2 MR2 Uw2 MR2 MU2 只有 6 步，超好背！',
-  '按 Ctrl+K 可以随时全库模糊搜索任意 OLL / PLL / CMLL 状态。'
+  '四阶对棱特殊公式 MR2 U2 MR2 Uw2 MR2 MU2 只有 6 步，超好背！'
 ]
 
 const TIPS_EN = [
   'Slowing F2L down 15% for lookahead beats rushing with pauses every time!',
-  'New 2×2 Ortega/CLL & 4×4 Parity presets are ready — switch puzzle mode to explore!',
-  'Timer now defaults to a 1.0s hold-to-ready start for competition-like focus.',
-  'Try Fast Mode in Smart Cube → AI Coach for 2–5s streaming L1–L3 feedback!',
-  'Press Ctrl+\\ anytime to collapse the sidebar for a spacious distraction-free stage.',
+  'All 42 official 2×2 Ortega/CLL & 4×4 Parity presets are ready to practice!',
+  'Hover over me and scroll your mouse wheel to resize me anytime!',
+  'Right-click me for a surprise expression, or drag me anywhere — I stay right where you drop me!',
+  'Try Fast Mode in Smart Cube → AI Coach for 2–5s streaming feedback!',
+  'Press Ctrl+\\ anytime to collapse the sidebar for a distraction-free stage.',
   'Roux Method shines with minimal rotations and fluid M-slice flow — 36 cases inside!',
-  '4×4 Opposite PLL Parity (MR2 U2 MR2 Uw2 MR2 MU2) is only 6 moves — super quick!',
-  'Press Ctrl+K anywhere to fuzzy-search any OLL, PLL, CMLL, or Parity case.'
+  '4×4 Opposite PLL Parity (MR2 U2 MR2 Uw2 MR2 MU2) is only 6 moves — super quick!'
 ]
 
-const POKE_LINES_ZH = [
+const POKE_SHY_ZH = [
   '别戳啦，我的角块都要被你戳翻色啦 >_<',
-  '呜哇！再戳我就要变成 OLL 特殊情况了！',
-  '好好好，我认输！快去练两把 F2L 吧 >///<'
+  '呜哇！再戳我就要变成 OLL 特殊情况了 >///<'
 ]
 
-const POKE_LINES_EN = [
+const POKE_SHY_EN = [
   'Hey! Stop poking or you will twist my corners! >_<',
-  'Whoa! Poke me again and I will turn into a 4×4 parity!',
-  'Okay okay, I yield! Go practice two F2L pairs! >///<'
+  'Whoa! Poke me again and I will blush into an OLL parity! >///<'
+]
+
+const POKE_ANGRY_ZH = [
+  '哼！连续戳这么多次，我生气啦！快去练两把 F2L 赔罪！',
+  '天线都快被你戳歪啦！再戳我就开启魔方狂暴模式😤'
+]
+
+const POKE_ANGRY_EN = [
+  'Hmph! So many pokes — now I am grumpy! Go solve two F2L pairs!',
+  'Hey, my antenna is bent! One more poke and I unleash 4×4 parity! 😤'
 ]
 
 const DRAG_LINES_ZH = [
@@ -57,6 +208,11 @@ const DRAG_LINES_EN = [
   'Wheee— my gyro is spinning out!',
   'Careful, my stickers might fly off!'
 ]
+
+function clampScale(val: number): number {
+  const rounded = Math.round(val * 100) / 100
+  return Math.max(MASCOT_MIN_SCALE, Math.min(MASCOT_MAX_SCALE, rounded))
+}
 
 function readStoredVisible(): boolean {
   if (typeof localStorage === 'undefined') return true
@@ -78,17 +234,34 @@ function readStoredPos(): MascotPosition | null {
   return null
 }
 
+function readStoredScale(): number {
+  if (typeof localStorage === 'undefined') return 1
+  const raw = Number(localStorage.getItem(MASCOT_SCALE_KEY))
+  if (Number.isFinite(raw) && raw >= MASCOT_MIN_SCALE && raw <= MASCOT_MAX_SCALE) {
+    return clampScale(raw)
+  }
+  return 1
+}
+
+export function getMoodMeta(id: MascotMood): MascotMoodMeta {
+  return MASCOT_MOOD_CATALOG.find((m) => m.id === id) ?? MASCOT_MOOD_CATALOG[0]
+}
+
 export const useAiMascotStore = defineStore('aiMascot', () => {
   const visible = ref<boolean>(readStoredVisible())
   const position = ref<MascotPosition | null>(readStoredPos())
+  const scale = ref<number>(readStoredScale())
   const mood = ref<MascotMood>('idle')
   const bubbleText = ref<string>('')
   const menuOpen = ref<boolean>(false)
   const pokeStreak = ref<number>(0)
+  const showcaseActive = ref<boolean>(false)
 
   let tipIndex = 0
+  let showcaseIndex = 0
   let bubbleTimer: ReturnType<typeof setTimeout> | null = null
   let moodTimer: ReturnType<typeof setTimeout> | null = null
+  let showcaseTimer: ReturnType<typeof setInterval> | null = null
   let lastPokeMs = 0
 
   function isEnLocale(): boolean {
@@ -106,9 +279,18 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     }
   }
 
+  function stopShowcase(): void {
+    showcaseActive.value = false
+    if (showcaseTimer !== null) {
+      clearInterval(showcaseTimer)
+      showcaseTimer = null
+    }
+  }
+
   function setVisible(next: boolean): void {
     visible.value = next
     if (!next) {
+      stopShowcase()
       menuOpen.value = false
       bubbleText.value = ''
     }
@@ -125,23 +307,93 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     }
   }
 
+  function setScale(next: number): void {
+    const clamped = clampScale(next)
+    scale.value = clamped
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MASCOT_SCALE_KEY, String(clamped))
+    }
+  }
+
+  function adjustScale(delta: number): void {
+    setScale(scale.value + delta)
+  }
+
+  function resetScale(): void {
+    setScale(1)
+  }
+
+  function resetPositionAndScale(): void {
+    setPosition(null)
+    setScale(1)
+  }
+
   function say(text: string, nextMood: MascotMood = 'happy', durationMs = 4200): void {
     clearTimers()
     mood.value = nextMood
     bubbleText.value = text
     if (durationMs > 0) {
       bubbleTimer = setTimeout(() => {
-        if (!menuOpen.value) {
+        if (!menuOpen.value && !showcaseActive.value) {
           bubbleText.value = ''
         }
       }, durationMs)
       moodTimer = setTimeout(() => {
-        if (mood.value === nextMood) mood.value = 'idle'
-      }, Math.min(durationMs, 3500))
+        if (mood.value === nextMood && !showcaseActive.value) {
+          mood.value = 'idle'
+        }
+      }, Math.min(durationMs, 3800))
     }
   }
 
+  function triggerExpression(
+    nextMood: MascotMood,
+    options?: { keepMenu?: boolean; durationMs?: number; fromShowcase?: boolean }
+  ): void {
+    if (!options?.fromShowcase) {
+      stopShowcase()
+    }
+    if (options?.keepMenu !== undefined) {
+      menuOpen.value = options.keepMenu
+    }
+    const meta = getMoodMeta(nextMood)
+    const en = isEnLocale()
+    const durationMs = options?.durationMs ?? (nextMood === 'idle' || nextMood === 'sleepy' ? 3200 : 4400)
+    say(en ? meta.lineEn : meta.lineZh, nextMood, durationMs)
+  }
+
+  function triggerRandomExpression(): void {
+    stopShowcase()
+    const candidates = MASCOT_MOOD_CATALOG.filter((m) => m.id !== mood.value && m.id !== 'idle')
+    const picked = candidates[Math.floor(Math.random() * candidates.length)] ?? MASCOT_MOOD_CATALOG[1]
+    const en = isEnLocale()
+    say(en ? picked.lineEn : picked.lineZh, picked.id, 4200)
+  }
+
+  function startShowcase(): void {
+    stopShowcase()
+    showcaseActive.value = true
+    showcaseIndex = 0
+    const playStep = () => {
+      const meta = MASCOT_MOOD_CATALOG[showcaseIndex % MASCOT_MOOD_CATALOG.length]
+      showcaseIndex += 1
+      triggerExpression(meta.id, { durationMs: 0, fromShowcase: true })
+    }
+    playStep()
+    showcaseTimer = setInterval(playStep, 2200)
+  }
+
+  function toggleShowcase(): void {
+    if (showcaseActive.value) {
+      stopShowcase()
+      mood.value = 'idle'
+      return
+    }
+    startShowcase()
+  }
+
   function triggerClickReaction(): void {
+    stopShowcase()
     const now = Date.now()
     if (now - lastPokeMs < 1800) {
       pokeStreak.value += 1
@@ -151,22 +403,32 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     lastPokeMs = now
 
     const en = isEnLocale()
+    if (pokeStreak.value >= 5) {
+      const pool = en ? POKE_ANGRY_EN : POKE_ANGRY_ZH
+      const line = pool[(pokeStreak.value - 5) % pool.length]
+      menuOpen.value = true
+      say(line, 'angry', 4600)
+      return
+    }
     if (pokeStreak.value >= 3) {
-      const pool = en ? POKE_LINES_EN : POKE_LINES_ZH
+      const pool = en ? POKE_SHY_EN : POKE_SHY_ZH
       const line = pool[(pokeStreak.value - 3) % pool.length]
       menuOpen.value = true
-      say(line, 'shy', 4500)
+      say(line, 'shy', 4400)
       return
     }
 
     const tips = en ? TIPS_EN : TIPS_ZH
     const line = tips[tipIndex % tips.length]
+    const clickMoods: MascotMood[] = ['happy', 'excited', 'love', 'cool']
+    const nextMood = clickMoods[tipIndex % clickMoods.length]
     tipIndex += 1
     menuOpen.value = !menuOpen.value
-    say(line, 'happy', 5500)
+    say(line, nextMood, 5400)
   }
 
   function triggerDragDizzy(): void {
+    stopShowcase()
     menuOpen.value = false
     const en = isEnLocale()
     const pool = en ? DRAG_LINES_EN : DRAG_LINES_ZH
@@ -176,11 +438,25 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
 
   function triggerDragLanded(): void {
     const en = isEnLocale()
-    say(en ? 'Safe landing! Ready to cube!' : '安全贴边着陆！随时待命~', 'happy', 2600)
+    say(en ? 'Settled right here! Ready to cube!' : '就在这里安家啦！随时陪你拧魔方~', 'happy', 2600)
+  }
+
+  function enterSleepy(): void {
+    if (!visible.value || menuOpen.value || showcaseActive.value || mood.value !== 'idle') return
+    clearTimers()
+    mood.value = 'sleepy'
+    bubbleText.value = ''
+  }
+
+  function wakeUpFromSleep(): void {
+    if (mood.value !== 'sleepy') return
+    const en = isEnLocale()
+    say(en ? 'Whoa, I am awake! Ready to cube!' : '哎呀醒啦！精神满满继续练！', 'surprised', 2400)
   }
 
   function celebrateSolve(timeMs: number, isNewBest: boolean): void {
     if (!visible.value) return
+    stopShowcase()
     const sec = (timeMs / 1000).toFixed(2)
     const en = isEnLocale()
     if (isNewBest) {
@@ -192,23 +468,25 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     } else {
       say(
         en ? `Nice solve: ${sec}s! Keep the flow going!` : `漂亮！本把 ${sec}s，保持节奏继续冲！`,
-        'happy',
-        2600
+        'excited',
+        2800
       )
     }
   }
 
   function setAiThinking(active: boolean): void {
     if (!visible.value) return
+    stopShowcase()
     const en = isEnLocale()
     if (active) {
       say(en ? 'Analyzing your solve live...' : '正在高速流式分析你的复原...', 'thinking', 0)
     } else if (mood.value === 'thinking') {
-      say(en ? 'AI Coaching Report is ready!' : 'AI 深度复盘报告已生成！', 'celebrate', 3200)
+      say(en ? 'AI Coaching Report is ready!' : 'AI 深度复盘报告已生成！', 'celebrate', 3400)
     }
   }
 
   function closeMenu(): void {
+    stopShowcase()
     menuOpen.value = false
     bubbleText.value = ''
   }
@@ -216,16 +494,29 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
   return {
     visible,
     position,
+    scale,
     mood,
     bubbleText,
     menuOpen,
     pokeStreak,
+    showcaseActive,
     setVisible,
     setPosition,
+    setScale,
+    adjustScale,
+    resetScale,
+    resetPositionAndScale,
     say,
+    triggerExpression,
+    triggerRandomExpression,
+    startShowcase,
+    stopShowcase,
+    toggleShowcase,
     triggerClickReaction,
     triggerDragDizzy,
     triggerDragLanded,
+    enterSleepy,
+    wakeUpFromSleep,
     celebrateSolve,
     setAiThinking,
     closeMenu

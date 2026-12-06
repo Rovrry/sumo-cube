@@ -332,17 +332,21 @@ async function handleResetLetterIcon(letter: string) {
               {{ isEn ? 'Global AI Virtual Mascot (CubeBot)' : '全局悬浮 AI 虚拟形象（CubeBot 魔方小精灵）' }}
             </div>
             <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
-              {{ isEn ? 'Click for speedcubing tips & shortcuts, drag to move & snap to edges' : '全局展示，支持点击互动提示、连续戳卖萌、拖动晕眩贴边与 PB 庆祝' }}
+              {{
+                isEn
+                  ? '14 expressive moods, strong cursor eye-tracking, free drag placement, wheel/panel resize, and right-click random mood'
+                  : '14 种动态情绪表情、全身联动盯鼠、自由拖拽原地停驻、滚轮/面板缩放，右键可随机表演表情'
+              }}
             </div>
           </div>
           <div class="flex items-center gap-2">
             <button
-              v-if="mascot.position"
+              v-if="mascot.position || mascot.scale !== 1"
               type="button"
               class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
-              @click="mascot.setPosition(null)"
+              @click="mascot.resetPositionAndScale()"
             >
-              {{ isEn ? 'Reset Position' : '重置位置' }}
+              {{ isEn ? 'Reset Pos & Size' : '重置位置与大小' }}
             </button>
             <button
               type="button"

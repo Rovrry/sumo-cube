@@ -640,7 +640,7 @@ describe('UI component smoke tests', () => {
     wrapper.unmount()
   })
 
-  it('AiMascotFloating renders globally, responds to clicks/multi-pokes, gets dizzy on drag & snaps to edge, and can be hidden', async () => {
+  it('AiMascotFloating supports free drag placement (no edge snap), right-click random mood (never hides), wheel/panel scaling, 14-mood expression theater, and strong cursor eye-tracking', async () => {
     localStorage.clear()
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -662,33 +662,95 @@ describe('UI component smoke tests', () => {
     const avatar = wrapper.find('button[data-testid="ai-mascot-avatar"]')
     expect(avatar.exists()).toBe(true)
     expect(avatar.attributes('data-mood')).toBe('idle')
+    expect(avatar.attributes('data-scale')).toBe('1.0')
 
-    // Single click (pointerdown + pointerup without movement) opens tip bubble & quick menu
+    // 1) Enhanced cursor eye-tracking shifts SVG eyes & tilts head toward cursor
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 180 }))
+    await flushPromises()
+    const eyeGroup = wrapper.find('.cb-mascot-eye-track')
+    expect(eyeGroup.exists()).toBe(true)
+    expect(eyeGroup.attributes('transform')).not.toBe('translate(0 0)')
+    expect(avatar.attributes('style')).toContain('rotate(')
+
+    // 2) Right-click performs a random emotional expression and NEVER hides CubeBot
+    await avatar.trigger('contextmenu')
+    await flushPromises()
+    expect(mascot.visible).toBe(true)
+    expect(wrapper.find('[data-testid="ai-mascot-root"]').exists()).toBe(true)
+    expect(avatar.attributes('data-mood')).not.toBe('idle')
+
+    // 3) Wheel scrolling on avatar scales CubeBot up & down (0.6x–2.0x) and persists
+    await avatar.trigger('wheel', { deltaY: -100 })
+    await avatar.trigger('wheel', { deltaY: -100 })
+    await flushPromises()
+    expect(mascot.scale).toBe(1.2)
+    expect(avatar.attributes('data-scale')).toBe('1.2')
+    expect(wrapper.find('[data-testid="mascot-scale-badge"]').text()).toBe('120%')
+
+    // 4) Single click opens popover with size controls & 14-mood Expression Theater
     await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
     window.dispatchEvent(new MouseEvent('pointerup', { clientX: 500, clientY: 500 }))
     await flushPromises()
     expect(wrapper.find('[data-testid="mascot-popover"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="mascot-bubble-text"]').text().length).toBeGreaterThan(4)
-    expect(avatar.attributes('data-mood')).toBe('happy')
+    expect(wrapper.find('[data-testid="mascot-mood-grid"]').findAll('button').length).toBe(14)
 
-    // 3 rapid clicks trigger shy/embarrassed mood
-    for (let i = 0; i < 2; i++) {
+    // Panel scale buttons (+ / reset / -)
+    await wrapper.find('button[data-testid="mascot-scale-up"]').trigger('click')
+    expect(mascot.scale).toBe(1.3)
+    await wrapper.find('button[data-testid="mascot-scale-reset"]').trigger('click')
+    expect(mascot.scale).toBe(1)
+    await wrapper.find('button[data-testid="mascot-scale-down"]').trigger('click')
+    expect(mascot.scale).toBe(0.9)
+    await wrapper.find('button[data-testid="mascot-scale-reset"]').trigger('click')
+
+    // Clicking moods in Expression Theater switches avatar expression immediately
+    await wrapper.find('button[data-testid="mascot-mood-love"]').trigger('click')
+    expect(avatar.attributes('data-mood')).toBe('love')
+    await wrapper.find('button[data-testid="mascot-mood-cool"]').trigger('click')
+    expect(avatar.attributes('data-mood')).toBe('cool')
+    await wrapper.find('button[data-testid="mascot-mood-angry"]').trigger('click')
+    expect(avatar.attributes('data-mood')).toBe('angry')
+
+    // Auto showcase button toggles continuous demo on & off
+    await wrapper.find('button[data-testid="mascot-showcase-btn"]').trigger('click')
+    expect(mascot.showcaseActive).toBe(true)
+    await wrapper.find('button[data-testid="mascot-showcase-btn"]').trigger('click')
+    expect(mascot.showcaseActive).toBe(false)
+
+    // 5) Rapid pokes: 3 pokes -> shy, 5 pokes -> angry
+    mascot.pokeStreak = 0
+    for (let i = 0; i < 3; i++) {
       await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
       window.dispatchEvent(new MouseEvent('pointerup', { clientX: 500, clientY: 500 }))
     }
     await flushPromises()
     expect(avatar.attributes('data-mood')).toBe('shy')
+    for (let i = 0; i < 2; i++) {
+      await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 500, clientY: 500 }))
+    }
+    await flushPromises()
+    expect(avatar.attributes('data-mood')).toBe('angry')
 
-    // Dragging >40px triggers dizzy mood and snaps to viewport edge on pointerup
-    await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, clientY: 460 }))
+    // 6) Free drag & drop: triggers dizzy while dragging and stays EXACTLY where dropped (no edge snapping!)
+    const rootStyleBefore = wrapper.find('[data-testid="ai-mascot-root"]').attributes('style') ?? ''
+    const startLeft = Number(/left:\s*(\d+)px/.exec(rootStyleBefore)?.[1] ?? 0)
+    const startTop = Number(/top:\s*(\d+)px/.exec(rootStyleBefore)?.[1] ?? 0)
+
+    await avatar.trigger('pointerdown', { button: 0, clientX: 700, clientY: 500 })
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 460, clientY: 360 }))
     await flushPromises()
     expect(avatar.attributes('data-mood')).toBe('dizzy')
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 400, clientY: 460 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 460, clientY: 360 }))
     await flushPromises()
-    expect(mascot.position).not.toBeNull()
 
-    // Clicking Hide inside popover hides CubeBot
+    const expectedDropX = Math.max(14, startLeft - 240)
+    const expectedDropY = Math.max(14, startTop - 140)
+    expect(mascot.position).toEqual({ x: expectedDropX, y: expectedDropY })
+    // Must stay near middle of viewport instead of snapping to left (14) or right edge
+    expect(mascot.position!.x).toBeGreaterThan(100)
+
+    // 7) Clicking explicit Hide inside popover still hides CubeBot cleanly
     mascot.menuOpen = true
     await flushPromises()
     await wrapper.find('button[data-testid="mascot-hide-btn"]').trigger('click')
