@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ChevronRight,
@@ -22,6 +22,7 @@ import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
+import { runThemeRevealTransition } from '@/utils/themeTransition'
 import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
 
 const route = useRoute()
@@ -232,7 +233,14 @@ async function confirmDeleteSet(setItem: SetRecord) {
 }
 
 function toggleThemeMode() {
-  settings.setThemeMode(settings.themeMode === 'dark' ? 'light' : 'dark')
+  const nextMode = settings.themeMode === 'dark' ? 'light' : 'dark'
+  void runThemeRevealTransition(
+    async () => {
+      settings.setThemeMode(nextMode)
+      await nextTick()
+    },
+    { x: 0, y: 0, durationMs: 480 }
+  )
 }
 </script>
 
@@ -264,8 +272,10 @@ function toggleThemeMode() {
         style="color: var(--text-secondary)"
         @click="toggleThemeMode"
       >
-        <Sun v-if="settings.themeMode === 'dark'" class="h-4 w-4" />
-        <Moon v-else class="h-4 w-4" />
+        <Transition name="cb-icon-spin" mode="out-in">
+          <Sun v-if="settings.themeMode === 'dark'" key="sun" class="h-4 w-4" />
+          <Moon v-else key="moon" class="h-4 w-4" />
+        </Transition>
       </button>
     </div>
 

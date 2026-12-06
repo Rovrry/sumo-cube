@@ -261,9 +261,15 @@ describe('UI component smoke tests', () => {
     await canvas.trigger('pointerup', { clientX: 240, clientY: 180, pointerId: 2 })
     expect(wrapper.find('button[data-testid="cube3d-reset-ref-banner"]').exists()).toBe(false)
 
-    // SettingsView must no longer expose Liquid Glass toggles
+    // SettingsView must remove Light/Dark mode buttons and keep only Accent colors
     const settingsWrapper = mount(SettingsView, { global: { plugins: [pinia] } })
     await flushPromises()
     expect(settingsWrapper.text()).not.toContain('液态玻璃')
+    expect(settingsWrapper.text()).not.toContain('界面明暗模式')
+    expect(settingsWrapper.text()).not.toContain('Paper Light')
+    expect(settingsWrapper.text()).not.toContain('Graphite Dark')
+    expect(settingsWrapper.text()).toContain('强调色')
+    expect(settingsWrapper.text()).toContain('极简黑白 Mono')
+    expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
   })
 })

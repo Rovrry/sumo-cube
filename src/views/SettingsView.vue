@@ -175,67 +175,32 @@ async function handleResetLetterIcon(letter: string) {
         </p>
       </div>
 
-      <!-- Theme & Accent -->
+      <!-- Accent Theme -->
       <section class="cb-surface rounded-xl p-5">
-        <h2 class="text-sm font-semibold">外观与配色主题</h2>
-        <div class="mt-4 space-y-5">
-          <div>
-            <div class="text-xs font-medium" style="color: var(--text-secondary)">界面明暗模式</div>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.themeMode === 'light' && settings.accentTheme !== 'mono' ? 'cb-btn-primary' : 'cb-btn-ghost'"
-                @click="settings.setThemeMode('light')"
-              >
-                浅色 Paper Light
-              </button>
-              <button
-                type="button"
-                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.themeMode === 'dark' && settings.accentTheme !== 'mono' ? 'cb-btn-primary' : 'cb-btn-ghost'"
-                @click="settings.setThemeMode('dark')"
-              >
-                深色 Graphite Dark
-              </button>
-              <button
-                type="button"
-                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.accentTheme === 'mono' && settings.themeMode === 'light' ? 'cb-btn-primary' : 'cb-btn-ghost'"
-                @click="settings.applyMonochromePreset('light')"
-              >
-                极简纯白
-              </button>
-              <button
-                type="button"
-                class="rounded-lg px-3.5 py-1.5 text-xs font-medium"
-                :class="settings.accentTheme === 'mono' && settings.themeMode === 'dark' ? 'cb-btn-primary' : 'cb-btn-ghost'"
-                @click="settings.applyMonochromePreset('dark')"
-              >
-                极简纯黑
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <div class="text-xs font-medium" style="color: var(--text-secondary)">强调色</div>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button
-                v-for="item in ACCENTS"
-                :key="item.id"
-                type="button"
-                class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
-                :class="settings.accentTheme === item.id ? '' : 'cb-btn-ghost'"
-                :style="{
-                  borderColor: settings.accentTheme === item.id ? 'var(--accent)' : undefined,
-                  background: settings.accentTheme === item.id ? 'var(--accent-soft)' : undefined
-                }"
-                @click="settings.setAccentTheme(item.id)"
-              >
-                <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
-                <span>{{ item.label }}</span>
-              </button>
-            </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold">外观与配色主题</h2>
+          <span class="text-[11px]" style="color: var(--text-muted)">
+            黑白明暗切换请点击左侧栏顶部日/月图标
+          </span>
+        </div>
+        <div class="mt-4">
+          <div class="text-xs font-medium" style="color: var(--text-secondary)">强调色</div>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button
+              v-for="item in ACCENTS"
+              :key="item.id"
+              type="button"
+              class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
+              :class="settings.accentTheme === item.id ? '' : 'cb-btn-ghost'"
+              :style="{
+                borderColor: settings.accentTheme === item.id ? 'var(--accent)' : undefined,
+                background: settings.accentTheme === item.id ? 'var(--accent-soft)' : undefined
+              }"
+              @click="settings.setAccentTheme(item.id)"
+            >
+              <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
+              <span>{{ item.label }}</span>
+            </button>
           </div>
         </div>
       </section>
