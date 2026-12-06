@@ -207,7 +207,7 @@ async function handleTestConnection() {
 
     <!-- Quick Vendor Presets -->
     <div class="flex flex-col gap-1.5">
-      <span class="text-[11px] font-medium text-[var(--text-muted)]">快速选择模型服务商</span>
+      <span class="text-[11px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Provider Preset' : '快速选择模型服务商' }}</span>
       <div class="flex flex-wrap gap-1.5">
         <button
           v-for="p in AI_MODEL_PRESETS"
@@ -231,20 +231,20 @@ async function handleTestConnection() {
     <!-- Protocol + Base URL -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
       <div class="flex flex-col gap-1">
-        <label class="text-[11px] text-[var(--text-muted)]">接口协议</label>
+        <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'API Protocol' : '接口协议' }}</label>
         <select
           v-model="protocol"
           data-testid="ai-protocol-select"
           class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
         >
-          <option value="openai-compat">OpenAI 兼容协议 (/chat/completions)</option>
-          <option value="anthropic">Claude Anthropic 原生 (/messages)</option>
-          <option value="ollama">本地 Ollama（免 API Key）</option>
+          <option value="openai-compat">{{ isEn ? 'OpenAI Compatible (/chat/completions)' : 'OpenAI 兼容协议 (/chat/completions)' }}</option>
+          <option value="anthropic">{{ isEn ? 'Claude Anthropic Native (/messages)' : 'Claude Anthropic 原生 (/messages)' }}</option>
+          <option value="ollama">{{ isEn ? 'Local Ollama (No API Key)' : '本地 Ollama（免 API Key）' }}</option>
         </select>
       </div>
 
       <div class="flex flex-col gap-1">
-        <label class="text-[11px] text-[var(--text-muted)]">接口地址 (Base URL)</label>
+        <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Base URL' : '接口地址 (Base URL)' }}</label>
         <input
           v-model="baseUrl"
           data-testid="ai-baseurl-input"
@@ -260,18 +260,18 @@ async function handleTestConnection() {
       <div class="flex items-center justify-between gap-2">
         <label class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
           <KeyRound class="w-3 h-3" />
-          API Key（仅本机加密存储，导出备份自动排除）
+          {{ isEn ? 'API Key (encrypted locally, excluded from backups)' : 'API Key（仅本机加密存储，导出备份自动排除）' }}
         </label>
         <div v-if="smartStore.aiConfig.hasApiKey" class="inline-flex items-center gap-1.5 text-[10.5px]">
           <span class="font-mono text-emerald-600 dark:text-emerald-400">
-            已保存 {{ smartStore.aiConfig.maskedApiKey }}
+            {{ isEn ? 'Saved' : '已保存' }} {{ smartStore.aiConfig.maskedApiKey }}
           </span>
           <button
             type="button"
             class="text-rose-500 hover:underline inline-flex items-center gap-0.5"
             @click="handleSave(true)"
           >
-            <Trash2 class="w-3 h-3" />清除
+            <Trash2 class="w-3 h-3" />{{ isEn ? 'Clear' : '清除' }}
           </button>
         </div>
       </div>
@@ -280,7 +280,11 @@ async function handleTestConnection() {
         data-testid="ai-apikey-input"
         type="password"
         autocomplete="off"
-        :placeholder="smartStore.aiConfig.hasApiKey ? '留空继续使用已保存密钥，输入新值可覆盖' : '粘贴你的 API Key'"
+        :placeholder="
+          smartStore.aiConfig.hasApiKey
+            ? isEn ? 'Leave empty to keep saved key, or enter new key' : '留空继续使用已保存密钥，输入新值可覆盖'
+            : isEn ? 'Paste your API Key' : '粘贴你的 API Key'
+        "
         class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
       />
     </div>
@@ -288,7 +292,7 @@ async function handleTestConnection() {
     <!-- Model Selection + Fetch Models from Gateway -->
     <div class="flex flex-col gap-1.5">
       <div class="flex items-center justify-between gap-2">
-        <label class="text-[11px] text-[var(--text-muted)]">模型名称 (Model)</label>
+        <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Model Name' : '模型名称 (Model)' }}</label>
         <button
           type="button"
           data-testid="ai-fetch-models-btn"
@@ -309,7 +313,7 @@ async function handleTestConnection() {
         v-model="model"
         data-testid="ai-model-input"
         type="text"
-        placeholder="手动填写或点右上角「拉取网关模型」选择"
+        :placeholder="isEn ? 'Enter model name or click Fetch Gateway Models' : '手动填写或点右上角「拉取网关模型」选择'"
         class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
       />
 
@@ -384,7 +388,7 @@ async function handleTestConnection() {
     <!-- L1 Pause Threshold Control -->
     <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex flex-col gap-2">
       <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="font-medium text-[var(--text-secondary)]">L1 停顿观察判定阈值</span>
+        <span class="font-medium text-[var(--text-secondary)]">{{ isEn ? 'L1 Pause Detection Threshold' : 'L1 停顿观察判定阈值' }}</span>
         <div class="flex items-center gap-1">
           <button
             type="button"
@@ -396,7 +400,7 @@ async function handleTestConnection() {
             "
             @click="pauseThresholdMode = 'auto'"
           >
-            自适应 (2.5× 均步)
+            {{ isEn ? 'Auto (2.5× avg)' : '自适应 (2.5× 均步)' }}
           </button>
           <button
             type="button"
@@ -408,7 +412,7 @@ async function handleTestConnection() {
             "
             @click="pauseThresholdMode = 'manual'"
           >
-            手动 {{ customPauseThresholdMs }}ms
+            {{ isEn ? 'Manual' : '手动' }} {{ customPauseThresholdMs }}ms
           </button>
         </div>
       </div>
@@ -447,7 +451,7 @@ async function handleTestConnection() {
     <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
       <span class="text-[10.5px] text-[var(--text-muted)] inline-flex items-center gap-1">
         <ShieldCheck class="w-3.5 h-3.5 text-emerald-500" />
-        Electron 主进程直连 · 无 CORS 限制
+        {{ isEn ? 'Direct Electron main-process gateway · No CORS' : 'Electron 主进程直连 · 无 CORS 限制' }}
       </span>
       <div class="flex items-center gap-2">
         <button

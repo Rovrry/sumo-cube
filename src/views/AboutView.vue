@@ -10,7 +10,7 @@ const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '1.0.0',
+  version: '1.0.1',
   platform: 'linux',
   isElectron: false
 })

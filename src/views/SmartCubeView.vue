@@ -105,9 +105,10 @@ const macHint = ref('')
 const showGuide = ref(false)
 const showCustomEditor = ref(false)
 
-// Video export studio controls
+// Video export studio controls (default 1x normal real-time playback)
+const SIM_SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const
 const videoAspect = ref<VideoAspectMode>('landscape')
-const videoSpeed = ref<number>(0.5)
+const videoSpeed = ref<number>(1)
 const videoTheme = ref<VideoThemeMode>('dark')
 const videoFormat = ref<'webm' | 'mp4'>('webm')
 const mp4Supported = computed(() => pickSupportedVideoMimeType('mp4').extension === 'mp4')
@@ -174,7 +175,7 @@ watch(
       token,
       startMs: performance.now(),
       durationMs: smartStore.isSimulating
-        ? Math.max(70, Math.min(180, Math.round(130 / Math.max(0.25, smartStore.simulationSpeed))))
+        ? Math.max(32, Math.min(180, Math.round(90 / Math.max(0.25, smartStore.simulationSpeed))))
         : 135
     }
   }
@@ -822,8 +823,14 @@ onUnmounted(() => {
 
               <!-- Bottom Stage Hint -->
               <div class="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                <span>拖拽旋转视角 · 滚轮缩放（{{ Math.round(zoom * 100) }}%）· 标准配色（黄顶 / 绿前 / 橙右）</span>
-                <span>{{ smartStore.recordedMoves.length }} 步已同步</span>
+                <span>
+                  {{
+                    isEn
+                      ? `Drag to orbit · Scroll to zoom (${Math.round(zoom * 100)}%) · WCA Colors (Yellow U / Green F / Orange R)`
+                      : `拖拽旋转视角 · 滚轮缩放（${Math.round(zoom * 100)}%）· 标准配色（黄顶 / 绿前 / 橙右）`
+                  }}
+                </span>
+                <span>{{ smartStore.recordedMoves.length }} {{ isEn ? 'moves synced' : '步已同步' }}</span>
               </div>
             </div>
           </div>
@@ -834,23 +841,23 @@ onUnmounted(() => {
               <div class="w-full flex items-center justify-between">
                 <span class="text-[12px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
                   <Layers class="w-3.5 h-3.5 text-[var(--accent)]" />
-                  54 色展开态
+                  {{ t('smart.netTitle') }}
                 </span>
-                <span class="text-[10px] font-mono text-[var(--text-muted)]">黄顶·绿前·橙右</span>
+                <span class="text-[10px] font-mono text-[var(--text-muted)]">{{ isEn ? 'Y-U · G-F · O-R' : '黄顶·绿前·橙右' }}</span>
               </div>
               <Cube2DNet :grid="smartStore.facesGrid" compact />
             </div>
 
             <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 flex flex-col gap-2.5 min-w-0">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[12px] font-semibold text-[var(--text-primary)]">手动步进测试 & 实时事件流</span>
+                <span class="text-[12px] font-semibold text-[var(--text-primary)]">{{ t('smart.keypadTitle') }}</span>
                 <button
                   v-if="smartStore.recordedMoves.length > 0"
                   type="button"
                   class="text-[11px] font-medium text-[var(--accent)] hover:underline"
                   @click="smartStore.useRecordedMovesAsDraft(); activeRightTab = 'export'"
                 >
-                  去导出已同步步骤 →
+                  {{ isEn ? 'Export synced moves →' : '去导出已同步步骤 →' }}
                 </button>
               </div>
 
@@ -954,7 +961,9 @@ onUnmounted(() => {
           <!-- TAB 1: World Records & Custom Replay -->
           <div v-if="activeRightTab === 'records'" class="p-4 flex flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
-              <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">世界纪录测试案例与自定义复原</h2>
+              <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                {{ isEn ? 'World Record Demos & Custom Solves' : '世界纪录测试案例与自定义复原' }}
+              </h2>
               <button
                 type="button"
                 class="text-[11px] font-medium px-2 py-1 rounded-lg border transition-colors"
@@ -965,7 +974,7 @@ onUnmounted(() => {
                 "
                 @click="handleSwitchCustom"
               >
-                自定义粘贴
+                {{ isEn ? 'Custom Input' : '自定义粘贴' }}
               </button>
             </div>
 
@@ -1033,24 +1042,57 @@ onUnmounted(() => {
               />
             </div>
 
-            <!-- Playback Speed + Controls -->
-            <div class="flex items-center gap-1.5 pt-1">
+            <!-- User-Selectable Live Playback Speed Bar (Default 1x Normal Speed) -->
+            <div
+              data-testid="sim-speed-selector"
+              class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 flex flex-col gap-1.5"
+            >
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-medium text-[var(--text-muted)]">
+                  {{ isEn ? 'Playback Speed' : '模拟播放速度' }}
+                </span>
+                <span class="font-mono font-semibold text-[var(--accent)]">
+                  {{ smartStore.simulationSpeed }}×{{ smartStore.simulationSpeed === 1 ? (isEn ? ' (Normal)' : ' 正常倍速') : '' }}
+                </span>
+              </div>
+              <div class="grid grid-cols-6 gap-1">
+                <button
+                  v-for="spd in SIM_SPEED_OPTIONS"
+                  :key="spd"
+                  type="button"
+                  :data-testid="`sim-speed-${spd}`"
+                  class="h-7 rounded-lg border font-mono text-[11px] font-medium transition-colors"
+                  :class="
+                    smartStore.simulationSpeed === spd
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+                  "
+                  @click="smartStore.setSimulationSpeed(spd)"
+                >
+                  {{ spd }}×
+                </button>
+              </div>
+            </div>
+
+            <!-- Playback Controls -->
+            <div class="flex items-center gap-1.5">
               <button
                 type="button"
                 class="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] text-[12px] font-medium hover:border-[var(--accent)]"
                 @click="smartStore.applyScrambleToCube(smartStore.draftScramble, smartStore.draftInspection)"
               >
-                应用打乱
+                {{ isEn ? 'Scramble' : '应用打乱' }}
               </button>
 
               <button
                 v-if="!smartStore.isSimulating"
                 type="button"
+                data-testid="start-sim-btn"
                 class="flex-1 h-9 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                @click="smartStore.startVirtualSimulation(videoSpeed)"
+                @click="smartStore.startVirtualSimulation()"
               >
                 <Play class="w-3.5 h-3.5" />
-                实时模拟复原（{{ videoSpeed }}×）
+                {{ isEn ? `Simulate Solve (${smartStore.simulationSpeed}×)` : `实时模拟复原（${smartStore.simulationSpeed}×）` }}
               </button>
               <button
                 v-else
@@ -1059,7 +1101,7 @@ onUnmounted(() => {
                 @click="smartStore.stopVirtualSimulation()"
               >
                 <Square class="w-3.5 h-3.5" />
-                停止模拟
+                {{ isEn ? 'Stop Simulation' : '停止模拟' }}
               </button>
             </div>
 
@@ -1067,17 +1109,19 @@ onUnmounted(() => {
             <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
               <div>
                 <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                  <span>打乱步骤（Scramble）</span>
-                  <span v-if="smartStore.draftInspection" class="font-mono">观察：{{ smartStore.draftInspection }}</span>
+                  <span>{{ isEn ? 'Scramble' : '打乱步骤（Scramble）' }}</span>
+                  <span v-if="smartStore.draftInspection" class="font-mono">
+                    {{ isEn ? 'Inspect:' : '观察：' }}{{ smartStore.draftInspection }}
+                  </span>
                 </div>
                 <p class="font-mono text-[11.5px] text-[var(--text-primary)] leading-relaxed break-words">
-                  {{ smartStore.draftScramble || '（未提供打乱步骤）' }}
+                  {{ smartStore.draftScramble || (isEn ? '(No scramble provided)' : '（未提供打乱步骤）') }}
                 </p>
               </div>
 
               <div class="pt-2 border-t border-[var(--border-subtle)]">
                 <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)] mb-1.5">
-                  <span>还原步骤（Solution · {{ solutionTokens.length }} 步）</span>
+                  <span>{{ isEn ? `Solution (${solutionTokens.length} moves)` : `还原步骤（Solution · ${solutionTokens.length} 步）` }}</span>
                   <span class="font-mono">{{ draftTps }} TPS</span>
                 </div>
                 <div class="flex flex-wrap gap-1 max-h-[135px] overflow-y-auto">
@@ -1106,14 +1150,14 @@ onUnmounted(() => {
                 @click="openAiTab"
               >
                 <Sparkles class="w-3.5 h-3.5" />
-                <span>AI 分析成绩</span>
+                <span>{{ isEn ? 'AI Solve Coach' : 'AI 分析成绩' }}</span>
               </button>
               <button
                 type="button"
                 class="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)] transition-colors"
                 @click="activeRightTab = 'export'"
               >
-                <span>导出高清视频</span>
+                <span>{{ isEn ? 'Export HD Video' : '导出高清视频' }}</span>
                 <ArrowRight class="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1239,9 +1283,16 @@ onUnmounted(() => {
 
             <!-- L1-L3 Overview Hint -->
             <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3 text-[11px] text-[var(--text-secondary)] space-y-1">
-              <div><strong>L1 过程与停顿：</strong>全色系拆解 Cross/F2L/OLL/PLL 时长及观察停顿</div>
-              <div><strong>L2 手法与失误：</strong>评估手法连贯度、净手速、回退/未合并错误与换手</div>
-              <div><strong>L3 总结与优化：</strong>大模型输出替代优化解法与直达公式库训练计划</div>
+              <template v-if="isEn">
+                <div><strong>L1 Phases & Pauses:</strong> Color-neutral Cross/F2L/OLL/PLL split & pause detection</div>
+                <div><strong>L2 Fluency & Mistakes:</strong> Fluency score, net TPS, backtracks, unmerged turns & rotations</div>
+                <div><strong>L3 Coaching & Drills:</strong> Alternative solutions & direct drill links into Library</div>
+              </template>
+              <template v-else>
+                <div><strong>L1 过程与停顿：</strong>全色系拆解 Cross/F2L/OLL/PLL 时长及观察停顿</div>
+                <div><strong>L2 手法与失误：</strong>评估手法连贯度、净手速、回退/未合并错误与换手</div>
+                <div><strong>L3 总结与优化：</strong>大模型输出替代优化解法与直达公式库训练计划</div>
+              </template>
             </div>
 
             <!-- Inline External LLM Config Card -->
@@ -1292,10 +1343,10 @@ onUnmounted(() => {
             <!-- Speed + Theme + Format -->
             <div class="grid grid-cols-2 gap-2.5">
               <div class="flex flex-col gap-1.5">
-                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">播放倍速</span>
-                <div class="grid grid-cols-3 gap-1">
+                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Video Speed' : '播放倍速' }}</span>
+                <div class="grid grid-cols-4 gap-1">
                   <button
-                    v-for="spd in [0.25, 0.5, 1]"
+                    v-for="spd in [0.5, 1, 1.5, 2]"
                     :key="spd"
                     type="button"
                     class="h-8 rounded-lg border text-[11.5px] font-mono font-medium transition-colors"

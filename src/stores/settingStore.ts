@@ -53,35 +53,45 @@ export const DEFAULT_FORMULA_FONT_SIZE = 19
 export const FONT_FAMILY_OPTIONS: ReadonlyArray<{
   id: FontFamilyPreset
   label: string
+  labelEn: string
   desc: string
+  descEn: string
   sans: string
   mono: string
 }> = [
   {
     id: 'system',
     label: '系统黑体',
+    labelEn: 'System Sans',
     desc: 'Noto Sans / Ubuntu 默认清晰黑体',
+    descEn: 'Noto Sans / Ubuntu crisp default UI font',
     sans: '"Noto Sans CJK SC", "Noto Sans SC", "Inter", "Ubuntu", system-ui, -apple-system, sans-serif',
     mono: '"JetBrains Mono", "Fira Code", "Ubuntu Mono", ui-monospace, monospace'
   },
   {
     id: 'sans',
     label: '现代无衬线',
+    labelEn: 'Modern Sans',
     desc: '圆润柔和阅读体（WenQuanYi / DejaVu）',
+    descEn: 'Soft readable sans-serif (DejaVu / Inter)',
     sans: '"WenQuanYi Micro Hei", "PingFang SC", "DejaVu Sans", "Noto Sans CJK SC", sans-serif',
     mono: '"Fira Code", "DejaVu Sans Mono", "Ubuntu Mono", ui-monospace, monospace'
   },
   {
     id: 'serif',
     label: '经典宋体',
+    labelEn: 'Classic Serif',
     desc: '书卷衬线风格（Noto Serif / Georgia）',
+    descEn: 'Editorial serif style (Noto Serif / Georgia)',
     sans: '"Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, "Liberation Serif", serif',
     mono: '"JetBrains Mono", "Ubuntu Mono", ui-monospace, monospace'
   },
   {
     id: 'mono',
     label: '极客等宽',
+    labelEn: 'Geek Monospace',
     desc: '全界面等宽对齐，字母符号最醒目',
+    descEn: 'Monospace alignment across UI for crisp notation',
     sans: '"JetBrains Mono", "Ubuntu Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", ui-monospace, monospace',
     mono: '"JetBrains Mono", "Ubuntu Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", ui-monospace, monospace'
   }

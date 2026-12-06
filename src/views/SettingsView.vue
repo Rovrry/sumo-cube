@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Download, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
-import { ALL_MODES, MODE_LABELS, getModeLetters } from '@/config/cubeModes'
+import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
 import { useI18n } from '@/i18n'
@@ -34,27 +34,31 @@ const busy = ref(false)
 
 const letters = computed(() => getModeLetters(activeLetterMode.value))
 
-const ACCENTS: Array<{ id: AccentTheme; label: string; color: string }> = [
-  { id: 'mono', label: '极简黑白 Mono', color: '#111111' },
-  { id: 'cobalt', label: '钴蓝 Cobalt', color: '#2563EB' },
-  { id: 'teal', label: '海盐青 Teal', color: '#0D9488' },
-  { id: 'indigo', label: '靛紫 Indigo', color: '#4F46E5' },
-  { id: 'amber', label: '琥珀 Amber', color: '#D97706' }
+const ACCENTS: Array<{ id: AccentTheme; label: string; labelEn: string; color: string }> = [
+  { id: 'mono', label: '极简黑白 Mono', labelEn: 'Minimal Mono', color: '#111111' },
+  { id: 'cobalt', label: '钴蓝 Cobalt', labelEn: 'Cobalt Blue', color: '#2563EB' },
+  { id: 'teal', label: '海盐青 Teal', labelEn: 'Sea Teal', color: '#0D9488' },
+  { id: 'indigo', label: '靛紫 Indigo', labelEn: 'Indigo', color: '#4F46E5' },
+  { id: 'amber', label: '琥珀 Amber', labelEn: 'Amber', color: '#D97706' }
 ]
 
 const UI_FONT_PRESETS = [
-  { label: '偏小', size: 14 },
-  { label: '标准', size: 16 },
-  { label: '舒适', size: 18 },
-  { label: '大号', size: 20 }
+  { label: '偏小', labelEn: 'Small', size: 14 },
+  { label: '标准', labelEn: 'Default', size: 16 },
+  { label: '舒适', labelEn: 'Comfort', size: 18 },
+  { label: '大号', labelEn: 'Large', size: 20 }
 ]
 
 const FORMULA_FONT_PRESETS = [
-  { label: '紧凑', size: 16 },
-  { label: '标准', size: 19 },
-  { label: '清晰', size: 23 },
-  { label: '超大', size: 28 }
+  { label: '紧凑', labelEn: 'Compact', size: 16 },
+  { label: '标准', labelEn: 'Default', size: 19 },
+  { label: '清晰', labelEn: 'Clear', size: 23 },
+  { label: '超大', labelEn: 'XL', size: 28 }
 ]
+
+function modeDisplayLabel(mode: CubeMode): string {
+  return isEn.value ? MODE_SHORT_LABELS[mode] : MODE_LABELS[mode]
+}
 
 async function refreshBackups() {
   backups.value = await db.backups.orderBy('createdAt').reverse().toArray()
@@ -274,7 +278,7 @@ async function handleResetLetterIcon(letter: string) {
               @click="settings.setAccentTheme(item.id)"
             >
               <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
-              <span>{{ item.label }}</span>
+              <span>{{ isEn ? item.labelEn : item.label }}</span>
             </button>
           </div>
         </div>
@@ -303,7 +307,7 @@ async function handleResetLetterIcon(letter: string) {
             <div class="flex items-center justify-between text-xs font-medium">
               <span style="color: var(--text-secondary)">{{ t('settings.uiFontSize') }}</span>
               <span data-testid="font-ui-value" class="font-mono font-semibold" style="color: var(--accent)">
-                {{ settings.uiFontSize }}px（{{ Math.round((settings.uiFontSize / 16) * 100) }}%）
+                {{ settings.uiFontSize }}px ({{ Math.round((settings.uiFontSize / 16) * 100) }}%)
               </span>
             </div>
             <input
@@ -329,7 +333,7 @@ async function handleResetLetterIcon(letter: string) {
                 "
                 @click="settings.setUiFontSize(preset.size)"
               >
-                {{ preset.label }} {{ preset.size }}px
+                {{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px
               </button>
             </div>
           </div>
@@ -365,7 +369,7 @@ async function handleResetLetterIcon(letter: string) {
                 "
                 @click="settings.setFormulaFontSize(preset.size)"
               >
-                {{ preset.label }} {{ preset.size }}px
+                {{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px
               </button>
             </div>
           </div>
@@ -389,10 +393,10 @@ async function handleResetLetterIcon(letter: string) {
               @click="settings.setFontFamilyPreset(item.id)"
             >
               <div class="text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
-                {{ item.label }}
+                {{ isEn ? item.labelEn : item.label }}
               </div>
               <div class="mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
-                {{ item.desc }}
+                {{ isEn ? item.descEn : item.desc }}
               </div>
             </button>
           </div>
@@ -400,9 +404,13 @@ async function handleResetLetterIcon(letter: string) {
 
         <!-- Live Typography Preview -->
         <div class="mt-4 rounded-xl border p-3.5" style="background: var(--bg-canvas); border-color: var(--border-subtle)">
-          <div class="text-[11px] font-medium" style="color: var(--text-muted)">实时排版预览</div>
+          <div class="text-[11px] font-medium" style="color: var(--text-muted)">{{ t('settings.fontPreview') }}</div>
           <p class="mt-1 text-sm font-medium" style="color: var(--text-primary)">
-            PLL T-Perm · 顶层四角与对棱交换（实时跟随全局界面字号与字体风格）
+            {{
+              isEn
+                ? 'PLL T-Perm · Swap adjacent corners & edges (live preview of UI font size & family)'
+                : 'PLL T-Perm · 顶层四角与对棱交换（实时跟随全局界面字号与字体风格）'
+            }}
           </p>
           <p
             class="mt-1.5 font-mono font-semibold tracking-wide"
@@ -444,7 +452,7 @@ async function handleResetLetterIcon(letter: string) {
             <RefreshCw class="h-3.5 w-3.5" />{{ t('settings.restorePresets') }}
           </button>
           <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10" @click="handleResetCurrentMode">
-            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }} ({{ MODE_LABELS[modeStore.currentMode] }})
+            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }} ({{ modeDisplayLabel(modeStore.currentMode) }})
           </button>
         </div>
 
@@ -466,7 +474,7 @@ async function handleResetLetterIcon(letter: string) {
                 <div style="color: var(--text-muted)">{{ snap.note || snap.createdAt }}</div>
               </div>
               <div class="flex items-center gap-1.5">
-                <button type="button" class="cb-btn-ghost rounded px-2.5 py-1 text-xs" @click="handleRestoreSnapshot(snap)">还原</button>
+                <button type="button" class="cb-btn-ghost rounded px-2.5 py-1 text-xs" @click="handleRestoreSnapshot(snap)">{{ isEn ? 'Restore' : '还原' }}</button>
                 <button type="button" class="rounded p-1 text-red-500 hover:bg-red-500/10" @click="handleDeleteSnapshot(snap)">
                   <Trash2 class="h-3.5 w-3.5" />
                 </button>
@@ -495,7 +503,7 @@ async function handleResetLetterIcon(letter: string) {
               :style="activeLetterMode === m ? undefined : { color: 'var(--text-muted)' }"
               @click="activeLetterMode = m"
             >
-              {{ MODE_LABELS[m] }}
+              {{ modeDisplayLabel(m) }}
             </button>
           </div>
         </div>
@@ -519,7 +527,7 @@ async function handleResetLetterIcon(letter: string) {
             <span class="mt-1 font-mono text-xs font-semibold">{{ letter }}</span>
             <div class="mt-1.5 flex items-center gap-1">
               <label class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] hover:underline" style="color: var(--accent)">
-                替换
+                {{ isEn ? 'Replace' : '替换' }}
                 <input type="file" accept=".svg,.png,.jpg,.jpeg,.webp" class="hidden" @change="handleUploadLetterIcon(letter, $event)" />
               </label>
               <button
@@ -528,7 +536,7 @@ async function handleResetLetterIcon(letter: string) {
                 class="text-[10px] text-amber-600 hover:underline"
                 @click="handleResetLetterIcon(letter)"
               >
-                还原
+                {{ isEn ? 'Reset' : '还原' }}
               </button>
             </div>
           </div>

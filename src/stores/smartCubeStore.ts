@@ -150,9 +150,9 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const draftSolution = ref(defaultPreset.solution)
   const draftDurationMs = ref(defaultPreset.timeMs)
 
-  // Simulation playback state
+  // Simulation playback state (default 1x normal real-time speed)
   const isSimulating = ref(false)
-  const simulationSpeed = ref<number>(0.5)
+  const simulationSpeed = ref<number>(1)
   const activeSimMoveIndex = ref(-1)
   const simElapsedMs = ref(0)
 
@@ -627,9 +627,14 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     isSimulating.value = false
   }
 
+  function setSimulationSpeed(speed: number): void {
+    if (!Number.isFinite(speed) || speed <= 0) return
+    simulationSpeed.value = Math.round(Math.max(0.25, Math.min(2, speed)) * 100) / 100
+  }
+
   function startVirtualSimulation(speedOverride?: number): void {
     if (typeof speedOverride === 'number' && speedOverride > 0) {
-      simulationSpeed.value = speedOverride
+      setSimulationSpeed(speedOverride)
     }
     if (!isConnected.value) {
       connectVirtualCube()
@@ -648,9 +653,12 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     activeSimMoveIndex.value = -1
     simElapsedMs.value = 0
 
-    const speed = Math.max(0.2, Math.min(2, simulationSpeed.value))
-    const baseStepMs = Math.max(85, Math.round(draftDurationMs.value / moves.length))
-    const stepDelayMs = Math.max(70, Math.round(baseStepMs / speed))
+    // Authentic 1x step pacing derived from actual solve duration, dynamically responding to live speed changes
+    const rawStepMs = draftDurationMs.value / Math.max(1, moves.length)
+    const getStepDelayMs = () => {
+      const spd = Math.max(0.25, Math.min(2, simulationSpeed.value))
+      return Math.max(35, Math.round(rawStepMs / spd))
+    }
     let idx = 0
 
     const runStep = () => {
@@ -678,7 +686,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       idx += 1
 
       if (idx < moves.length) {
-        simTimerId = setTimeout(runStep, stepDelayMs)
+        simTimerId = setTimeout(runStep, getStepDelayMs())
       } else {
         simTimerId = setTimeout(() => {
           isSimulating.value = false
@@ -687,7 +695,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       }
     }
 
-    simTimerId = setTimeout(runStep, 220)
+    simTimerId = setTimeout(runStep, 180)
   }
 
   function triggerManualMove(token: string): void {
@@ -1075,6 +1083,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     runAiSolveAnalysis,
     cancelAiSolveAnalysis,
     connectVirtualCube,
+    setSimulationSpeed,
     startVirtualSimulation,
     stopVirtualSimulation,
     triggerManualMove,

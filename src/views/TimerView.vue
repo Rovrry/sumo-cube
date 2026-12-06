@@ -15,7 +15,7 @@ import {
   Trash2,
   Trophy
 } from 'lucide-vue-next'
-import { ALL_MODES, MODE_LABELS } from '@/config/cubeModes'
+import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import {
   computeTimerStats,
   formatChineseDateHeader,
@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
               :style="activeMode === m ? undefined : { color: 'var(--text-muted)' }"
               @click="switchTimerMode(m)"
             >
-              {{ MODE_LABELS[m] }}
+              {{ isEn ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}
             </button>
           </div>
         </div>
@@ -496,7 +496,7 @@ onBeforeUnmount(() => {
         <section class="cb-surface rounded-xl px-4 py-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">
-              {{ t('timer.scrambleLabel') }} ({{ MODE_LABELS[activeMode] }})
+              {{ t('timer.scrambleLabel') }} ({{ isEn ? MODE_SHORT_LABELS[activeMode] : MODE_LABELS[activeMode] }})
             </span>
             <div class="flex items-center gap-1.5">
               <button
@@ -558,19 +558,31 @@ onBeforeUnmount(() => {
 
           <p class="mt-4 text-xs font-medium" style="color: var(--text-muted)">
             <template v-if="timerState === 'running'">
-              计时中 · 再按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击此处' : '' }}停止（Esc 取消）
+              {{
+                isEn
+                  ? `Timing · Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to stop (Esc to cancel)`
+                  : `计时中 · 再按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}停止（Esc 取消）`
+              }}
             </template>
             <template v-else-if="timerState === 'holding'">
-              按住蓄力中，变绿后松手起表...
+              {{ isEn ? 'Holding... wait for green then release' : '按住蓄力中，变绿后松手起表...' }}
             </template>
             <template v-else-if="timerState === 'ready'">
-              已就绪！松手开始计时
+              {{ isEn ? 'Ready! Release to start' : '已就绪！松手开始计时' }}
             </template>
             <template v-else-if="settings.timerStartMode === 'hold'">
-              长按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或按住此处' : '' }} 0.3 秒变绿，松手开始计时
+              {{
+                isEn
+                  ? `Hold "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or press here' : ''} 0.3s until green, release to start`
+                  : `长按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或按住此处' : ''} 0.3 秒变绿，松手开始计时`
+              }}
             </template>
             <template v-else>
-              按「{{ triggerKeyLabel }}」{{ settings.timerMouseEnabled ? '或点击此处' : '' }}立即开始 / 停止计时
+              {{
+                isEn
+                  ? `Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to start / stop`
+                  : `按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}立即开始 / 停止计时`
+              }}
             </template>
           </p>
 
@@ -649,17 +661,19 @@ onBeforeUnmount(() => {
               @click="isRecordingKey = !isRecordingKey"
             >
               <Keyboard class="h-3.5 w-3.5" />
-              <span v-if="isRecordingKey">请按下任意按键...（Esc 取消）</span>
-              <span v-else>触发键：<strong>{{ triggerKeyLabel }}</strong>（修改）</span>
+              <span v-if="isRecordingKey">{{ isEn ? 'Press any key... (Esc to cancel)' : '请按下任意按键...（Esc 取消）' }}</span>
+              <span v-else>
+                {{ isEn ? 'Trigger:' : '触发键：' }}<strong>{{ triggerKeyLabel }}</strong> {{ isEn ? '(Rebind)' : '（修改）' }}
+              </span>
             </button>
 
             <button
               v-if="settings.timerTriggerKey !== 'Space'"
               type="button"
               class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs"
-              @click="settings.setTimerTriggerKey('Space'); ui.notify('已恢复默认空格键触发', 'info', 1400)"
+              @click="settings.setTimerTriggerKey('Space'); ui.notify(isEn ? 'Trigger key reset to Space' : '已恢复默认空格键触发', 'info', 1400)"
             >
-              <RotateCcw class="h-3.5 w-3.5" />恢复空格
+              <RotateCcw class="h-3.5 w-3.5" />{{ isEn ? 'Reset Space' : '恢复空格' }}
             </button>
           </div>
 
