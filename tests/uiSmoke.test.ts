@@ -197,7 +197,8 @@ describe('UI component smoke tests', () => {
       { id: 1, name: '层先法', desc: '', type: 'builtIn', sort: 0, cubeMode: '3x3', color: '#0D9488', createTime: '' },
       { id: 2, name: 'F2L', desc: '', type: 'builtIn', sort: 1, cubeMode: '3x3', color: '#2563EB', folder: 'CFOP', createTime: '' },
       { id: 3, name: 'OLL', desc: '', type: 'builtIn', sort: 2, cubeMode: '3x3', color: '#4F46E5', folder: 'CFOP', createTime: '' },
-      { id: 4, name: 'PLL', desc: '', type: 'builtIn', sort: 3, cubeMode: '3x3', color: '#9333EA', folder: 'CFOP', createTime: '' }
+      { id: 4, name: 'PLL', desc: '', type: 'builtIn', sort: 3, cubeMode: '3x3', color: '#9333EA', folder: 'CFOP', createTime: '' },
+      { id: 5, name: '桥式 (Roux)', desc: '', type: 'builtIn', sort: 4, cubeMode: '3x3', color: '#D97706', createTime: '' }
     ]
 
     const wrapper = mount(DesktopSidebar, {
@@ -207,10 +208,30 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="sidebar-folder"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('CFOP')
     expect(wrapper.find('[data-testid="sidebar-folder"]').text()).toContain('F2L')
+    expect(wrapper.text()).toContain('桥式 (Roux)')
     expect(wrapper.find('[data-testid="sidebar-theme-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sidebar-locale-toggle"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-library"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-timer"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="primary-nav-smart-cube"]').exists()).toBe(true)
+
+    // Bilingual zh-CN <-> en-US live switching via sidebar toggle
+    expect(wrapper.find('[data-testid="primary-nav-library"]').text()).toContain('公式库')
+    await wrapper.find('[data-testid="sidebar-locale-toggle"]').trigger('click')
+    await flushPromises()
+    expect(document.documentElement.lang).toBe('en-US')
+    expect(wrapper.find('[data-testid="primary-nav-library"]').text()).toContain('Library')
+    expect(wrapper.find('[data-testid="primary-nav-timer"]').text()).toContain('Timer')
+    expect(wrapper.find('[data-testid="primary-nav-smart-cube"]').text()).toContain('Smart Cube')
+    expect(wrapper.text()).toContain('Beginner LBL')
+    expect(wrapper.text()).toContain('Roux Method')
+
+    // Switch back to Chinese
+    await wrapper.find('[data-testid="sidebar-locale-toggle"]').trigger('click')
+    await flushPromises()
+    expect(document.documentElement.lang).toBe('zh-CN')
+    expect(wrapper.find('[data-testid="primary-nav-library"]').text()).toContain('公式库')
+
     await wrapper.find('[data-testid="primary-nav-timer"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/timer')
@@ -265,7 +286,8 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.find('[data-testid="ai-error-banner"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-report-modal"]').exists()).toBe(false)
 
-    // Mock configured external LLM API -> fetch gateway models & open wide L1-L3 report modal
+    // Mock configured external LLM API -> fetch gateway models & open wide L1-L3 report modal + verify 0ms cache
+    let aiCallCount = 0
     window.cubebaseAPI = {
       exportJsonFile: async () => ({ canceled: true }),
       importJsonFile: async () => ({ canceled: true }),
@@ -274,28 +296,31 @@ describe('UI component smoke tests', () => {
         ok: true,
         models: [{ id: 'deepseek-reasoner' }, { id: 'deepseek-chat' }]
       }),
-      runAiCompletion: async () => ({
-        ok: true,
-        model: 'deepseek-reasoner',
-        protocol: 'openai-compat',
-        thinkingDepth: 'high',
-        latencyMs: 850,
-        reasoningContent: '模型内部推理链：分析 F2L 停顿与手法连贯度。',
-        content: JSON.stringify({
-          l1Insight: 'F2L 阶段耗时紧凑，观察停顿极短。',
-          l2Insight: '无回退错误，整体连贯度极高。',
-          l3Summary: '表现非常出色，可进一步尝试多角度无换手 F2L。',
-          alternativeSolution: {
-            phaseLabel: 'F2L 尾槽',
-            originalMoves: "R U R' U'",
-            suggestedMoves: "U R U' R'",
-            explanation: '减少一次顶层调整'
-          },
-          optimizationTips: [{ phase: 'f2l', title: '后槽优先', detail: '先做后槽保视野', impact: 'high' }],
-          targetedDrills: [{ title: 'F2L 盲入训练', targetModule: 'F2L', reason: '提升预判', goal: '每天 20 组' }]
-        })
-      }),
-      getAppInfo: async () => ({ appName: 'CubeBase Linux', version: '0.9.6', platform: 'linux', isElectron: true }),
+      runAiCompletion: async () => {
+        aiCallCount += 1
+        return {
+          ok: true,
+          model: 'deepseek-reasoner',
+          protocol: 'openai-compat',
+          thinkingDepth: 'high',
+          latencyMs: 850,
+          reasoningContent: '模型内部推理链：分析 F2L 停顿与手法连贯度。',
+          content: JSON.stringify({
+            l1Insight: 'F2L 阶段耗时紧凑，观察停顿极短。',
+            l2Insight: '无回退错误，整体连贯度极高。',
+            l3Summary: '表现非常出色，可进一步尝试多角度无换手 F2L。',
+            alternativeSolution: {
+              phaseLabel: 'F2L 尾槽',
+              originalMoves: "R U R' U'",
+              suggestedMoves: "U R U' R'",
+              explanation: '减少一次顶层调整'
+            },
+            optimizationTips: [{ phase: 'f2l', title: '后槽优先', detail: '先做后槽保视野', impact: 'high' }],
+            targetedDrills: [{ title: 'F2L 盲入训练', targetModule: 'F2L', reason: '提升预判', goal: '每天 20 组' }]
+          })
+        }
+      },
+      getAppInfo: async () => ({ appName: 'CubeBase Linux', version: '1.0.0', platform: 'linux', isElectron: true }),
       openExternalUrl: async () => ({ ok: true })
     }
 
@@ -316,6 +341,7 @@ describe('UI component smoke tests', () => {
 
     await smartWrapper.find('button[data-testid="run-ai-analysis-btn"]').trigger('click')
     await flushPromises()
+    expect(aiCallCount).toBe(1)
     expect(smartWrapper.find('[data-testid="ai-report-modal"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-l1-section"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-l2-section"]').exists()).toBe(true)
@@ -323,6 +349,19 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.find('[data-testid="ai-thinking-trace"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-alt-solution"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-copy-md-btn"]').exists()).toBe(true)
+
+    // Second click on same solve hits 0ms in-memory cache without re-invoking API
+    await smartWrapper.find('button[data-testid="ai-modal-close-btn"]').trigger('click')
+    await flushPromises()
+    await smartWrapper.find('button[data-testid="run-ai-analysis-btn"]').trigger('click')
+    await flushPromises()
+    expect(aiCallCount).toBe(1)
+    expect(smartWrapper.find('[data-testid="ai-cache-badge"]').exists()).toBe(true)
+
+    // Clicking Re-analyze forces a fresh LLM call bypassing cache
+    await smartWrapper.find('button[data-testid="ai-reanalyze-btn"]').trigger('click')
+    await flushPromises()
+    expect(aiCallCount).toBe(2)
     delete window.cubebaseAPI
 
     // Switch to Video Export tab (Tab 2)
@@ -440,10 +479,21 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
+
+    // Language switch inside SettingsView (zh-CN -> en-US -> zh-CN)
+    const settingsStore = useSettingStore()
+    await settingsWrapper.find('button[data-testid="locale-en-US"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.locale).toBe('en-US')
+    expect(settingsWrapper.text()).toContain('Settings, Theme & Data')
+    await settingsWrapper.find('button[data-testid="locale-zh-CN"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.locale).toBe('zh-CN')
+    expect(settingsWrapper.text()).toContain('设置、主题与数据管理')
 
     // Typography & Font Adjustment controls
     expect(settingsWrapper.find('[data-testid="typography-settings"]').exists()).toBe(true)
-    const settingsStore = useSettingStore()
     const uiSlider = settingsWrapper.find('input[data-testid="font-ui-slider"]')
     await uiSlider.setValue('19')
     expect(settingsStore.uiFontSize).toBe(19)

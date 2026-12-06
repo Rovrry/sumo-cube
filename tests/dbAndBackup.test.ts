@@ -13,18 +13,18 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     await db.open()
   })
 
-  it('seeds 4 built-in modules (LBL + F2L/OLL/PLL), sets, and all 140 preset states idempotently', async () => {
+  it('seeds 5 built-in modules (LBL + F2L/OLL/PLL + Roux), sets, and all 176 preset states idempotently', async () => {
     await initSeedData('3x3')
     await initSeedData('3x3') // second call must be idempotent
 
-    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(4)
-    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(140)
-    expect(await db.formulas.where('cubeMode').equals('3x3').count()).toBeGreaterThanOrEqual(180)
+    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(5)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(176)
+    expect(await db.formulas.where('cubeMode').equals('3x3').count()).toBeGreaterThanOrEqual(220)
 
     const store = useLibraryStore()
     await store.loadMode('3x3')
-    expect(store.modules.length).toBe(4)
-    expect(store.states.length).toBe(140)
+    expect(store.modules.length).toBe(5)
+    expect(store.states.length).toBe(176)
   })
 
   it('distinguishes remove from custom set vs permanent delete from all-states set', async () => {
@@ -90,13 +90,13 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
 
     await store.updateState(tPerm.id!, { name: 'My Custom T-Perm' })
     await store.deleteStatePermanently(uaPerm.id!)
-    expect(store.states.length).toBe(139)
+    expect(store.states.length).toBe(175)
 
     const result = await restoreMissingPresets()
     expect(result.addedStates).toBe(1)
 
     await store.loadMode('3x3')
-    expect(store.states.length).toBe(140)
+    expect(store.states.length).toBe(176)
     expect(store.states.find((s) => s.code === 'PLL-T')?.name).toBe('My Custom T-Perm')
     expect(store.states.find((s) => s.code === 'PLL-Ua')).toBeTruthy()
   })
@@ -123,8 +123,8 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     // Re-running initSeedData simulates opening upgraded v0.3.0 app
     await initSeedData('3x3')
 
-    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(4)
-    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(140)
+    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(5)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(176)
     expect((await db.states.get(tPerm!.id!))?.name).toBe('Keep My Edit')
 
     const mods = await db.modules.where('cubeMode').equals('3x3').sortBy('sort')
@@ -185,7 +185,7 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     const exported = await exportAllDataJson()
     await importDataJsonWithSnapshot(exported)
     const afterRoundTrip = await db.states.where('cubeMode').equals('3x3').toArray()
-    expect(afterRoundTrip.length).toBe(140)
+    expect(afterRoundTrip.length).toBe(176)
     expect(afterRoundTrip.every((s) => s.image.includes('<svg'))).toBe(true)
 
     const badUriPayload = {

@@ -14,6 +14,8 @@ export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
 export type FontFamilyPreset = 'system' | 'sans' | 'serif' | 'mono'
 
+export type AppLocale = 'zh-CN' | 'en-US'
+
 export type SolvePenalty = 'ok' | '+2' | 'DNF'
 
 export type TimerStartMode = 'instant' | 'hold'
@@ -143,7 +145,7 @@ export interface PresetStateSeed {
 }
 
 export interface PresetModuleSeed {
-  key: 'LBL' | 'F2L' | 'OLL' | 'PLL'
+  key: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX'
   name: string
   desc: string
   color: string
@@ -248,6 +250,18 @@ export interface AiGatewayTestResult {
   error?: string
 }
 
+export interface AiLlmCompletionOptions {
+  requestId?: string
+  thinkingDepthOverride?: AiThinkingDepth
+}
+
+export interface AiStreamChunkEvent {
+  requestId: string
+  deltaText?: string
+  deltaReasoning?: string
+  done?: boolean
+}
+
 export interface AiLlmCompletionResult {
   ok: boolean
   content?: string
@@ -256,6 +270,7 @@ export interface AiLlmCompletionResult {
   model?: string
   protocol?: AiApiProtocol
   thinkingDepth?: AiThinkingDepth
+  cancelled?: boolean
   error?: string
 }
 
@@ -277,7 +292,13 @@ export interface CubebaseElectronAPI {
   saveAiConfig?: (payload: AiGatewaySavePayload) => Promise<AiGatewayPublicConfig>
   fetchAiModels?: (override?: Partial<AiGatewaySavePayload>) => Promise<AiFetchModelsResult>
   testAiConnection?: (override?: Partial<AiGatewaySavePayload>) => Promise<AiGatewayTestResult>
-  runAiCompletion?: (systemPrompt: string, userPrompt: string) => Promise<AiLlmCompletionResult>
+  runAiCompletion?: (
+    systemPrompt: string,
+    userPrompt: string,
+    options?: AiLlmCompletionOptions
+  ) => Promise<AiLlmCompletionResult>
+  onAiStreamChunk?: (listener: (event: AiStreamChunkEvent) => void) => () => void
+  cancelAiCompletion?: (requestId?: string) => Promise<void>
   getAppInfo: () => Promise<AppRuntimeInfo>
   openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>
 }

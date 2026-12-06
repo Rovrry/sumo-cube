@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Download, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
+import { Download, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import { ALL_MODES, MODE_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
+import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import {
@@ -19,8 +20,9 @@ import { useUiStore } from '@/stores/uiStore'
 import { createLocalSnapshot, exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
 import { processUploadedImage } from '@/utils/imageHandler'
 import { platformBridge } from '@/utils/platformBridge'
-import type { AccentTheme, BackupRecord, CubeMode } from '@/types/domain'
+import type { AccentTheme, AppLocale, BackupRecord, CubeMode } from '@/types/domain'
 
+const { t, isEn } = useI18n()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
@@ -139,13 +141,28 @@ async function handleDeleteSnapshot(snap: BackupRecord) {
   ui.notify('已删除快照', 'info')
 }
 
+const LANGUAGE_OPTIONS: Array<{ id: AppLocale; label: string; desc: string }> = [
+  { id: 'zh-CN', label: '简体中文', desc: '默认中文界面与中文 AI 复盘教练' },
+  { id: 'en-US', label: 'English', desc: 'English UI navigation & English AI Solve Coach' }
+]
+
 async function handleRestoreMissingPresets() {
   const res = await restoreMissingPresets()
   await library.loadMode(modeStore.currentMode)
   if (res.addedStates === 0 && res.addedSets === 0) {
-    ui.notify('官方 3×3 预设（层先法 + CFOP 共 140 态）均已完整存在，无需补充', 'info')
+    ui.notify(
+      isEn.value
+        ? 'All official 3x3 presets (LBL + CFOP + Roux, 176 cases) are already complete.'
+        : '官方 3×3 预设（层先法 + CFOP + 桥式 共 176 态）均已完整存在，无需补充',
+      'info'
+    )
   } else {
-    ui.notify(`已补充 ${res.addedStates} 个缺失预设状态与 ${res.addedSets} 个分组（保留了你的全部自定义修改）`, 'success')
+    ui.notify(
+      isEn.value
+        ? `Restored ${res.addedStates} missing preset cases and ${res.addedSets} groups (custom edits kept).`
+        : `已补充 ${res.addedStates} 个缺失预设状态与 ${res.addedSets} 个分组（保留了你的全部自定义修改）`,
+      'success'
+    )
   }
 }
 
@@ -191,22 +208,58 @@ async function handleResetLetterIcon(letter: string) {
   <div class="cb-scroll h-full flex-1 overflow-y-auto p-6">
     <div class="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 class="text-xl font-bold" style="color: var(--text-primary)">设置、主题与数据管理</h1>
+        <h1 class="text-xl font-bold" style="color: var(--text-primary)">{{ t('settings.title') }}</h1>
         <p class="mt-1 text-xs" style="color: var(--text-muted)">
-          纯离线本地存储，所有修改实时保存在本地数据库，支持随时快照与 JSON 备份迁移。
+          {{ t('settings.subtitle') }}
         </p>
       </div>
+
+      <!-- Language Selector (zh-CN / en-US) -->
+      <section data-testid="language-settings" class="cb-surface rounded-xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Languages class="h-4 w-4" style="color: var(--accent)" />
+            <h2 class="text-sm font-semibold">{{ t('settings.languageTitle') }}</h2>
+          </div>
+          <span class="text-[11px]" style="color: var(--text-muted)">
+            {{ t('settings.languageHint') }}
+          </span>
+        </div>
+        <div class="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+          <button
+            v-for="lang in LANGUAGE_OPTIONS"
+            :key="lang.id"
+            type="button"
+            :data-testid="`locale-${lang.id}`"
+            class="rounded-xl border p-3 text-left transition-all"
+            :style="
+              settings.locale === lang.id
+                ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+            "
+            @click="settings.setLocale(lang.id)"
+          >
+            <div
+              class="text-xs font-semibold"
+              :style="{ color: settings.locale === lang.id ? 'var(--accent)' : 'var(--text-primary)' }"
+            >
+              {{ lang.label }}
+            </div>
+            <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ lang.desc }}</div>
+          </button>
+        </div>
+      </section>
 
       <!-- Accent Theme -->
       <section class="cb-surface rounded-xl p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold">外观与配色主题</h2>
+          <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
           <span class="text-[11px]" style="color: var(--text-muted)">
-            黑白明暗切换请点击左侧栏顶部日/月图标
+            {{ t('settings.themeHint') }}
           </span>
         </div>
         <div class="mt-4">
-          <div class="text-xs font-medium" style="color: var(--text-secondary)">强调色</div>
+          <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.accentColor') }}</div>
           <div class="mt-2 flex flex-wrap gap-2">
             <button
               v-for="item in ACCENTS"
@@ -232,15 +285,15 @@ async function handleResetLetterIcon(letter: string) {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <Type class="h-4 w-4" style="color: var(--accent)" />
-            <h2 class="text-sm font-semibold">字体与字号调节</h2>
+            <h2 class="text-sm font-semibold">{{ t('settings.typographyTitle') }}</h2>
           </div>
           <button
             type="button"
             data-testid="font-reset-btn"
             class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
-            @click="settings.resetTypographyDefaults(); ui.notify('已恢复默认字体设置', 'info', 1500)"
+            @click="settings.resetTypographyDefaults(); ui.notify(isEn ? 'Typography reset to defaults' : '已恢复默认字体设置', 'info', 1500)"
           >
-            <RotateCcw class="h-3.5 w-3.5" />恢复默认
+            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.typographyReset') }}
           </button>
         </div>
 
@@ -248,7 +301,7 @@ async function handleResetLetterIcon(letter: string) {
           <!-- Global UI Font Size -->
           <div class="rounded-xl border p-3.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
             <div class="flex items-center justify-between text-xs font-medium">
-              <span style="color: var(--text-secondary)">全局界面字号</span>
+              <span style="color: var(--text-secondary)">{{ t('settings.uiFontSize') }}</span>
               <span data-testid="font-ui-value" class="font-mono font-semibold" style="color: var(--accent)">
                 {{ settings.uiFontSize }}px（{{ Math.round((settings.uiFontSize / 16) * 100) }}%）
               </span>
@@ -284,7 +337,7 @@ async function handleResetLetterIcon(letter: string) {
           <!-- Formula Font Size -->
           <div class="rounded-xl border p-3.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
             <div class="flex items-center justify-between text-xs font-medium">
-              <span style="color: var(--text-secondary)">公式展示字号（独立调节）</span>
+              <span style="color: var(--text-secondary)">{{ t('settings.formulaFontSize') }}</span>
               <span data-testid="font-formula-value" class="font-mono font-semibold" style="color: var(--accent)">
                 {{ settings.formulaFontSize }}px
               </span>
@@ -320,7 +373,7 @@ async function handleResetLetterIcon(letter: string) {
 
         <!-- Font Family Selector -->
         <div class="mt-4">
-          <div class="text-xs font-medium" style="color: var(--text-secondary)">字体风格</div>
+          <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.fontFamily') }}</div>
           <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <button
               v-for="item in FONT_FAMILY_OPTIONS"
@@ -364,10 +417,10 @@ async function handleResetLetterIcon(letter: string) {
       <section data-testid="settings-ai-section" class="cb-surface rounded-xl p-5">
         <div class="flex items-center gap-2">
           <Sparkles class="h-4 w-4" style="color: var(--accent)" />
-          <h2 class="text-sm font-semibold">AI 复盘分析 · 外部大模型接口配置</h2>
+          <h2 class="text-sm font-semibold">{{ t('settings.aiTitle') }}</h2>
         </div>
         <p class="mt-1 text-xs" style="color: var(--text-muted)">
-          用于智能魔方 L1–L3 复原成绩分析（支持 OpenAI 兼容协议、Claude 原生协议与本地 Ollama，与「智能魔方 → AI 分析」页面实时同步）。
+          {{ t('settings.aiDesc') }}
         </p>
         <div class="mt-3.5">
           <AiModelConfigCard />
@@ -376,30 +429,30 @@ async function handleResetLetterIcon(letter: string) {
 
       <!-- Backup, Import/Export & Presets -->
       <section class="cb-surface rounded-xl p-5">
-        <h2 class="text-sm font-semibold">公式库数据与备份</h2>
+        <h2 class="text-sm font-semibold">{{ t('settings.backupTitle') }}</h2>
         <div class="mt-4 flex flex-wrap gap-2.5">
           <button type="button" class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleExportJson">
-            <Download class="h-3.5 w-3.5" />导出 JSON 全部备份
+            <Download class="h-3.5 w-3.5" />{{ t('settings.exportJson') }}
           </button>
           <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleImportJson">
-            <Upload class="h-3.5 w-3.5" />导入 JSON 备份（兼容 CubeBase）
+            <Upload class="h-3.5 w-3.5" />{{ t('settings.importJson') }}
           </button>
           <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleCreateSnapshot">
-            <Save class="h-3.5 w-3.5" />立即创建本地快照
+            <Save class="h-3.5 w-3.5" />{{ t('settings.createSnapshot') }}
           </button>
           <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleRestoreMissingPresets">
-            <RefreshCw class="h-3.5 w-3.5" />补充缺失的官方预设（层先法 + CFOP）
+            <RefreshCw class="h-3.5 w-3.5" />{{ t('settings.restorePresets') }}
           </button>
           <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10" @click="handleResetCurrentMode">
-            <RotateCcw class="h-3.5 w-3.5" />重置当前阶数 ({{ MODE_LABELS[modeStore.currentMode] }})
+            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }} ({{ MODE_LABELS[modeStore.currentMode] }})
           </button>
         </div>
 
         <!-- Local Snapshots -->
         <div class="mt-5">
-          <div class="mb-2 text-xs font-medium" style="color: var(--text-secondary)">本地快照历史（{{ backups.length }}）</div>
+          <div class="mb-2 text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.snapshots') }} ({{ backups.length }})</div>
           <div v-if="backups.length === 0" class="rounded-lg border border-dashed p-4 text-center text-xs" style="color: var(--text-muted)">
-            暂无本地快照。每次覆盖导入或重置前系统会自动保存一份快照。
+            {{ t('settings.noSnapshots') }}
           </div>
           <div v-else class="space-y-2">
             <div
@@ -427,9 +480,9 @@ async function handleResetLetterIcon(letter: string) {
       <section class="cb-surface rounded-xl p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-semibold">字母动作图示映射</h2>
+            <h2 class="text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
             <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
-              默认内置经审计的 2×2 / 3×3 / 4×4 矢量动作图示，支持按字母自定义上传替换或恢复默认。
+              {{ t('settings.letterMapDesc') }}
             </p>
           </div>
           <div class="flex gap-1 rounded-lg p-1" style="background: var(--bg-surface-muted)">

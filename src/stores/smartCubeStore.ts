@@ -29,10 +29,11 @@ import {
 } from '@/core/smartCubeProtocols'
 import {
   analyzeSolveL1L3Local,
-  L1_L3_SYSTEM_PROMPT,
+  buildL1L3SystemPrompt,
   mergeExternalLlmIntoReport,
   type AiSolveAnalysisReport
 } from '@/core/aiSolveAnalyzer'
+import { useSettingStore } from '@/stores/settingStore'
 import {
   computeLatencyMetrics,
   deviceOrientationToEuler,
@@ -44,6 +45,7 @@ import type {
   AiGatewayPublicConfig,
   AiGatewaySavePayload,
   AiGatewayTestResult,
+  AiThinkingDepth,
   BluetoothDeviceSummary,
   PhoneGyroBridgeInfo
 } from '@/types/domain'
@@ -166,7 +168,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     protocol: 'openai-compat',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat',
-    thinkingDepth: 'medium',
+    thinkingDepth: 'off',
     pauseThresholdMode: 'auto',
     customPauseThresholdMs: 400,
     hasApiKey: false,
@@ -177,6 +179,13 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const aiAnalyzing = ref(false)
   const aiError = ref('')
   const aiModalOpen = ref(false)
+  const aiStreamingText = ref('')
+  const aiStreamingReasoning = ref('')
+  const aiElapsedMs = ref(0)
+  const aiCacheHit = ref(false)
+  const aiReportCache = new Map<string, AiSolveAnalysisReport>()
+  let activeAiRequestId: string | null = null
+  let aiElapsedTimerId: ReturnType<typeof setInterval> | null = null
   let recordStartPerfMs = 0
 
   // Internal handles
@@ -399,63 +408,201 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     return { ok: false, error: '当前环境不支持连通性测试' }
   }
 
-  async function runAiSolveAnalysis(): Promise<AiSolveAnalysisReport | null> {
+  function stopAiElapsedTimer(): void {
+    if (aiElapsedTimerId !== null) {
+      clearInterval(aiElapsedTimerId)
+      aiElapsedTimerId = null
+    }
+  }
+
+  async function cancelAiSolveAnalysis(): Promise<void> {
+    const reqId = activeAiRequestId
+    if (!reqId) return
+    activeAiRequestId = null
+    stopAiElapsedTimer()
+    try {
+      await platformBridge.cancelAiCompletion?.(reqId)
+    } catch {
+      // Ignore cancel IPC error
+    }
+  }
+
+  async function runAiSolveAnalysis(opts?: {
+    forceRefresh?: boolean
+    thinkingDepthOverride?: AiThinkingDepth
+  }): Promise<AiSolveAnalysisReport | null> {
+    const settings = useSettingStore()
+    const isEn = settings.locale === 'en-US'
+
     if (!aiConfigLoaded.value) {
       await loadAiConfig()
     }
     aiError.value = ''
+    aiCacheHit.value = false
 
     // Strictly require configured external LLM API (no local offline fallback report)
     if (!isAiConfigured.value) {
       aiReport.value = null
       aiModalOpen.value = false
       if (!aiConfig.value.enabled) {
-        aiError.value = '尚未开启外部大模型 API，无法使用 AI 分析。请先在下方配置接口、拉取模型并开启开关。'
+        aiError.value = isEn
+          ? 'External LLM API is disabled. Configure a provider, fetch models, enable the toggle, and save first.'
+          : '尚未开启外部大模型 API，无法使用 AI 分析。请先在下方配置接口、拉取模型并开启开关。'
       } else if (!aiConfig.value.baseUrl.trim() || !aiConfig.value.model.trim()) {
-        aiError.value = '模型接口地址或模型名称为空，无法使用 AI 分析，请先完成配置。'
+        aiError.value = isEn
+          ? 'Base URL or Model name is empty. Please complete API settings first.'
+          : '模型接口地址或模型名称为空，无法使用 AI 分析，请先完成配置。'
       } else {
-        aiError.value = '尚未填写 API Key，无法使用 AI 分析（本地 Ollama 可免 Key）。'
+        aiError.value = isEn
+          ? 'API Key is missing (local Ollama does not require a key).'
+          : '尚未填写 API Key，无法使用 AI 分析（本地 Ollama 可免 Key）。'
       }
       return null
     }
 
     if (!platformBridge.runAiCompletion) {
-      aiError.value = '当前预览环境不支持调用外部大模型接口，请在 Linux 桌面端使用。'
+      aiError.value = isEn
+        ? 'External LLM calls are only available in the Linux desktop app.'
+        : '当前预览环境不支持调用外部大模型接口，请在 Linux 桌面端使用。'
       return null
     }
 
-    aiAnalyzing.value = true
-    try {
-      // Background 3D telemetry preprocessing prevents LLM move-count/timestamp hallucinations
-      const telemetryBase = analyzeSolveL1L3Local({
-        title: draftTitle.value || '智能魔方复原分析',
-        scramble: draftScramble.value,
-        inspection: draftInspection.value,
-        solution: draftSolution.value,
-        totalDurationMs: draftDurationMs.value,
-        moveTimestampsMs: draftMoveTimestampsMs.value,
-        pauseThresholdMode: aiConfig.value.pauseThresholdMode,
-        customPauseThresholdMs: aiConfig.value.customPauseThresholdMs
-      })
+    const effectiveDepth: AiThinkingDepth = opts?.thinkingDepthOverride ?? aiConfig.value.thinkingDepth ?? 'off'
+    const cacheKey = [
+      draftScramble.value.trim(),
+      draftInspection.value.trim(),
+      draftSolution.value.trim(),
+      draftDurationMs.value,
+      aiConfig.value.model.trim(),
+      effectiveDepth,
+      settings.locale
+    ].join('|')
 
-      const res = await platformBridge.runAiCompletion(L1_L3_SYSTEM_PROMPT, telemetryBase.llmPromptPayload)
+    // Instant 0ms cache hit for repeated views of the exact same solve/model/depth/language
+    if (!opts?.forceRefresh && aiReportCache.has(cacheKey)) {
+      const cached = aiReportCache.get(cacheKey)!
+      const hitReport: AiSolveAnalysisReport = {
+        ...cached,
+        llmMeta: { ...cached.llmMeta, cached: true }
+      }
+      aiReport.value = hitReport
+      aiCacheHit.value = true
+      aiModalOpen.value = true
+      return hitReport
+    }
+
+    // Cancel any previous in-flight analysis before launching a new one
+    if (activeAiRequestId) {
+      await cancelAiSolveAnalysis()
+    }
+
+    const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    activeAiRequestId = requestId
+    aiAnalyzing.value = true
+    aiStreamingText.value = ''
+    aiStreamingReasoning.value = ''
+    aiElapsedMs.value = 0
+
+    // Compute 0ms 3D telemetry immediately and open modal right away so user sees L1/L2 charts with 0 wait!
+    const telemetryBase = analyzeSolveL1L3Local({
+      title: draftTitle.value || (isEn ? 'Smart Cube Solve Analysis' : '智能魔方复原分析'),
+      scramble: draftScramble.value,
+      inspection: draftInspection.value,
+      solution: draftSolution.value,
+      totalDurationMs: draftDurationMs.value,
+      moveTimestampsMs: draftMoveTimestampsMs.value,
+      pauseThresholdMode: aiConfig.value.pauseThresholdMode,
+      customPauseThresholdMs: aiConfig.value.customPauseThresholdMs
+    })
+
+    aiReport.value = {
+      ...telemetryBase,
+      l3: {
+        ...telemetryBase.l3,
+        summary: ''
+      },
+      llmMeta: {
+        usedExternalLlm: true,
+        providerLabel: aiConfig.value.model,
+        protocol: aiConfig.value.protocol,
+        model: aiConfig.value.model,
+        thinkingDepth: effectiveDepth
+      }
+    }
+    aiModalOpen.value = true
+
+    const startPerf = performance.now()
+    stopAiElapsedTimer()
+    aiElapsedTimerId = setInterval(() => {
+      aiElapsedMs.value = Math.max(0, Math.round(performance.now() - startPerf))
+    }, 100)
+
+    const unsubscribeStream = platformBridge.onAiStreamChunk?.((ev) => {
+      if (ev.requestId !== requestId) return
+      if (ev.deltaReasoning) {
+        aiStreamingReasoning.value += ev.deltaReasoning
+      }
+      if (ev.deltaText) {
+        aiStreamingText.value += ev.deltaText
+      }
+    })
+
+    try {
+      const res = await platformBridge.runAiCompletion(
+        buildL1L3SystemPrompt(settings.locale),
+        telemetryBase.llmPromptPayload,
+        {
+          requestId,
+          thinkingDepthOverride: effectiveDepth
+        }
+      )
+
+      if (activeAiRequestId !== requestId) {
+        // Superseded or manually cancelled
+        aiReport.value = null
+        aiModalOpen.value = false
+        return null
+      }
+
       if (!res.ok || !res.content) {
-        aiError.value = res.error || '外部大模型分析请求失败，请检查网络、模型名称与 API Key。'
+        // Strict no-local-fallback: clear incomplete report & close modal on API error/cancel
+        aiReport.value = null
+        aiModalOpen.value = false
+        aiError.value =
+          res.error ||
+          (isEn
+            ? 'External LLM analysis failed. Check network, model name, and API Key.'
+            : '外部大模型分析请求失败，请检查网络、模型名称与 API Key。')
         return null
       }
 
       const enriched = mergeExternalLlmIntoReport(telemetryBase, res.content, {
         protocol: res.protocol ?? aiConfig.value.protocol,
         model: res.model ?? aiConfig.value.model,
-        thinkingDepth: res.thinkingDepth ?? aiConfig.value.thinkingDepth,
-        latencyMs: res.latencyMs ?? 0,
-        reasoningContent: res.reasoningContent
+        thinkingDepth: res.thinkingDepth ?? effectiveDepth,
+        latencyMs: res.latencyMs ?? Math.round(performance.now() - startPerf),
+        reasoningContent: res.reasoningContent || aiStreamingReasoning.value.trim() || undefined
       })
       aiReport.value = enriched
       aiModalOpen.value = true
+
+      // Keep LRU-capped 30-entry in-memory cache
+      if (aiReportCache.size >= 30) {
+        const oldestKey = aiReportCache.keys().next().value
+        if (oldestKey) aiReportCache.delete(oldestKey)
+      }
+      aiReportCache.set(cacheKey, enriched)
+
       return enriched
     } finally {
+      unsubscribeStream?.()
+      stopAiElapsedTimer()
+      if (activeAiRequestId === requestId) {
+        activeAiRequestId = null
+      }
       aiAnalyzing.value = false
+      aiStreamingText.value = ''
+      aiStreamingReasoning.value = ''
     }
   }
 
@@ -907,6 +1054,10 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     aiAnalyzing,
     aiError,
     aiModalOpen,
+    aiStreamingText,
+    aiStreamingReasoning,
+    aiElapsedMs,
+    aiCacheHit,
     subscribeMoves,
     applyIncomingMove,
     applyGyroPosture,
@@ -922,6 +1073,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     fetchAiGatewayModels,
     testAiGatewayConfig,
     runAiSolveAnalysis,
+    cancelAiSolveAnalysis,
     connectVirtualCube,
     startVirtualSimulation,
     stopVirtualSimulation,

@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BluetoothDeviceSummary, CubebaseElectronAPI, PhoneGyroPacket } from '../src/types/domain'
+import type {
+  AiStreamChunkEvent,
+  BluetoothDeviceSummary,
+  CubebaseElectronAPI,
+  PhoneGyroPacket
+} from '../src/types/domain'
 
 const api: CubebaseElectronAPI = {
   exportJsonFile: (suggestedName, content) => ipcRenderer.invoke('cubebase:export-json', suggestedName, content),
@@ -32,7 +37,18 @@ const api: CubebaseElectronAPI = {
   saveAiConfig: (payload) => ipcRenderer.invoke('cubebase:ai-save-config', payload),
   fetchAiModels: (override) => ipcRenderer.invoke('cubebase:ai-fetch-models', override),
   testAiConnection: (override) => ipcRenderer.invoke('cubebase:ai-test-connection', override),
-  runAiCompletion: (systemPrompt, userPrompt) => ipcRenderer.invoke('cubebase:ai-complete', systemPrompt, userPrompt),
+  runAiCompletion: (systemPrompt, userPrompt, options) =>
+    ipcRenderer.invoke('cubebase:ai-complete', systemPrompt, userPrompt, options),
+  onAiStreamChunk: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, chunk: AiStreamChunkEvent) => {
+      if (chunk) listener(chunk)
+    }
+    ipcRenderer.on('cubebase:ai-stream-chunk', wrapped)
+    return () => {
+      ipcRenderer.removeListener('cubebase:ai-stream-chunk', wrapped)
+    }
+  },
+  cancelAiCompletion: (requestId) => ipcRenderer.invoke('cubebase:ai-cancel', requestId),
   getAppInfo: () => ipcRenderer.invoke('cubebase:get-app-info'),
   openExternalUrl: (url) => ipcRenderer.invoke('cubebase:open-external', url)
 }

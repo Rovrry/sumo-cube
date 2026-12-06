@@ -19,7 +19,7 @@ import {
   type FaceDirKey
 } from '@/core/cube3dEngine'
 import { expandFormulaMoves, type FaceColor } from '@/core/cubeSimulator'
-import type { AiThinkingDepth } from '@/types/domain'
+import type { AiThinkingDepth, AppLocale } from '@/types/domain'
 
 export type CfopPhaseId = 'cross' | 'f2l' | 'oll' | 'pll'
 export type PhaseRating = 'excellent' | 'good' | 'slow' | 'bottleneck' | 'skipped'
@@ -29,12 +29,14 @@ export type PauseThresholdMode = 'auto' | 'manual'
 export const AI_THINKING_DEPTH_OPTIONS: ReadonlyArray<{
   id: AiThinkingDepth
   label: string
+  labelEn: string
   desc: string
+  descEn: string
 }> = [
-  { id: 'off', label: '关闭', desc: '直接作答，响应最快（适合普通对话模型）' },
-  { id: 'low', label: '低', desc: '轻度推理，兼顾速度与条理' },
-  { id: 'medium', label: '中', desc: '标准深度推理（推荐用于 F2L/观察复盘）' },
-  { id: 'high', label: '高', desc: '深度慢思考，细致拆解替代优化解法' }
+  { id: 'off', label: '极速 (关闭)', labelEn: 'Fast (Off)', desc: '直接流式输出，2–5 秒出结果（默认推荐）', descEn: 'Direct streaming in 2–5s (recommended)' },
+  { id: 'low', label: '低', labelEn: 'Low', desc: '轻度推理，兼顾速度与条理', descEn: 'Light reasoning, balanced speed' },
+  { id: 'medium', label: '中', labelEn: 'Medium', desc: '标准深度推理（耗时较长）', descEn: 'Standard reasoning (slower)' },
+  { id: 'high', label: '高', labelEn: 'High', desc: '深度慢思考，细致拆解替代解法', descEn: 'Deep thinking for complex algs' }
 ]
 
 export interface AiModelPreset {
@@ -180,7 +182,7 @@ export interface OptimizationSuggestion {
 export interface TargetedDrillPlan {
   id: string
   title: string
-  targetModule: 'F2L' | 'OLL' | 'PLL' | '层先法'
+  targetModule: 'F2L' | 'OLL' | 'PLL' | '层先法' | '桥式 (Roux)'
   reason: string
   goal: string
 }
@@ -207,6 +209,7 @@ export interface AiLlmMeta {
   model?: string
   thinkingDepth?: AiThinkingDepth
   latencyMs?: number
+  cached?: boolean
   reasoningContent?: string
   fallbackReason?: string
 }
@@ -812,27 +815,71 @@ export function buildL1L3PromptPayload(
     .join('\n')
 }
 
-export const L1_L3_SYSTEM_PROMPT = `你是一名 WCA 专业三阶速拧教练，请基于用户提供的【3D 引擎精确测算的 L1 还原过程与停顿数据】和【L2 手法连贯与错误统计】，输出专业、深度、可执行的中文 L1–L3 复盘。
-严禁编造或篡改已提供的步数、毫秒数与错误次数。
-请严格仅输出合法 JSON（不要附加多余文字），结构如下：
-{
-  "l1Insight": "针对还原过程、F2L时长占比与观察停顿位置的 2-4 句深度点评",
-  "l2Insight": "针对手法连贯性、净手速与综合手速差距、换手与失误原因的 2-4 句深度点评",
-  "l3Summary": "L3 教练综合总结与最优先提速抓手（3-4 句）",
-  "alternativeSolution": {
-    "phaseLabel": "如 Cross 或 F2L 某一段",
-    "originalMoves": "选手本把可优化的原步骤片段",
-    "suggestedMoves": "更顺手/少步的替代优化公式或消步思路",
-    "explanation": "说明为什么这样改更省步或更利于观察"
-  },
-  "optimizationTips": [
-    { "phase": "f2l", "title": "简短优化标题", "detail": "具体可执行的替代思路或手法优化建议", "impact": "high" }
-  ],
-  "targetedDrills": [
-    { "title": "专项训练名称", "targetModule": "F2L", "reason": "为什么要练这项", "goal": "可量化训练目标" }
-  ]
+export function buildL1L3SystemPrompt(locale: AppLocale = 'zh-CN'): string {
+  if (locale === 'en-US') {
+    return `You are a concise WCA 3x3 speedcubing coach. Given exact 3D-computed L1 (phases & pauses) and L2 (fluency & mistakes) telemetry, reply in English with crisp, high-density coaching (1–2 short sentences per field to minimize latency).
+Never alter the provided move counts, timings, or mistake counts.
+Output ONLY valid compact JSON (no markdown fences or extra text):
+{"l1Insight":"1-2 crisp sentences on F2L share & pause spots","l2Insight":"1-2 crisp sentences on TPS gap, rotations & mistakes","l3Summary":"2-3 crisp sentences on top speed bottleneck","alternativeSolution":{"phaseLabel":"e.g. F2L Slot 4","originalMoves":"short segment","suggestedMoves":"cleaner alg","explanation":"1 short sentence why better"},"optimizationTips":[{"phase":"f2l","title":"short title","detail":"1 actionable sentence","impact":"high"}],"targetedDrills":[{"title":"drill name","targetModule":"F2L","reason":"short reason","goal":"quantified drill target"}]}
+Keep optimizationTips to 2–3 items and targetedDrills to 1–2 items. targetModule must be one of "F2L"|"OLL"|"PLL"|"层先法"|"桥式 (Roux)"; phase must be "cross"|"f2l"|"oll"|"pll"|"general".`
+  }
+
+  return `你是专业 WCA 三阶速拧教练。基于已精确测算的 L1（阶段与停顿）和 L2（手法连贯与失误）硬数据，用极简高密度中文输出复盘（每段 1–2 句直击痛点，勿废话以加快响应）。
+严禁篡改步数、毫秒数与错误数。严格仅输出合法紧凑 JSON（不要多余文字）：
+{"l1Insight":"1-2句点评F2L占比与停顿","l2Insight":"1-2句点评净手速差距、换手与失误","l3Summary":"2-3句总结最优先提速抓手","alternativeSolution":{"phaseLabel":"如F2L某段","originalMoves":"原片段","suggestedMoves":"更顺手改法","explanation":"1句说明优势"},"optimizationTips":[{"phase":"f2l","title":"短标题","detail":"1句可执行建议","impact":"high"}],"targetedDrills":[{"title":"专项训练名","targetModule":"F2L","reason":"原因","goal":"可量化目标"}]}
+optimizationTips 精简至 2–3 条，targetedDrills 精简至 1–2 条。targetModule 仅限 "F2L"|"OLL"|"PLL"|"层先法"|"桥式 (Roux)"，phase 仅限 "cross"|"f2l"|"oll"|"pll"|"general"。`
 }
-其中 targetModule 只能是 "F2L" | "OLL" | "PLL" | "层先法" 之一，phase 只能是 "cross" | "f2l" | "oll" | "pll" | "general"。`
+
+export const L1_L3_SYSTEM_PROMPT = buildL1L3SystemPrompt('zh-CN')
+
+/**
+ * Extracts human-readable partial field values from a streaming JSON coaching response
+ * so the UI can show clean prose arriving live instead of raw JSON punctuation.
+ */
+export function extractStreamingCoachingPreview(rawStream: string): {
+  l1?: string
+  l2?: string
+  l3?: string
+  rawFallback?: string
+} {
+  const extractField = (key: string): string | undefined => {
+    const marker = `"${key}"`
+    const keyIdx = rawStream.indexOf(marker)
+    if (keyIdx < 0) return undefined
+    const colonIdx = rawStream.indexOf(':', keyIdx + marker.length)
+    if (colonIdx < 0) return undefined
+    const quoteIdx = rawStream.indexOf('"', colonIdx + 1)
+    if (quoteIdx < 0) return undefined
+    let out = ''
+    let escaped = false
+    for (let i = quoteIdx + 1; i < rawStream.length; i++) {
+      const ch = rawStream[i]
+      if (escaped) {
+        if (ch === 'n') out += '\n'
+        else if (ch === 't') out += ' '
+        else out += ch
+        escaped = false
+        continue
+      }
+      if (ch === '\\') {
+        escaped = true
+        continue
+      }
+      if (ch === '"') break
+      out += ch
+    }
+    return out.trim() || undefined
+  }
+
+  const l1 = extractField('l1Insight')
+  const l2 = extractField('l2Insight')
+  const l3 = extractField('l3Summary')
+  if (l1 || l2 || l3) {
+    return { l1, l2, l3 }
+  }
+  const cleanRaw = rawStream.replace(/^```(?:json)?\s*/i, '').trim()
+  return cleanRaw && !cleanRaw.startsWith('{') ? { rawFallback: cleanRaw } : {}
+}
 
 /**
  * Merges external LLM structured JSON output (or graceful plain-text fallback) into our deterministic
@@ -930,7 +977,7 @@ export function mergeExternalLlmIntoReport(
   }
 
   if (Array.isArray(parsed.targetedDrills) && parsed.targetedDrills.length > 0) {
-    const validModules = new Set(['F2L', 'OLL', 'PLL', '层先法'])
+    const validModules = new Set(['F2L', 'OLL', 'PLL', '层先法', '桥式 (Roux)'])
     const mappedDrills: TargetedDrillPlan[] = []
     parsed.targetedDrills.slice(0, 4).forEach((item, idx) => {
       if (!item || typeof item !== 'object') return
@@ -945,7 +992,8 @@ export function mergeExternalLlmIntoReport(
           | 'F2L'
           | 'OLL'
           | 'PLL'
-          | '层先法',
+          | '层先法'
+          | '桥式 (Roux)',
         reason: typeof r.reason === 'string' && r.reason.trim() ? r.reason.trim() : 'AI 综合 L1–L2 数据推荐',
         goal
       })

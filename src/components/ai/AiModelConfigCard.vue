@@ -17,6 +17,7 @@ import {
   type AiApiProtocol,
   type PauseThresholdMode
 } from '@/core/aiSolveAnalyzer'
+import { useI18n } from '@/i18n'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { AiFetchedModelItem, AiThinkingDepth } from '@/types/domain'
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   (e: 'saved'): void
 }>()
 
+const { isEn } = useI18n()
 const smartStore = useSmartCubeStore()
 const uiStore = useUiStore()
 
@@ -37,7 +39,7 @@ const presetId = ref('deepseek')
 const protocol = ref<AiApiProtocol>('openai-compat')
 const baseUrl = ref('https://api.deepseek.com/v1')
 const model = ref('deepseek-chat')
-const thinkingDepth = ref<AiThinkingDepth>('medium')
+const thinkingDepth = ref<AiThinkingDepth>('off')
 const apiKeyInput = ref('')
 const pauseThresholdMode = ref<PauseThresholdMode>('auto')
 const customPauseThresholdMs = ref(400)
@@ -66,7 +68,7 @@ function syncFromStore() {
   protocol.value = c.protocol
   baseUrl.value = c.baseUrl
   model.value = c.model
-  thinkingDepth.value = c.thinkingDepth || 'medium'
+  thinkingDepth.value = c.thinkingDepth || 'off'
   pauseThresholdMode.value = c.pauseThresholdMode
   customPauseThresholdMs.value = c.customPauseThresholdMs
 }
@@ -181,9 +183,11 @@ async function handleTestConnection() {
     <!-- Enable External LLM Toggle -->
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0">
-        <div class="text-[12.5px] font-semibold text-[var(--text-primary)]">启用外部大模型 API</div>
+        <div class="text-[12.5px] font-semibold text-[var(--text-primary)]">
+          {{ isEn ? 'Enable External LLM API' : '启用外部大模型 API' }}
+        </div>
         <div class="text-[11px] text-[var(--text-muted)]">
-          AI 复盘分析需先配置并开启外部大模型接口（支持云端 API 或本地 Ollama）
+          {{ isEn ? 'Configure & enable an external LLM API or local Ollama for AI Solve Coaching.' : 'AI 复盘分析需先配置并开启外部大模型接口（支持云端 API 或本地 Ollama）' }}
         </div>
       </div>
       <button
@@ -197,7 +201,7 @@ async function handleTestConnection() {
         "
         @click="enabled = !enabled"
       >
-        {{ enabled ? '已开启' : '未开启' }}
+        {{ enabled ? (isEn ? 'Enabled' : '已开启') : (isEn ? 'Disabled' : '未开启') }}
       </button>
     </div>
 
@@ -293,7 +297,11 @@ async function handleTestConnection() {
           @click="handleFetchModels"
         >
           <RefreshCw class="w-3 h-3" :class="fetchingModels ? 'animate-spin' : ''" />
-          {{ fetchingModels ? '正在拉取网关模型...' : '拉取网关模型' }}
+          {{
+            fetchingModels
+              ? isEn ? 'Fetching models...' : '正在拉取网关模型...'
+              : isEn ? 'Fetch Gateway Models' : '拉取网关模型'
+          }}
         </button>
       </div>
 
@@ -344,10 +352,14 @@ async function handleTestConnection() {
       <div class="flex items-center justify-between gap-2 text-[11px]">
         <span class="font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
           <Brain class="w-3.5 h-3.5 text-[var(--accent)]" />
-          模型思考深度
+          {{ isEn ? 'Thinking Depth' : '模型思考深度' }}
         </span>
         <span class="text-[10px] text-[var(--text-muted)]">
-          {{ AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === thinkingDepth)?.desc }}
+          {{
+            isEn
+              ? AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === thinkingDepth)?.descEn
+              : AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === thinkingDepth)?.desc
+          }}
         </span>
       </div>
       <div class="grid grid-cols-4 gap-1">
@@ -356,7 +368,7 @@ async function handleTestConnection() {
           :key="opt.id"
           type="button"
           :data-testid="`ai-thinking-${opt.id}`"
-          class="h-7 rounded-lg border text-[11.5px] font-medium transition-colors"
+          class="h-7 rounded-lg border text-[11px] font-medium transition-colors"
           :class="
             thinkingDepth === opt.id
               ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
@@ -364,7 +376,7 @@ async function handleTestConnection() {
           "
           @click="thinkingDepth = opt.id"
         >
-          {{ opt.label }}
+          {{ isEn ? opt.labelEn : opt.label }}
         </button>
       </div>
     </div>
@@ -446,7 +458,7 @@ async function handleTestConnection() {
           @click="handleTestConnection"
         >
           <PlugZap class="w-3.5 h-3.5 text-[var(--accent)]" />
-          {{ testing ? '测试中...' : '测试连通性' }}
+          {{ testing ? (isEn ? 'Testing...' : '测试中...') : (isEn ? 'Test Connection' : '测试连通性') }}
         </button>
         <button
           type="button"
@@ -456,7 +468,7 @@ async function handleTestConnection() {
           @click="handleSave(false)"
         >
           <Save class="w-3.5 h-3.5" />
-          {{ saving ? '保存中...' : '保存配置' }}
+          {{ saving ? (isEn ? 'Saving...' : '保存中...') : (isEn ? 'Save Config' : '保存配置') }}
         </button>
       </div>
     </div>

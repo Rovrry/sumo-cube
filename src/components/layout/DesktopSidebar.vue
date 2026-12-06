@@ -20,6 +20,7 @@ import {
   Trash2
 } from 'lucide-vue-next'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
+import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -30,6 +31,7 @@ import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
 
 const route = useRoute()
 const router = useRouter()
+const { t, isEn, entityName, toggleLocale } = useI18n()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
@@ -264,23 +266,36 @@ function toggleThemeMode() {
         </div>
         <div>
           <div class="text-sm font-bold leading-tight" style="color: var(--text-primary)">CubeBase</div>
-          <div class="text-[11px] leading-tight" style="color: var(--text-muted)">Linux 魔方公式库</div>
+          <div class="text-[11px] leading-tight" style="color: var(--text-muted)">{{ t('brand.subtitle') }}</div>
         </div>
       </div>
 
-      <button
-        type="button"
-        data-testid="sidebar-theme-toggle"
-        class="rounded-lg p-1.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-        :title="settings.themeMode === 'dark' ? '切换浅色外观' : '切换深色外观'"
-        style="color: var(--text-secondary)"
-        @click="toggleThemeMode"
-      >
-        <Transition name="cb-icon-spin" mode="out-in">
-          <Sun v-if="settings.themeMode === 'dark'" key="sun" class="h-4 w-4" />
-          <Moon v-else key="moon" class="h-4 w-4" />
-        </Transition>
-      </button>
+      <div class="flex items-center gap-1">
+        <button
+          type="button"
+          data-testid="sidebar-locale-toggle"
+          class="rounded-lg border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+          style="border-color: var(--border-subtle); color: var(--text-secondary)"
+          :title="t('nav.switchLang')"
+          @click="toggleLocale"
+        >
+          {{ isEn ? '中' : 'EN' }}
+        </button>
+
+        <button
+          type="button"
+          data-testid="sidebar-theme-toggle"
+          class="rounded-lg p-1.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          :title="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
+          style="color: var(--text-secondary)"
+          @click="toggleThemeMode"
+        >
+          <Transition name="cb-icon-spin" mode="out-in">
+            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="h-4 w-4" />
+            <Moon v-else key="moon" class="h-4 w-4" />
+          </Transition>
+        </button>
+      </div>
     </div>
 
     <!-- Prominent Primary Workspace Switcher (Algorithm Library / Speedcubing Timer / Smart Cube) -->
@@ -298,7 +313,7 @@ function toggleThemeMode() {
           @click="router.push('/')"
         >
           <BookOpen class="h-3.5 w-3.5 shrink-0" />
-          <span>公式库</span>
+          <span>{{ t('nav.library') }}</span>
         </button>
         <button
           type="button"
@@ -309,7 +324,7 @@ function toggleThemeMode() {
           @click="router.push('/timer')"
         >
           <Timer class="h-3.5 w-3.5 shrink-0" />
-          <span>训练计时</span>
+          <span>{{ t('nav.timer') }}</span>
         </button>
         <button
           type="button"
@@ -320,11 +335,11 @@ function toggleThemeMode() {
           @click="router.push('/smart-cube')"
         >
           <Cpu class="h-3.5 w-3.5 shrink-0" />
-          <span>智能魔方</span>
+          <span>{{ t('nav.smartCube') }}</span>
           <span
             v-if="smartCube.isConnected"
             class="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
-            title="智能魔方已连接"
+            :title="isEn ? 'Smart Cube Connected' : '智能魔方已连接'"
           />
         </button>
       </div>
@@ -355,7 +370,7 @@ function toggleThemeMode() {
         style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-muted)"
         @click="ui.searchOpen = true"
       >
-        <span class="inline-flex items-center gap-2"><Search class="h-3.5 w-3.5" />搜索状态 / 公式</span>
+        <span class="inline-flex items-center gap-2"><Search class="h-3.5 w-3.5" />{{ t('nav.searchPlaceholder') }}</span>
         <kbd class="rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: var(--border-strong)">Ctrl K</kbd>
       </button>
     </div>
@@ -365,11 +380,11 @@ function toggleThemeMode() {
       <!-- Modules & Folders -->
       <div>
         <div class="mb-1.5 flex items-center justify-between px-1">
-          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">公式体系</span>
+          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">{{ t('nav.systems') }}</span>
           <button
             type="button"
             class="rounded p-0.5 transition-colors hover:bg-black/5"
-            title="新建自定义模块"
+            :title="t('nav.newModule')"
             style="color: var(--text-muted)"
             @click="openCreateModule"
           >
@@ -378,7 +393,7 @@ function toggleThemeMode() {
         </div>
 
         <div v-if="sidebarEntries.length === 0" class="rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
-          当前阶数暂无模块，点击右上角 + 创建
+          {{ t('nav.emptyModules') }}
         </div>
 
         <div class="space-y-1.5">
@@ -444,7 +459,7 @@ function toggleThemeMode() {
                               color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
                             }"
                           >
-                            {{ mod.name }}
+                            {{ entityName(mod.name) }}
                           </span>
                         </div>
                         <div class="flex items-center gap-1">
@@ -495,7 +510,7 @@ function toggleThemeMode() {
                       color: route.path === '/' && library.selectedModuleId === entry.module.id ? 'var(--accent)' : 'var(--text-primary)'
                     }"
                   >
-                    {{ entry.module.name }}
+                    {{ entityName(entry.module.name) }}
                   </span>
                 </div>
                 <div class="flex items-center gap-1">
@@ -539,11 +554,11 @@ function toggleThemeMode() {
       <!-- State Sets for Active Module -->
       <div v-if="library.selectedModuleId">
         <div class="mb-1.5 flex items-center justify-between px-1">
-          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">状态集分组</span>
+          <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">{{ t('nav.sets') }}</span>
           <button
             type="button"
             class="rounded p-0.5 transition-colors hover:bg-black/5"
-            title="新建状态集"
+            :title="t('nav.newSet')"
             style="color: var(--text-muted)"
             @click="openCreateSet"
           >
@@ -563,7 +578,7 @@ function toggleThemeMode() {
             "
             @click="selectSet(setItem.id!)"
           >
-            <span class="truncate">{{ setItem.name }}</span>
+            <span class="truncate">{{ entityName(setItem.name) }}</span>
             <div class="flex items-center gap-1">
               <span class="tabular-nums text-[11px]" style="color: var(--text-muted)">
                 {{ library.getStatesBySet(setItem.id!).length }}
@@ -601,7 +616,7 @@ function toggleThemeMode() {
         @click="router.push('/settings')"
       >
         <Settings class="h-4 w-4" />
-        <span>设置、主题与备份</span>
+        <span>{{ t('nav.settings') }}</span>
       </button>
       <button
         type="button"
@@ -610,7 +625,7 @@ function toggleThemeMode() {
         @click="router.push('/about')"
       >
         <Info class="h-4 w-4" />
-        <span>关于、开源致谢与卸载教程</span>
+        <span>{{ t('nav.about') }}</span>
       </button>
     </div>
 

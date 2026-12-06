@@ -26,6 +26,7 @@ import {
   getLocalDateKey
 } from '@/core/cubeTimer'
 import { db } from '@/db'
+import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
@@ -38,6 +39,7 @@ const HOLD_THRESHOLD_MS = 300
 const POST_STOP_GUARD_MS = 200
 
 const router = useRouter()
+const { t, isEn } = useI18n()
 const modeStore = useCubeModeStore()
 const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
@@ -64,7 +66,17 @@ let unsubscribeSmartMoves: (() => void) | null = null
 const liveSmartMoves = ref<string[]>([])
 
 const todayKey = computed(() => getLocalDateKey(nowDate.value))
-const todayHeaderText = computed(() => formatChineseDateHeader(nowDate.value))
+const todayHeaderText = computed(() => {
+  if (isEn.value) {
+    return nowDate.value.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      weekday: 'short'
+    })
+  }
+  return formatChineseDateHeader(nowDate.value)
+})
 
 const availableDates = computed(() => {
   const set = new Set<string>([todayKey.value])
@@ -432,7 +444,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h1 class="text-lg font-bold leading-tight" style="color: var(--text-primary)">魔方训练计时器</h1>
+                <h1 class="text-lg font-bold leading-tight" style="color: var(--text-primary)">{{ t('timer.title') }}</h1>
                 <span
                   data-testid="timer-date-header"
                   class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums"
@@ -445,7 +457,7 @@ onBeforeUnmount(() => {
                   class="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums"
                   style="background: var(--accent-soft); color: var(--accent)"
                 >
-                  今日 {{ todayCount }} 次
+                  {{ t('timer.todayCount', { n: todayCount }) }}
                 </span>
                 <button
                   v-if="smartStore.isConnected"
@@ -455,11 +467,11 @@ onBeforeUnmount(() => {
                   @click="router.push('/smart-cube')"
                 >
                   <Cpu class="h-3 w-3" />
-                  <span>智能魔方联动中{{ liveSmartMoves.length ? ` · ${liveSmartMoves.length} 步` : '' }}</span>
+                  <span>{{ t('timer.smartLinked') }}{{ liveSmartMoves.length ? ` · ${liveSmartMoves.length}` : '' }}</span>
                 </button>
               </div>
               <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
-                按自定义快捷键或点击计时区启停，每把自动附带年月日时间与随机打乱存档
+                {{ t('timer.subtitle') }}
               </p>
             </div>
           </div>
@@ -484,7 +496,7 @@ onBeforeUnmount(() => {
         <section class="cb-surface rounded-xl px-4 py-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">
-              标准随机打乱（{{ MODE_LABELS[activeMode] }}）
+              {{ t('timer.scrambleLabel') }} ({{ MODE_LABELS[activeMode] }})
             </span>
             <div class="flex items-center gap-1.5">
               <button
@@ -494,7 +506,7 @@ onBeforeUnmount(() => {
               >
                 <Check v-if="copiedScramble" class="h-3.5 w-3.5 text-emerald-500" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                <span>{{ copiedScramble ? '已复制' : '复制' }}</span>
+                <span>{{ copiedScramble ? t('common.copied') : t('common.copy') }}</span>
               </button>
               <button
                 type="button"
@@ -503,7 +515,7 @@ onBeforeUnmount(() => {
                 @click="refreshScramble"
               >
                 <RefreshCw class="h-3.5 w-3.5" />
-                <span>换一条</span>
+                <span>{{ t('timer.newScramble') }}</span>
               </button>
             </div>
           </div>
@@ -664,7 +676,7 @@ onBeforeUnmount(() => {
               @click="settings.setTimerMouseEnabled(!settings.timerMouseEnabled)"
             >
               <MousePointerClick class="h-3.5 w-3.5" />
-              <span>鼠标启停：{{ settings.timerMouseEnabled ? '开' : '关' }}</span>
+              <span>{{ t('timer.mouseToggle') }}: {{ settings.timerMouseEnabled ? (isEn ? 'ON' : '开') : (isEn ? 'OFF' : '关') }}</span>
             </button>
 
             <div class="flex items-center gap-0.5 rounded-lg border p-0.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
@@ -676,7 +688,7 @@ onBeforeUnmount(() => {
                 :style="settings.timerStartMode === 'instant' ? undefined : { color: 'var(--text-muted)' }"
                 @click="settings.setTimerStartMode('instant')"
               >
-                轻按即启停
+                {{ t('timer.instantMode') }}
               </button>
               <button
                 type="button"
@@ -687,7 +699,7 @@ onBeforeUnmount(() => {
                 title="WCA 标准：长按 0.3 秒变绿后松手起表"
                 @click="settings.setTimerStartMode('hold')"
               >
-                WCA 长按蓄力
+                {{ t('timer.holdMode') }}
               </button>
             </div>
           </div>
@@ -700,26 +712,26 @@ onBeforeUnmount(() => {
         <section class="grid grid-cols-2 gap-2.5">
           <div class="cb-surface rounded-xl p-3.5">
             <div class="flex items-center gap-1 text-[11px]" style="color: var(--text-muted)">
-              <Trophy class="h-3.5 w-3.5 text-amber-500" />最佳单次
+              <Trophy class="h-3.5 w-3.5 text-amber-500" />{{ t('timer.best') }}
             </div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               {{ formatTimerMs(stats.best) }}
             </div>
           </div>
           <div class="cb-surface rounded-xl p-3.5">
-            <div class="text-[11px]" style="color: var(--text-muted)">平均 ({{ stats.count }} 次)</div>
+            <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.mean') }} ({{ stats.count }})</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               {{ formatTimerMs(stats.mean) }}
             </div>
           </div>
           <div class="cb-surface rounded-xl p-3.5">
-            <div class="text-[11px]" style="color: var(--text-muted)">Ao5 · 最佳 {{ formatTimerMs(stats.bestAo5) }}</div>
+            <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao5') }} {{ formatTimerMs(stats.bestAo5) }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--accent)">
               {{ formatTimerMs(stats.ao5) }}
             </div>
           </div>
           <div class="cb-surface rounded-xl p-3.5">
-            <div class="text-[11px]" style="color: var(--text-muted)">Ao12（去头尾）</div>
+            <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao12') }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               {{ formatTimerMs(stats.ao12) }}
             </div>
@@ -729,14 +741,14 @@ onBeforeUnmount(() => {
         <!-- Solve History with Year-Month-Day Timestamps & Date Filter -->
         <section class="cb-surface flex min-h-0 flex-1 flex-col rounded-xl p-4">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold">成绩记录（{{ filteredSolves.length }}）</h2>
+            <h2 class="text-sm font-semibold">{{ t('timer.history') }} ({{ filteredSolves.length }})</h2>
             <button
               v-if="solves.length > 0"
               type="button"
               class="inline-flex items-center gap-1 rounded-md border border-red-500/35 px-2 py-0.5 text-[11px] text-red-500 hover:bg-red-500/10"
               @click="clearAllSolves"
             >
-              <Trash2 class="h-3 w-3" />清空
+              <Trash2 class="h-3 w-3" />{{ t('common.clear') }}
             </button>
           </div>
 
@@ -749,9 +761,9 @@ onBeforeUnmount(() => {
               class="w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none"
               style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
             >
-              <option value="all">全部日期（共 {{ solves.length }} 条）</option>
+              <option value="all">{{ t('timer.allDates') }} ({{ solves.length }})</option>
               <option v-for="d in availableDates" :key="d" :value="d">
-                {{ d === todayKey ? `${d}（今天 · ${todayCount} 次）` : d }}
+                {{ d === todayKey ? `${d} (${isEn ? 'Today' : '今天'} · ${todayCount})` : d }}
               </option>
             </select>
           </div>
@@ -761,7 +773,7 @@ onBeforeUnmount(() => {
             class="mt-3 flex flex-1 items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs"
             style="color: var(--text-muted)"
           >
-            {{ selectedDateFilter === 'all' ? '按触发键或点击左侧面板开始第一次计时' : `${selectedDateFilter} 暂无计时记录` }}
+            {{ selectedDateFilter === 'all' ? t('timer.empty') : `${selectedDateFilter} — ${isEn ? 'No solves' : '暂无计时记录'}` }}
           </div>
 
           <div v-else class="cb-scroll mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
@@ -824,7 +836,7 @@ onBeforeUnmount(() => {
                   @click="openSolveInSmartCubeStudio(s)"
                 >
                   <Film class="h-3 w-3" />
-                  <span>回放 / 导出视频</span>
+                  <span>{{ t('timer.replayExport') }}</span>
                 </button>
               </div>
               <p class="mt-1 truncate font-mono text-[10.5px]" style="color: var(--text-muted)" :title="s.scramble">

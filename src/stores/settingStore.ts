@@ -6,6 +6,7 @@ import { getBundledMoveSvg } from '@/core/moveAssets'
 import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
 import type {
   AccentTheme,
+  AppLocale,
   Cube3dStageSize,
   CubeMode,
   FontFamilyPreset,
@@ -28,12 +29,14 @@ const TIMER_START_MODE_KEY = 'cubebase-timer-start-mode'
 const UI_FONT_SIZE_KEY = 'cubebase-ui-font-size'
 const FORMULA_FONT_SIZE_KEY = 'cubebase-formula-font-size'
 const FONT_FAMILY_KEY = 'cubebase-font-family'
+const LOCALE_KEY = 'cubebase-locale'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
 const VALID_TIMER_START_MODES: TimerStartMode[] = ['instant', 'hold']
 const VALID_FONT_FAMILIES: FontFamilyPreset[] = ['system', 'sans', 'serif', 'mono']
+const VALID_LOCALES: AppLocale[] = ['zh-CN', 'en-US']
 
 export const MIN_DETAIL_WIDTH = 360
 export const MAX_DETAIL_WIDTH = 1080
@@ -133,6 +136,7 @@ export const useSettingStore = defineStore('setting', () => {
     )
   )
   const fontFamilyPreset = ref<FontFamilyPreset>(readStored(FONT_FAMILY_KEY, VALID_FONT_FAMILIES, 'system'))
+  const locale = ref<AppLocale>(readStored(LOCALE_KEY, VALID_LOCALES, 'zh-CN'))
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -141,6 +145,8 @@ export const useSettingStore = defineStore('setting', () => {
     root.setAttribute('data-theme-mode', themeMode.value)
     root.setAttribute('data-accent', accentTheme.value)
     root.setAttribute('data-font-family', fontFamilyPreset.value)
+    root.setAttribute('data-locale', locale.value)
+    root.lang = locale.value
     root.removeAttribute('data-material')
     root.removeAttribute('data-glass-intensity')
 
@@ -246,6 +252,16 @@ export const useSettingStore = defineStore('setting', () => {
     applyThemeToDocument()
   }
 
+  function setLocale(next: AppLocale) {
+    locale.value = next
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LOCALE_KEY, next)
+    applyThemeToDocument()
+  }
+
+  function toggleLocale() {
+    setLocale(locale.value === 'zh-CN' ? 'en-US' : 'zh-CN')
+  }
+
   function resetTypographyDefaults() {
     uiFontSize.value = DEFAULT_UI_FONT_SIZE
     formulaFontSize.value = DEFAULT_FORMULA_FONT_SIZE
@@ -319,6 +335,7 @@ export const useSettingStore = defineStore('setting', () => {
     uiFontSize,
     formulaFontSize,
     fontFamilyPreset,
+    locale,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
@@ -336,6 +353,8 @@ export const useSettingStore = defineStore('setting', () => {
     setUiFontSize,
     setFormulaFontSize,
     setFontFamilyPreset,
+    setLocale,
+    toggleLocale,
     resetTypographyDefaults,
     loadLetterImages,
     saveCustomLetterImage,

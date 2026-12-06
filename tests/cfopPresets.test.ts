@@ -6,18 +6,21 @@ import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 import { createSolvedCube, expandFormulaMoves, getCaseStateFromAlgorithm } from '@/core/cubeSimulator'
 import { applyMoveToCubies, buildCaseCubiesFromFormula, isCubiesSolved } from '@/core/cube3dEngine'
 
-describe('CFOP + LBL 3x3 community preset pack', () => {
-  it('contains exact module counts: 21 LBL, 41 F2L, 57 OLL, and 21 PLL (140 total)', () => {
+describe('CFOP + LBL + Roux 3x3 community preset pack', () => {
+  it('contains exact module counts: 21 LBL, 41 F2L, 57 OLL, 21 PLL, and 36 Roux (176 total)', () => {
     const lbl = CFOP_3X3_PRESET.modules.find((m) => m.key === 'LBL')
     const f2l = CFOP_3X3_PRESET.modules.find((m) => m.key === 'F2L')
     const oll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'OLL')
     const pll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'PLL')
+    const roux = CFOP_3X3_PRESET.modules.find((m) => m.key === 'ROUX')
 
     expect(lbl?.states.length).toBe(21)
     expect(lbl?.groups.length).toBe(7)
     expect(f2l?.states.length).toBe(41)
     expect(oll?.states.length).toBe(57)
     expect(pll?.states.length).toBe(21)
+    expect(roux?.states.length).toBe(36)
+    expect(roux?.groups.length).toBe(6)
   })
 
   it('has unique presetKeys and codes, valid groups, valid formulas, safe SVGs, and 3D solvability for all 140 cases', () => {
@@ -59,8 +62,8 @@ describe('CFOP + LBL 3x3 community preset pack', () => {
       }
     }
 
-    expect(seenPresetKeys.size).toBe(140)
-    expect(formulaCount).toBeGreaterThanOrEqual(180)
+    expect(seenPresetKeys.size).toBe(176)
+    expect(formulaCount).toBeGreaterThanOrEqual(220)
   })
 
   it('mathematically proves every OLL and PLL primary algorithm preserves F2L and solves its layer role', () => {
@@ -111,6 +114,26 @@ describe('CFOP + LBL 3x3 community preset pack', () => {
       const pre = getCaseStateFromAlgorithm(alg)
       for (const idx of preservedF2lIndices) {
         expect(pre[idx], `${state.code} (${alg}) broke Cross/other F2L slot at sticker ${idx}`).toBe(solved[idx])
+      }
+    }
+
+    // Roux CMLL: must preserve Left 1x2x3 block and Right 1x2x3 block (L/R lower 2 layers + DL/DR bottom edges/corners)
+    const roux = CFOP_3X3_PRESET.modules.find((m) => m.key === 'ROUX')!
+    const rouxBlockIndices = [
+      27, 30, 33, // D left column (DLF, DL, DLB)
+      29, 32, 35, // D right column (DRF, DR, DRB)
+      39, 40, 41, 42, 43, 44, // L lower 2 layers
+      12, 13, 14, 15, 16, 17, // R lower 2 layers
+      21, 23, 24, 26, // F left & right lower columns (excluding M slice)
+      48, 50, 51, 53  // B left & right lower columns (excluding M slice)
+    ]
+    for (const state of roux.states) {
+      if (state.code.startsWith('ROUX-C') || state.code.startsWith('ROUX-M')) {
+        const alg = state.formulas[0].content
+        const pre = getCaseStateFromAlgorithm(alg)
+        for (const idx of rouxBlockIndices) {
+          expect(pre[idx], `${state.code} (${alg}) broke Roux 1x2x3 block at sticker ${idx}`).toBe(solved[idx])
+        }
       }
     }
   })

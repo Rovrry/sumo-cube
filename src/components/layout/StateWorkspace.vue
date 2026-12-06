@@ -11,12 +11,14 @@ import {
   Trash2,
   X
 } from 'lucide-vue-next'
+import { useI18n } from '@/i18n'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useUiStore } from '@/stores/uiStore'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
+const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const ui = useUiStore()
 
@@ -165,12 +167,16 @@ async function handleDrop(targetStateId: number) {
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h2 class="truncate text-base font-bold" style="color: var(--text-primary)">
-              {{ currentModule?.name || '请选择模块' }}
+              {{ currentModule ? entityName(currentModule.name) : isEn ? 'Select a Method' : '请选择模块' }}
             </h2>
-            <span v-if="currentSet" class="text-xs" style="color: var(--text-muted)">/ {{ currentSet.name }}</span>
+            <span v-if="currentSet" class="text-xs" style="color: var(--text-muted)">/ {{ entityName(currentSet.name) }}</span>
           </div>
           <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
-            共 {{ filteredStates.length }} 个状态（当前集合总计 {{ rawStates.length }}）
+            {{
+              isEn
+                ? `${filteredStates.length} cases shown (${rawStates.length} total in group)`
+                : `共 ${filteredStates.length} 个状态（当前集合总计 ${rawStates.length}）`
+            }}
           </p>
         </div>
 
@@ -182,7 +188,7 @@ async function handleDrop(targetStateId: number) {
             @click="multiSelect = !multiSelect; selectedIds = []"
           >
             <CheckSquare class="h-3.5 w-3.5" />
-            <span>{{ multiSelect ? '退出多选' : '批量操作' }}</span>
+            <span>{{ multiSelect ? (isEn ? 'Exit Multi-select' : '退出多选') : (isEn ? 'Batch' : '批量操作') }}</span>
           </button>
 
           <button
@@ -192,7 +198,7 @@ async function handleDrop(targetStateId: number) {
             @click="showAddStateModal = true"
           >
             <Plus class="h-3.5 w-3.5" />
-            <span>添加状态</span>
+            <span>{{ isEn ? 'Add Case' : '添加状态' }}</span>
           </button>
         </div>
       </div>
@@ -202,9 +208,9 @@ async function handleDrop(targetStateId: number) {
         <div class="flex items-center gap-1 rounded-lg p-0.5" style="background: var(--bg-surface-muted)">
           <button
             v-for="tab in [
-              { id: 'all', label: '全部' },
-              { id: 'mastered', label: '已掌握' },
-              { id: 'unmastered', label: '未掌握' }
+              { id: 'all', label: t('common.all') },
+              { id: 'mastered', label: t('common.mastered') },
+              { id: 'unmastered', label: t('common.unmastered') }
             ]"
             :key="tab.id"
             type="button"
@@ -223,7 +229,7 @@ async function handleDrop(targetStateId: number) {
             <input
               v-model="keyword"
               type="text"
-              placeholder="当前集合内筛选..."
+              :placeholder="isEn ? 'Filter in current group...' : '当前集合内筛选...'"
               class="w-full rounded-lg border py-1.5 pl-8 pr-3 text-xs outline-none"
               style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
             />

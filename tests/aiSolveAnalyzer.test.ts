@@ -3,11 +3,14 @@ import {
   AI_MODEL_PRESETS,
   analyzeMoveMistakesAndRotations,
   analyzeSolveL1L3Local,
+  buildL1L3SystemPrompt,
+  extractStreamingCoachingPreview,
   formatAnalysisReportToMarkdown,
   mergeExternalLlmIntoReport
 } from '@/core/aiSolveAnalyzer'
 import {
   buildThinkingRequestBody,
+  parseSseDeltaChunk,
   splitInlineThinkTags,
   validateAiEndpointUrl
 } from '../electron/aiGateway'
@@ -168,5 +171,63 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     expect(validateAiEndpointUrl('http://192.168.1.20:11434/v1').ok).toBe(true)
     expect(validateAiEndpointUrl('http://api.deepseek.com/v1').ok).toBe(false)
     expect(validateAiEndpointUrl('file:///etc/passwd').ok).toBe(false)
+  })
+
+  it('parses SSE streaming chunks across OpenAI, Anthropic, and Ollama protocols and extracts live partial coaching preview', () => {
+    // OpenAI-compat SSE delta (content + reasoning_content + DONE)
+    expect(
+      parseSseDeltaChunk(
+        'openai-compat',
+        JSON.stringify({ choices: [{ delta: { reasoning_content: '检查F2L', content: '{"l1Insight":"快' }, finish_reason: null }] })
+      )
+    ).toEqual({ deltaText: '{"l1Insight":"快', deltaReasoning: '检查F2L', done: false })
+    expect(parseSseDeltaChunk('openai-compat', '[DONE]')).toEqual({ done: true })
+
+    // Anthropic SSE content_block_delta
+    expect(
+      parseSseDeltaChunk(
+        'anthropic',
+        JSON.stringify({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Checking pauses' } })
+      )
+    ).toEqual({ deltaReasoning: 'Checking pauses' })
+    expect(
+      parseSseDeltaChunk(
+        'anthropic',
+        JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Great F2L' } })
+      )
+    ).toEqual({ deltaText: 'Great F2L' })
+    expect(parseSseDeltaChunk('anthropic', JSON.stringify({ type: 'message_stop' }))).toEqual({ done: true })
+
+    // Ollama native NDJSON fallback
+    expect(
+      parseSseDeltaChunk('ollama', JSON.stringify({ message: { content: 'Fast solve' }, done: false }))
+    ).toEqual({ deltaText: 'Fast solve', deltaReasoning: undefined, done: false })
+
+    // Streaming fast body enables stream: true and keeps off-mode max_tokens compact
+    const fastBody = buildThinkingRequestBody({
+      protocol: 'openai-compat',
+      model: 'deepseek-chat',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'off',
+      maxTokens: 950,
+      includeThinkingParams: false,
+      stream: true
+    })
+    expect(fastBody.stream).toBe(true)
+    expect(fastBody.max_tokens).toBeLessThanOrEqual(1000)
+
+    // Bilingual prompt check (English & Roux target module supported)
+    const enPrompt = buildL1L3SystemPrompt('en-US')
+    expect(enPrompt).toContain('reply in English')
+    expect(enPrompt).toContain('桥式 (Roux)')
+
+    // Partial JSON live preview parser extracts readable prose before JSON closes
+    const preview = extractStreamingCoachingPreview(
+      '{"l1Insight":"F2L 非常紧凑，仅 1 次短停顿","l2Insight":"净手速高达 8.2 TPS，无回退","l3Summary":"建议重点优化后槽观察'
+    )
+    expect(preview.l1).toBe('F2L 非常紧凑，仅 1 次短停顿')
+    expect(preview.l2).toBe('净手速高达 8.2 TPS，无回退')
+    expect(preview.l3).toBe('建议重点优化后槽观察')
   })
 })

@@ -50,16 +50,19 @@ import {
   type VideoThemeMode
 } from '@/core/solveVideoExporter'
 import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
+import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
+import type { AiThinkingDepth } from '@/types/domain'
 import { platformBridge } from '@/utils/platformBridge'
 
 type RightStudioTab = 'records' | 'ai' | 'export' | 'phone'
 
 const router = useRouter()
+const { t, isEn } = useI18n()
 const modeStore = useCubeModeStore()
 const libraryStore = useLibraryStore()
 const smartStore = useSmartCubeStore()
@@ -70,6 +73,7 @@ const uiStore = useUiStore()
 const activeRightTab = ref<RightStudioTab>('records')
 const selectedUrlIndex = ref(0)
 const showAiConfigDrawer = ref(false)
+const quickSpeedDepth = ref<AiThinkingDepth | null>(null)
 
 // Camera & 3D stage state
 const DEFAULT_YAW = -0.56
@@ -359,19 +363,34 @@ async function openAiTab(): Promise<void> {
   }
 }
 
-async function handleRunAiAnalysis(): Promise<void> {
-  const report = await smartStore.runAiSolveAnalysis()
+async function handleRunAiAnalysis(forceRefresh = false): Promise<void> {
+  const report = await smartStore.runAiSolveAnalysis({
+    forceRefresh,
+    thinkingDepthOverride: quickSpeedDepth.value ?? undefined
+  })
   if (!report) {
-    showAiConfigDrawer.value = true
+    if (!smartStore.isAiConfigured) {
+      showAiConfigDrawer.value = true
+    }
     if (smartStore.aiError) {
       uiStore.notify(smartStore.aiError, 'warning', 4000)
     }
     return
   }
-  uiStore.notify(`AI 深度复盘已生成（${report.llmMeta.model}）`, 'success', 2200)
+  uiStore.notify(
+    report.llmMeta.cached
+      ? isEn.value
+        ? 'Loaded cached AI coaching report (0ms)'
+        : '已秒开缓存 AI 复盘报告（0ms）'
+      : isEn.value
+        ? `AI coaching report ready (${report.llmMeta.model})`
+        : `AI 深度复盘已生成（${report.llmMeta.model}）`,
+    'success',
+    2200
+  )
 }
 
-async function jumpToLibraryDrill(targetModule: 'F2L' | 'OLL' | 'PLL' | '层先法'): Promise<void> {
+async function jumpToLibraryDrill(targetModule: 'F2L' | 'OLL' | 'PLL' | '层先法' | '桥式 (Roux)'): Promise<void> {
   smartStore.aiModalOpen = false
   if (modeStore.currentMode !== '3x3') {
     modeStore.setMode('3x3')
@@ -389,9 +408,15 @@ async function jumpToLibraryDrill(targetModule: 'F2L' | 'OLL' | 'PLL' | '层先�
   await router.push('/')
 }
 
-const thinkingDepthLabel = computed(
-  () => AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === smartStore.aiConfig.thinkingDepth)?.label ?? '中'
+const effectiveSpeedDepth = computed<AiThinkingDepth>(
+  () => quickSpeedDepth.value ?? smartStore.aiConfig.thinkingDepth ?? 'off'
 )
+
+const thinkingDepthLabel = computed(() => {
+  const opt = AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === effectiveSpeedDepth.value)
+  if (!opt) return isEn.value ? 'Fast (Off)' : '极速 (关闭)'
+  return isEn.value ? opt.labelEn : opt.label
+})
 
 async function handleExportVideo(): Promise<void> {
   if (isExporting.value) return
@@ -481,7 +506,7 @@ onUnmounted(() => {
             </div>
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
-                <h1 class="text-[17px] font-bold tracking-tight text-[var(--text-primary)]">CubeBridge 智能魔方</h1>
+                <h1 class="text-[17px] font-bold tracking-tight text-[var(--text-primary)]">{{ t('smart.title') }}</h1>
                 <span
                   class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border"
                   :class="
@@ -497,21 +522,21 @@ onUnmounted(() => {
                     smartStore.isConnected
                       ? smartStore.brandLabel
                       : smartStore.connectionStatus === 'scanning'
-                        ? '正在扫描蓝牙智能魔方...'
+                        ? t('smart.scanning')
                         : smartStore.connectionStatus === 'connecting'
-                          ? '正在建立 GATT 连接...'
-                          : '未连接硬件'
+                          ? t('smart.connecting')
+                          : t('smart.disconnected')
                   }}
                 </span>
                 <span
                   v-if="smartStore.batteryLevel !== null"
                   class="text-[11px] font-mono px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]"
                 >
-                  电量 {{ smartStore.batteryLevel }}%
+                  {{ isEn ? 'Battery' : '电量' }} {{ smartStore.batteryLevel }}%
                 </span>
               </div>
               <p class="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                电脑蓝牙直连 GAN / 魔域 / 奇艺智能魔方 · 54 色实时体态同步、手机网页陀螺仪测延迟与离线视频导出
+                {{ t('smart.subtitle') }}
               </p>
             </div>
           </div>
@@ -525,7 +550,7 @@ onUnmounted(() => {
               @click="handleConnectBluetoothCube"
             >
               <Bluetooth class="w-4 h-4" />
-              连接蓝牙魔方
+              {{ t('smart.connectBle') }}
             </button>
 
             <button
@@ -535,7 +560,7 @@ onUnmounted(() => {
               title="为 GAN Gen2 / MoYu MY3 填入蓝牙 MAC 地址以派生 AES 密钥"
             >
               <SlidersHorizontal class="w-3.5 h-3.5" />
-              MAC 密钥
+              {{ t('smart.macKey') }}
             </button>
 
             <button
@@ -545,7 +570,7 @@ onUnmounted(() => {
               @click="smartStore.connectVirtualCube()"
             >
               <BluetoothConnected class="w-4 h-4" />
-              虚拟魔方
+              {{ t('smart.virtualCube') }}
             </button>
 
             <button
@@ -560,7 +585,7 @@ onUnmounted(() => {
               @click="showGuide = !showGuide"
             >
               <BookOpen class="w-3.5 h-3.5" />
-              连接教程
+              {{ t('smart.guide') }}
             </button>
 
             <button
@@ -570,7 +595,7 @@ onUnmounted(() => {
               @click="smartStore.disconnect()"
             >
               <WifiOff class="w-3.5 h-3.5" />
-              断开
+              {{ t('smart.disconnect') }}
             </button>
           </div>
         </div>
@@ -700,7 +725,7 @@ onUnmounted(() => {
             <div class="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <Camera class="w-4 h-4 text-[var(--accent)]" />
-                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">实时魔方体态（3D + 陀螺仪）</h2>
+                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">{{ t('smart.stageTitle') }}</h2>
                 <span
                   class="text-[11px] font-semibold px-2 py-0.5 rounded-full"
                   :class="
@@ -709,7 +734,7 @@ onUnmounted(() => {
                       : 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
                   "
                 >
-                  {{ smartStore.isSolved ? '已复原' : '打乱 / 复原中' }}
+                  {{ smartStore.isSolved ? t('smart.solved') : t('smart.solving') }}
                 </span>
               </div>
 
@@ -724,7 +749,7 @@ onUnmounted(() => {
                   "
                   @click="smartStore.gyroEnabled = !smartStore.gyroEnabled"
                 >
-                  陀螺仪：{{ smartStore.gyroEnabled ? '开' : '关' }}
+                  {{ t('smart.gyro') }}: {{ smartStore.gyroEnabled ? (isEn ? 'ON' : '开') : (isEn ? 'OFF' : '关') }}
                 </button>
                 <button
                   type="button"
@@ -732,7 +757,7 @@ onUnmounted(() => {
                   @click="handleCalibrateCenter"
                 >
                   <Compass class="w-3.5 h-3.5" />
-                  校准朝向
+                  {{ t('smart.calibrate') }}
                 </button>
                 <button
                   type="button"
@@ -740,7 +765,7 @@ onUnmounted(() => {
                   @click="smartStore.resetCubeToSolved()"
                 >
                   <RotateCcw class="w-3.5 h-3.5" />
-                  重置
+                  {{ t('common.reset') }}
                 </button>
               </div>
             </div>
@@ -875,7 +900,7 @@ onUnmounted(() => {
                 @click="activeRightTab = 'records'"
               >
                 <Trophy class="w-3.5 h-3.5 shrink-0" />
-                <span>纪录</span>
+                <span>{{ t('smart.tabRecords') }}</span>
               </button>
               <button
                 type="button"
@@ -889,7 +914,7 @@ onUnmounted(() => {
                 @click="openAiTab"
               >
                 <Sparkles class="w-3.5 h-3.5 shrink-0" />
-                <span>AI 分析</span>
+                <span>{{ t('smart.tabAi') }}</span>
               </button>
               <button
                 type="button"
@@ -903,7 +928,7 @@ onUnmounted(() => {
                 @click="activeRightTab = 'export'"
               >
                 <Film class="w-3.5 h-3.5 shrink-0" />
-                <span>导出</span>
+                <span>{{ t('smart.tabExport') }}</span>
               </button>
               <button
                 type="button"
@@ -917,7 +942,7 @@ onUnmounted(() => {
                 @click="activeRightTab = 'phone'"
               >
                 <Smartphone class="w-3.5 h-3.5 shrink-0" />
-                <span>手机</span>
+                <span>{{ t('smart.tabPhone') }}</span>
                 <span
                   v-if="smartStore.phoneBridgeInfo.running"
                   class="w-1.5 h-1.5 rounded-full bg-emerald-500"
@@ -1099,7 +1124,7 @@ onUnmounted(() => {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0">
                 <Sparkles class="w-4 h-4 text-[var(--accent)] shrink-0" />
-                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">AI 复原分析（L1–L3）</h2>
+                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">{{ t('ai.panelTitle') }}</h2>
               </div>
               <button
                 type="button"
@@ -1113,7 +1138,7 @@ onUnmounted(() => {
                 @click="showAiConfigDrawer = !showAiConfigDrawer"
               >
                 <SlidersHorizontal class="w-3 h-3" />
-                {{ showAiConfigDrawer ? '收起配置' : '模型配置' }}
+                {{ showAiConfigDrawer ? t('ai.hideConfig') : t('ai.modelConfig') }}
               </button>
             </div>
 
@@ -1124,14 +1149,14 @@ onUnmounted(() => {
             >
               <div class="flex items-center justify-between gap-2">
                 <span class="font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5">
-                  <CheckCircle2 class="w-4 h-4" />外部大模型已就绪
+                  <CheckCircle2 class="w-4 h-4" />{{ t('ai.ready') }}
                 </span>
                 <span class="text-[11px] font-mono text-[var(--text-secondary)]">
-                  思考深度：{{ thinkingDepthLabel }}
+                  {{ thinkingDepthLabel }}
                 </span>
               </div>
               <div class="text-[11.5px] font-mono text-[var(--text-primary)] truncate">
-                模型：{{ smartStore.aiConfig.model }}
+                {{ smartStore.aiConfig.model }}
               </div>
             </div>
 
@@ -1143,9 +1168,9 @@ onUnmounted(() => {
             >
               <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
               <div>
-                <div class="font-semibold">尚未配置外部大模型 API，无法使用 AI 分析</div>
+                <div class="font-semibold">{{ t('ai.unconfiguredTitle') }}</div>
                 <p class="text-[11px] mt-0.5 opacity-90">
-                  请在下方选择服务商（支持 DeepSeek / 通义千问 / Claude / OpenAI / 本地 Ollama）、拉取网关模型、开启外部大模型开关并保存。
+                  {{ t('ai.unconfiguredDesc') }}
                 </p>
               </div>
             </div>
@@ -1159,33 +1184,55 @@ onUnmounted(() => {
               {{ smartStore.aiError }}
             </div>
 
-            <!-- Current Solve Draft Info + Primary Launch Buttons -->
+            <!-- Current Solve Draft Info + 1-Click Speed Selector + Launch Buttons -->
             <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
-              <div class="text-[11px] text-[var(--text-muted)]">待分析复原素材</div>
+              <div class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Current Solve Draft' : '待分析复原素材' }}</div>
               <div class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">{{ smartStore.draftTitle }}</div>
               <div class="text-[11px] font-mono text-[var(--text-secondary)]">
-                {{ solutionTokens.length }} 步 · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
+                {{ solutionTokens.length }} {{ isEn ? 'moves' : '步' }} · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
+              </div>
+
+              <!-- Quick 3-Speed Mode Selector (Fast Default avoids long wait times) -->
+              <div class="grid grid-cols-3 gap-1 pt-0.5">
+                <button
+                  v-for="spd in [
+                    { id: 'off' as AiThinkingDepth, label: t('ai.speedFast') },
+                    { id: 'low' as AiThinkingDepth, label: t('ai.speedBalanced') },
+                    { id: 'medium' as AiThinkingDepth, label: t('ai.speedDeep') }
+                  ]"
+                  :key="spd.id"
+                  type="button"
+                  :data-testid="`ai-quick-speed-${spd.id}`"
+                  class="h-7 rounded-lg border text-[11px] font-medium transition-colors"
+                  :class="
+                    effectiveSpeedDepth === spd.id
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+                  "
+                  @click="quickSpeedDepth = spd.id"
+                >
+                  {{ spd.label }}
+                </button>
               </div>
 
               <button
                 type="button"
                 data-testid="run-ai-analysis-btn"
-                class="mt-1 w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-60"
-                :disabled="smartStore.aiAnalyzing"
-                @click="handleRunAiAnalysis"
+                class="mt-0.5 w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                @click="smartStore.aiAnalyzing ? (smartStore.aiModalOpen = true) : handleRunAiAnalysis(false)"
               >
                 <Sparkles class="w-4 h-4" />
-                {{ smartStore.aiAnalyzing ? '大模型正在执行 L1–L3 深度分析...' : '开始 AI 深度分析（大弹窗展示）' }}
+                {{ smartStore.aiAnalyzing ? t('ai.analyzingBtn') : t('ai.startBtn') }}
               </button>
 
               <button
-                v-if="smartStore.aiReport"
+                v-if="smartStore.aiReport && !smartStore.aiAnalyzing"
                 type="button"
                 data-testid="open-ai-report-modal-btn"
                 class="w-full h-9 px-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
                 @click="smartStore.aiModalOpen = true"
               >
-                <span>打开上次 AI 复盘报告弹窗</span>
+                <span>{{ t('ai.openLastModal') }}</span>
                 <ArrowRight class="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1542,8 +1589,12 @@ onUnmounted(() => {
       :open="smartStore.aiModalOpen"
       :report="smartStore.aiReport"
       :analyzing="smartStore.aiAnalyzing"
+      :streaming-text="smartStore.aiStreamingText"
+      :streaming-reasoning="smartStore.aiStreamingReasoning"
+      :elapsed-ms="smartStore.aiElapsedMs"
       @close="smartStore.aiModalOpen = false"
-      @reanalyze="handleRunAiAnalysis"
+      @reanalyze="handleRunAiAnalysis(true)"
+      @cancel="smartStore.cancelAiSolveAnalysis()"
       @jump-drill="jumpToLibraryDrill"
     />
   </section>

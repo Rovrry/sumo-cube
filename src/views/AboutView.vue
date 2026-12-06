@@ -2,13 +2,15 @@
 import { onMounted, ref } from 'vue'
 import { Check, Copy, ExternalLink, Heart, Layers, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import { platformBridge } from '@/utils/platformBridge'
+import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
 import type { AppRuntimeInfo } from '@/types/domain'
 
+const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '0.9.6',
+  version: '1.0.0',
   platform: 'linux',
   isElectron: false
 })
@@ -82,7 +84,7 @@ async function copyCmd(cmd: string) {
       <section data-testid="uninstall-guide" class="cb-surface rounded-xl p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Trash2 class="h-4 w-4 text-red-500" />
-          <span>Linux 软件卸载 / 删除教学（新手指南）</span>
+          <span>{{ t('about.uninstallTitle') }}</span>
         </div>
         <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary)">
           如果你使用的是 Ubuntu / Debian 系统，需要卸载本软件时，可按下快捷键 <kbd class="rounded border px-1 font-mono">Ctrl + Alt + T</kbd> 打开终端，复制下面任意一行命令粘贴回车（按提示输入开机密码即可；输入密码时屏幕不显示星号属正常现象）：
@@ -121,14 +123,24 @@ async function copyCmd(cmd: string) {
       <section class="cb-surface rounded-xl p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Heart class="h-4 w-4 text-rose-500" />
-          <span>致谢上游开源项目</span>
+          <span>{{ t('about.attributionTitle') }}</span>
         </div>
         <p class="mt-3 text-sm leading-relaxed" style="color: var(--text-secondary)">
-          本项目在产品定位、四级公式库模型（阶数 → 模块 → 状态集 → 共享状态 → 多公式与图形映射）以及 2×2 / 3×3 / 4×4 动作 SVG 图例素材方面，深受开源 Android 项目
-          <strong style="color: var(--text-primary)">Kidd-ing / CubeBase（魔小库）</strong> 的启发与帮助。
+          <template v-if="isEn">
+            Inspired by the open-source Android project <strong style="color: var(--text-primary)">Kidd-ing / CubeBase</strong> for its 4-level algorithm hierarchy and vector move notation graphics.
+          </template>
+          <template v-else>
+            本项目在产品定位、四级公式库模型（阶数 → 模块 → 状态集 → 共享状态 → 多公式与图形映射）以及 2×2 / 3×3 / 4×4 动作 SVG 图例素材方面，深受开源 Android 项目
+            <strong style="color: var(--text-primary)">Kidd-ing / CubeBase（魔小库）</strong> 的启发与帮助。
+          </template>
         </p>
         <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary)">
-          面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、带固定参考面与转动箭头的交互式 3D 魔方动画演示、新手官方七步层先法与完整 CFOP 119 态公式库，并预留了面向 <code>bazingamc/cubebridge</code> 的智能魔方开发者对接窗口。
+          <template v-if="isEn">
+            Built for Linux desktops with a high-FPS 3D interactive cube player, complete 3×3 Beginner LBL + CFOP (119) + Roux Method (36) presets (176 cases total), WCA speedcubing timer, CubeBridge multi-brand BLE smart cube studio, and streaming L1–L3 AI Solve Coach.
+          </template>
+          <template v-else>
+            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、带固定参考面与转动箭头的交互式 3D 魔方动画演示、完整三阶层先法 + CFOP 119 态 + 桥式 (Roux) 36 态共 176 态公式库，以及基于 <code>bazingamc/cubebridge</code> 协议的多品牌智能魔方工作台与流式 AI 复盘教练。
+          </template>
         </p>
         <div class="mt-4 flex flex-wrap gap-2.5">
           <button

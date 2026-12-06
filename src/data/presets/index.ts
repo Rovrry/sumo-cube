@@ -4,8 +4,9 @@ import { CFOP_LBL_STATES, LBL_GROUPS } from '@/data/presets/cfop3x3/lbl'
 import { CFOP_F2L_STATES, F2L_GROUPS } from '@/data/presets/cfop3x3/f2l'
 import { CFOP_OLL_STATES, OLL_GROUPS } from '@/data/presets/cfop3x3/oll'
 import { CFOP_PLL_STATES, PLL_GROUPS } from '@/data/presets/cfop3x3/pll'
+import { ROUX_STATES, ROUX_GROUPS } from '@/data/presets/cfop3x3/roux'
 
-export const CFOP_3X3_PRESET_VERSION = '1.2.0'
+export const CFOP_3X3_PRESET_VERSION = '1.3.0'
 
 export const CFOP_3X3_PRESET: PresetPackDefinition = {
   id: 'cfop-3x3-community',
@@ -50,6 +51,15 @@ export const CFOP_3X3_PRESET: PresetPackDefinition = {
       iconSvg: generateModuleIconSvg('PLL'),
       groups: PLL_GROUPS,
       states: CFOP_PLL_STATES
+    },
+    {
+      key: 'ROUX',
+      name: '桥式 (Roux)',
+      desc: '四大主流速拧体系之一：左右建桥 → CMLL 顶角 → LSE 最后六棱（36 态完整速拧公式）',
+      color: '#EA580C',
+      iconSvg: generateModuleIconSvg('ROUX'),
+      groups: [...ROUX_GROUPS],
+      states: ROUX_STATES
     }
   ]
 }

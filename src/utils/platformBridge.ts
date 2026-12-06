@@ -3,7 +3,9 @@ import type {
   AiGatewayPublicConfig,
   AiGatewaySavePayload,
   AiGatewayTestResult,
+  AiLlmCompletionOptions,
   AiLlmCompletionResult,
+  AiStreamChunkEvent,
   AppRuntimeInfo,
   BluetoothAdapterStatus,
   BluetoothDeviceSummary,
@@ -12,7 +14,7 @@ import type {
   PhoneGyroPacket
 } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '0.9.6'
+const WEB_FALLBACK_VERSION = '1.0.0'
 
 const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
   enabled: false,
@@ -20,7 +22,7 @@ const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
   protocol: 'openai-compat',
   baseUrl: 'https://api.deepseek.com/v1',
   model: 'deepseek-chat',
-  thinkingDepth: 'medium',
+  thinkingDepth: 'off',
   pauseThresholdMode: 'auto',
   customPauseThresholdMs: 400,
   hasApiKey: false,
@@ -203,11 +205,28 @@ export const platformBridge: CubebaseElectronAPI = {
     return { ok: false, error: '外部大模型连通性测试仅支持在 Linux 桌面客户端中运行' }
   },
 
-  async runAiCompletion(systemPrompt: string, userPrompt: string): Promise<AiLlmCompletionResult> {
+  async runAiCompletion(
+    systemPrompt: string,
+    userPrompt: string,
+    options?: AiLlmCompletionOptions
+  ): Promise<AiLlmCompletionResult> {
     if (window.cubebaseAPI?.runAiCompletion) {
-      return window.cubebaseAPI.runAiCompletion(systemPrompt, userPrompt)
+      return window.cubebaseAPI.runAiCompletion(systemPrompt, userPrompt, options)
     }
-    return { ok: false, error: '当前预览环境仅支持本地离线 L1–L3 引擎' }
+    return { ok: false, error: '当前预览环境不支持调用外部大模型接口，请在 Linux 桌面端使用。' }
+  },
+
+  onAiStreamChunk(listener: (event: AiStreamChunkEvent) => void) {
+    if (window.cubebaseAPI?.onAiStreamChunk) {
+      return window.cubebaseAPI.onAiStreamChunk(listener)
+    }
+    return () => {}
+  },
+
+  async cancelAiCompletion(requestId?: string): Promise<void> {
+    if (window.cubebaseAPI?.cancelAiCompletion) {
+      await window.cubebaseAPI.cancelAiCompletion(requestId)
+    }
   },
 
   async getAppInfo(): Promise<AppRuntimeInfo> {

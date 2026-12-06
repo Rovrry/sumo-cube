@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { App, Dialog, IpcMain, Shell } from 'electron'
 import {
+  cancelExternalLlmCompletion,
   fetchGatewayModels,
   getPublicAiConfig,
   runExternalLlmCompletion,
@@ -9,7 +10,7 @@ import {
   testAiGatewayConnection
 } from './aiGateway'
 import { checkLinuxBluetoothStatus } from './bluetoothHelper'
-import type { AiGatewaySavePayload } from '../src/types/domain'
+import type { AiGatewaySavePayload, AiLlmCompletionOptions } from '../src/types/domain'
 
 const ALLOWED_EXTERNAL_URLS = new Set([
   'https://github.com/Kidd-ing/CubeBase',
@@ -135,8 +136,22 @@ export function registerIpcHandlers(
     return testAiGatewayConnection(app, override)
   })
 
-  ipcMain.handle('cubebase:ai-complete', async (_event, systemPrompt: string, userPrompt: string) => {
-    return runExternalLlmCompletion(app, String(systemPrompt ?? ''), String(userPrompt ?? ''))
+  ipcMain.handle(
+    'cubebase:ai-complete',
+    async (event, systemPrompt: string, userPrompt: string, options?: AiLlmCompletionOptions) => {
+      return runExternalLlmCompletion(app, String(systemPrompt ?? ''), String(userPrompt ?? ''), {
+        ...options,
+        onChunk: (chunk) => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('cubebase:ai-stream-chunk', chunk)
+          }
+        }
+      })
+    }
+  )
+
+  ipcMain.handle('cubebase:ai-cancel', async (_event, requestId?: string) => {
+    cancelExternalLlmCompletion(requestId)
   })
 
   ipcMain.handle('cubebase:open-external', async (_event, url: string) => {

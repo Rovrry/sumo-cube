@@ -233,9 +233,12 @@ export function generateF2lSvgFromAlg(algorithm: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
 }
 
-export function generateModuleIconSvg(moduleKey: 'LBL' | 'F2L' | 'OLL' | 'PLL'): string {
+export function generateModuleIconSvg(moduleKey: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX'): string {
   if (moduleKey === 'LBL') {
     return generateF2lSvgFromAlg("U R U' R' U' F' U F")
+  }
+  if (moduleKey === 'ROUX') {
+    return generateF2lSvgFromAlg("M' U2 M")
   }
   if (moduleKey === 'F2L') {
     return generateF2lSvgFromAlg("U R U' R'")

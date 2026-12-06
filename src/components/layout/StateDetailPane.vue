@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
+import { useI18n } from '@/i18n'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -12,6 +13,7 @@ import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 
+const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
@@ -227,7 +229,7 @@ async function dropFormula(targetId: number) {
             @click="show3dPlayer = !show3dPlayer"
           >
             <Box class="h-3.5 w-3.5" />
-            <span>{{ show3dPlayer ? '隐藏 3D' : '显示 3D' }}</span>
+            <span>{{ show3dPlayer ? (isEn ? 'Hide 3D' : '隐藏 3D') : (isEn ? 'Show 3D' : '显示 3D') }}</span>
           </button>
           <button
             type="button"
@@ -237,7 +239,7 @@ async function dropFormula(targetId: number) {
           >
             <Minimize2 v-if="settings.detailExpanded" class="h-3.5 w-3.5" />
             <Maximize2 v-else class="h-3.5 w-3.5" />
-            <span>{{ settings.detailExpanded ? '恢复分栏' : '放大对照' }}</span>
+            <span>{{ settings.detailExpanded ? (isEn ? 'Split View' : '恢复分栏') : (isEn ? 'Expand' : '放大对照') }}</span>
           </button>
         </div>
       </div>
@@ -270,7 +272,7 @@ async function dropFormula(targetId: number) {
                 v-if="library.isStateMastered(currentState.id!)"
                 class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
               >
-                <CheckCircle2 class="h-3 w-3" />已掌握
+                <CheckCircle2 class="h-3 w-3" />{{ t('common.mastered') }}
               </span>
             </div>
 
@@ -291,7 +293,7 @@ async function dropFormula(targetId: number) {
             class="rounded-md px-2 py-0.5 text-[11px]"
             style="background: var(--bg-surface-muted); color: var(--text-secondary)"
           >
-            {{ s.name }}
+            {{ entityName(s.name) }}
           </span>
         </div>
 
