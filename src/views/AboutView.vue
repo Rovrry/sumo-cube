@@ -10,32 +10,14 @@ const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '1.4.0',
+  version: '1.4.1',
   platform: 'linux',
   isElectron: false
 })
-const copiedCmd = ref('')
+const copiedUninstall = ref(false)
 
-const UNINSTALL_STEPS = [
-  {
-    id: 'remove',
-    title: '方式一：仅卸载软件（推荐，保留个人公式与掌握进度）',
-    desc: '卸载程序本体，若将来重新安装，你之前收藏和编辑的公式仍会自动保留。',
-    cmd: 'sudo apt remove -y cubebase-linux'
-  },
-  {
-    id: 'purge',
-    title: '方式二：彻底卸载软件与系统残留配置',
-    desc: '移除软件包并自动清理不再需要的残留依赖。',
-    cmd: 'sudo apt purge -y cubebase-linux && sudo apt autoremove -y'
-  },
-  {
-    id: 'userdata',
-    title: '方式三（可选）：连同本地个人公式库数据一并清空',
-    desc: '如果你希望彻底抹除个人数据库与备份快照，再额外执行此命令（建议先在设置页导出 JSON 备份）。',
-    cmd: 'rm -rf ~/.config/cubebase-linux ~/.config/CubeBase-Linux'
-  }
-]
+const UNINSTALL_CMD =
+  'pkill -x cubebase-linux 2>/dev/null; sudo apt purge -y cubebase-linux && sudo apt autoremove -y && (sudo update-alternatives --remove-all cubebase-linux 2>/dev/null || true) && rm -rf ~/.config/cubebase-linux ~/.config/CubeBase-Linux ~/.cache/cubebase-linux ~/.cache/CubeBase-Linux ~/.local/share/cubebase-linux'
 
 onMounted(async () => {
   info.value = await platformBridge.getAppInfo()
@@ -48,16 +30,33 @@ async function openLink(url: string) {
   }
 }
 
-async function copyCmd(cmd: string) {
+async function copyUninstallCmd() {
+  const confirmed = await ui.confirm({
+    title: isEn.value ? 'Uninstall Notice' : '卸载提示',
+    message: isEn.value
+      ? 'Uninstalling with this command will NOT keep any data — all algorithm libraries, progress, timer solves, and local settings will be permanently deleted.\n\nCopy the uninstall command?'
+      : '卸载将不保留任何数据（所有魔方公式库、掌握进度、计时成绩与本地配置都会被彻底清除，无残留且不可恢复）。\n\n确认复制卸载命令吗？',
+    confirmText: isEn.value ? 'Copy Command' : '确认复制',
+    cancelText: isEn.value ? 'Cancel' : '取消',
+    danger: true
+  })
+  if (!confirmed) return
+
   try {
-    await navigator.clipboard.writeText(cmd)
-    copiedCmd.value = cmd
-    ui.notify('命令已复制到剪贴板，可粘贴到终端执行', 'success', 1800)
+    await navigator.clipboard.writeText(UNINSTALL_CMD)
+    copiedUninstall.value = true
+    ui.notify(
+      isEn.value
+        ? 'Uninstall command copied (reminder: no data will be kept).'
+        : '已复制卸载命令（提示：执行后将不保留任何数据）',
+      'warning',
+      3200
+    )
     setTimeout(() => {
-      if (copiedCmd.value === cmd) copiedCmd.value = ''
-    }, 1800)
+      copiedUninstall.value = false
+    }, 2000)
   } catch {
-    ui.notify('请手动选中命令复制', 'warning')
+    ui.notify(isEn.value ? 'Please select and copy the command manually' : '请手动选中命令复制', 'warning')
   }
 }
 </script>
@@ -80,43 +79,38 @@ async function copyCmd(cmd: string) {
         </div>
       </div>
 
-      <!-- Beginner Linux Uninstall Guide -->
+      <!-- Concise Zero-Residual Linux Uninstall -->
       <section data-testid="uninstall-guide" class="cb-pref-group p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Trash2 class="h-4 w-4 text-red-500" />
           <span>{{ t('about.uninstallTitle') }}</span>
         </div>
         <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary)">
-          如果你使用的是 Ubuntu / Debian 系统，需要卸载本软件时，可按下快捷键 <kbd class="rounded border px-1 font-mono">Ctrl + Alt + T</kbd> 打开终端，复制下面任意一行命令粘贴回车（按提示输入开机密码即可；输入密码时屏幕不显示星号属正常现象）：
+          <template v-if="isEn">
+            Press <kbd class="rounded border px-1 font-mono">Ctrl + Alt + T</kbd> to open a terminal, then copy and run the command below:
+          </template>
+          <template v-else>
+            按 <kbd class="rounded border px-1 font-mono">Ctrl + Alt + T</kbd> 打开终端，复制下方命令粘贴回车即可一键彻底卸载：
+          </template>
         </p>
 
-        <div class="mt-3.5 space-y-3">
-          <div
-            v-for="step in UNINSTALL_STEPS"
-            :key="step.id"
-            class="rounded-lg border p-3"
-            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+        <div class="cb-glass-pill mt-3 flex items-center justify-between gap-2 rounded-lg px-3 py-2">
+          <code
+            data-testid="uninstall-command"
+            class="select-all overflow-x-auto whitespace-nowrap font-mono text-xs"
+            style="color: var(--text-primary)"
+          >{{ UNINSTALL_CMD }}</code>
+          <button
+            type="button"
+            data-testid="copy-uninstall-btn"
+            class="cb-btn-ghost inline-flex shrink-0 items-center gap-1 rounded px-2.5 py-1 text-[11px]"
+            @click="copyUninstallCmd"
           >
-            <div class="text-xs font-semibold" style="color: var(--text-primary)">{{ step.title }}</div>
-            <p class="mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ step.desc }}</p>
-            <div class="cb-glass-pill mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5">
-              <code class="select-all overflow-x-auto font-mono text-xs" style="color: var(--text-primary)">{{ step.cmd }}</code>
-              <button
-                type="button"
-                class="cb-btn-ghost inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px]"
-                @click="copyCmd(step.cmd)"
-              >
-                <Check v-if="copiedCmd === step.cmd" class="h-3.5 w-3.5 text-emerald-500" />
-                <Copy v-else class="h-3.5 w-3.5" />
-                <span>{{ copiedCmd === step.cmd ? '已复制' : '复制' }}</span>
-              </button>
-            </div>
-          </div>
+            <Check v-if="copiedUninstall" class="h-3.5 w-3.5 text-emerald-500" />
+            <Copy v-else class="h-3.5 w-3.5" />
+            <span>{{ copiedUninstall ? (isEn ? 'Copied' : '已复制') : (isEn ? 'Copy' : '复制') }}</span>
+          </button>
         </div>
-
-        <p class="mt-3 text-xs leading-relaxed" style="color: var(--text-muted)">
-          图形界面卸载方法：也可以直接打开 Ubuntu 桌面左侧的「应用中心 / 软件商店」，进入「管理 / 已安装」列表，找到 <strong>CubeBase Linux</strong> 点击卸载即可。
-        </p>
       </section>
 
       <!-- Upstream Attribution -->

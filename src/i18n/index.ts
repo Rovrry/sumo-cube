@@ -118,7 +118,7 @@ const MESSAGES = {
     'ai.speedDeep': '深度慢思考',
 
     // About
-    'about.uninstallTitle': 'Linux 软件卸载 / 删除教学（新手指南）',
+    'about.uninstallTitle': 'Linux 彻底卸载',
     'about.attributionTitle': '开源致谢与许可声明'
   },
   'en-US': {
@@ -236,7 +236,7 @@ const MESSAGES = {
     'ai.speedDeep': 'Deep Think',
 
     // About
-    'about.uninstallTitle': 'Linux Uninstall Guide (Beginner Friendly)',
+    'about.uninstallTitle': 'Linux Complete Uninstall',
     'about.attributionTitle': 'Open-Source Credits & License'
   }
 } as const

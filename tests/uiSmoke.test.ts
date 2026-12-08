@@ -448,10 +448,34 @@ describe('UI component smoke tests', () => {
     smartWrapper.unmount()
 
     const aboutWrapper = mount(AboutView, { global: { plugins: [pinia] } })
-    expect(aboutWrapper.find('[data-testid="uninstall-guide"]').exists()).toBe(true)
-    expect(aboutWrapper.text()).toContain('sudo apt remove -y cubebase-linux')
-    expect(aboutWrapper.text()).toContain('sudo apt purge')
+    const uninstallSection = aboutWrapper.find('[data-testid="uninstall-guide"]')
+    expect(uninstallSection.exists()).toBe(true)
+    const cmdText = aboutWrapper.find('[data-testid="uninstall-command"]').text()
+    expect(cmdText).toContain('pkill -x cubebase-linux')
+    expect(cmdText).toContain('sudo apt purge -y cubebase-linux')
+    expect(cmdText).toContain('update-alternatives --remove-all cubebase-linux')
+    expect(cmdText).toContain('~/.config/cubebase-linux')
+    expect(cmdText).toContain('~/.cache/cubebase-linux')
+    expect(uninstallSection.text()).not.toContain('sudo apt remove')
+    expect(uninstallSection.text()).not.toContain('不保留任何数据')
     expect(aboutWrapper.text()).not.toContain('liquid-glass-react')
+
+    // Only clicking Copy triggers the data-not-preserved warning prompt
+    const ui = useUiStore()
+    const writeTextSpy = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextSpy },
+      configurable: true
+    })
+    const copyClick = aboutWrapper.find('button[data-testid="copy-uninstall-btn"]').trigger('click')
+    await flushPromises()
+    expect(ui.confirmState.visible).toBe(true)
+    expect(ui.confirmState.options.message).toContain('不保留任何数据')
+    ui.resolveConfirm(true)
+    await copyClick
+    await flushPromises()
+    expect(writeTextSpy).toHaveBeenCalledWith(cmdText)
+    aboutWrapper.unmount()
   })
 
   it('Cube3DPlayer provides fixed reference orientation controls, view lock, and one-click reference reset, while SettingsView has no Liquid Glass toggles', async () => {
