@@ -34,11 +34,11 @@ let playedWhoosh = false
 const telemetryLine = computed(() => {
   switch (phase.value) {
     case 'solve':
-      return isEn.value ? 'PHASE 01 // MATRIX ALIGNMENT' : 'PHASE 01 // 魔方矩阵高精度求解'
+      return isEn.value ? 'PHASE 01 // ORBITAL APPROACH & SOLVE' : 'PHASE 01 // 星云轨道推进 · 魔方复原'
     case 'lock':
-      return isEn.value ? 'PHASE 02 // QUANTUM CORE LOCK' : 'PHASE 02 // 量子核锁 · 能量充能'
+      return isEn.value ? 'PHASE 02 // QUANTUM CORE LOCK' : 'PHASE 02 // WCA 矩阵锁紧 · 能量充能'
     case 'open':
-      return isEn.value ? 'PHASE 03 // VAULT UNSEAL' : 'PHASE 03 // 六面装甲展开'
+      return isEn.value ? 'PHASE 03 // VAULT UNSEAL' : 'PHASE 03 // 六面装甲展开 · 卫星飞掠'
     default:
       return isEn.value ? 'CUBEBASE LINUX // SYSTEM READY' : 'CUBEBASE LINUX // 工作台就绪'
   }

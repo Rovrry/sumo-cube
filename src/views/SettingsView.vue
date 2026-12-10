@@ -381,8 +381,8 @@ async function handleResetLetterIcon(letter: string) {
             <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
               {{
                 isEn
-                  ? 'Brushed titanium cube solve & 6-petal vault box opening with volumetric core light (click or press ESC to skip)'
-                  : '暗黑钛合金魔方旋转复原 + 六面机械装甲展开盒体 + 悬停能量核心体积光（启动时点击或按 ESC 可随时跳过）'
+                  ? 'Multi-hue cosmic nebula, orbital zoom-in, WCA glazed 3D cube with 3 orbiting satellite mini-cubes, and 6-petal vault opening'
+                  : '多色深空科幻星云、远景旋转拉近、WCA 标准六色魔方 + 3 颗卫星小魔方公转环绕，复原后六面装甲开盒并无缝进入工作台'
               }}
             </div>
           </div>

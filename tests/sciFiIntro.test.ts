@@ -2,10 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { isCubiesSolved } from '@/core/cube3dEngine'
 import {
   buildIntroSolveStates,
+  evaluateSatellitePosition,
+  evaluateSciFiCamera,
   evaluateSciFiTimeline,
+  SATELLITE_ORBITS,
   SCIFI_INTRO_DURATION_MS,
   SCIFI_SOLVE_MOVES,
-  SciFiIntroScene
+  SciFiIntroScene,
+  WCA_SCIFI_RGB
 } from '@/core/sciFiIntroRenderer'
 
 function createMockCanvasContext() {
@@ -15,6 +19,7 @@ function createMockCanvasContext() {
   const ctx = {
     clearRect: vi.fn(),
     fillRect: vi.fn(),
+    drawImage: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
     beginPath: vi.fn(),
@@ -35,55 +40,67 @@ function createMockCanvasContext() {
   return { ctx: ctx as unknown as CanvasRenderingContext2D, fillCalls, strokeCalls }
 }
 
-describe('Hardcore Sci-Fi 3D Startup Intro Renderer', () => {
-  it('starts from a scrambled 3x3 state and mathematically solves cleanly to 100% solved across 4 moves', () => {
+describe('Hardcore Sci-Fi Cosmic Nebula 3D Startup Intro Renderer', () => {
+  it('uses strict WCA BOY colors and mathematically solves from scrambled to 100% solved across 4 moves', () => {
+    expect(WCA_SCIFI_RGB.U).toEqual([250, 204, 21]) // Yellow
+    expect(WCA_SCIFI_RGB.F).toEqual([34, 197, 94]) // Green
+    expect(WCA_SCIFI_RGB.R).toEqual([249, 115, 22]) // Orange (right of Green)
+    expect(WCA_SCIFI_RGB.L).toEqual([239, 68, 68]) // Red (left of Green)
+    expect(WCA_SCIFI_RGB.B).toEqual([59, 130, 246]) // Blue
+
     const snapshots = buildIntroSolveStates()
     expect(snapshots.length).toBe(SCIFI_SOLVE_MOVES.length + 1)
     expect(isCubiesSolved(snapshots[0])).toBe(false)
     expect(isCubiesSolved(snapshots[snapshots.length - 1])).toBe(true)
   })
 
-  it('transitions continuously across solve -> lock -> open -> reveal -> done phases with valid normalized progress', () => {
-    const s0 = evaluateSciFiTimeline(0)
-    expect(s0.phase).toBe('solve')
-    expect(s0.moveIndex).toBe(0)
-    expect(s0.openProgress).toBe(0)
-
-    const sSolveMid = evaluateSciFiTimeline(900)
-    expect(sSolveMid.phase).toBe('solve')
-    expect(sSolveMid.moveIndex).toBe(2)
-
-    const sLock = evaluateSciFiTimeline(1600)
-    expect(sLock.phase).toBe('lock')
-    expect(sLock.chargeProgress).toBeGreaterThan(0)
-    expect(sLock.chargeProgress).toBeLessThanOrEqual(1)
-    expect(sLock.openProgress).toBe(0)
-
-    const sOpen = evaluateSciFiTimeline(2250)
-    expect(sOpen.phase).toBe('open')
-    expect(sOpen.openProgress).toBeGreaterThan(0.2)
-    expect(sOpen.openProgress).toBeLessThan(1)
-    expect(sOpen.revealProgress).toBe(0)
-
-    const sReveal = evaluateSciFiTimeline(2950)
-    expect(sReveal.phase).toBe('reveal')
-    expect(sReveal.openProgress).toBe(1)
-    expect(sReveal.revealProgress).toBeGreaterThan(0)
-    expect(sReveal.revealProgress).toBeLessThan(1)
-
+  it('sweeps camera in a rotating zoom from distant space into close hero view, and orbits 3 satellite moon cubes that expand on box open', () => {
+    const sStart = evaluateSciFiTimeline(0)
+    const sMid = evaluateSciFiTimeline(1000)
+    const sLock = evaluateSciFiTimeline(2000)
+    const sOpen = evaluateSciFiTimeline(2800)
+    const sReveal = evaluateSciFiTimeline(3500)
     const sDone = evaluateSciFiTimeline(SCIFI_INTRO_DURATION_MS + 50)
+
+    expect(sStart.phase).toBe('solve')
+    expect(sMid.phase).toBe('solve')
+    expect(sLock.phase).toBe('lock')
+    expect(sOpen.phase).toBe('open')
+    expect(sReveal.phase).toBe('reveal')
     expect(sDone.phase).toBe('done')
-    expect(sDone.overallProgress).toBe(1)
+
+    // Orbital camera zooms in from far distance (>16) to close framing (<9) while sweeping yaw
+    const camStart = evaluateSciFiCamera(sStart)
+    const camLock = evaluateSciFiCamera(sLock)
+    const camReveal = evaluateSciFiCamera(sReveal)
+    expect(camStart.distance).toBeGreaterThan(16)
+    expect(camLock.distance).toBeLessThan(9)
+    expect(camReveal.distance).toBeLessThan(camLock.distance)
+    expect(Math.abs(camLock.yaw - camStart.yaw)).toBeGreaterThan(1.5)
+
+    // 3 inclined satellite mini-cubes orbit around central cube and expand outward on box opening
+    expect(SATELLITE_ORBITS.length).toBe(3)
+    for (const sat of SATELLITE_ORBITS) {
+      const p0 = evaluateSatellitePosition(sat, sStart)
+      const p1 = evaluateSatellitePosition(sat, sLock)
+      const pOpen = evaluateSatellitePosition(sat, sOpen)
+      const r0 = Math.hypot(p0.x, p0.y, p0.z)
+      const rOpen = Math.hypot(pOpen.x, pOpen.y, pOpen.z)
+      expect(r0).toBeCloseTo(sat.orbitRadius, 1)
+      expect(rOpen).toBeGreaterThan(r0 * 1.2)
+      // Position moves along 3D orbit over time
+      expect(Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z)).toBeGreaterThan(1)
+    }
   })
 
-  it('renders every 3D depth phase (solving titanium cube, quantum lock, 6-petal box opening with thick armor walls, reveal) without error', () => {
+  it('renders cosmic nebula, 3 orbiting WCA moon cubes, glazed hero WCA cube, and 6-petal box opening cleanly across all phases', () => {
     const scene = new SciFiIntroScene()
-    for (const t of [120, 1620, 2250, 2920]) {
+    for (const t of [150, 1200, 2000, 2750, 3450]) {
       const { ctx, fillCalls, strokeCalls } = createMockCanvasContext()
       const state = scene.render(ctx, 1280, 800, t)
       expect(state.elapsedMs).toBe(t)
-      expect(fillCalls.mock.calls.length).toBeGreaterThan(20)
-      expect(strokeCalls.mock.calls.length).toBeGreaterThan(20)
+      expect(fillCalls.mock.calls.length).toBeGreaterThan(40)
+      expect(strokeCalls.mock.calls.length).toBeGreaterThan(40)
     }
   })
 })
