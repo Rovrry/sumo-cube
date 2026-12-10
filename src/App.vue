@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import { PanelLeftOpen } from 'lucide-vue-next'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
+import SciFiIntroOverlay from '@/components/common/SciFiIntroOverlay.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -20,6 +21,7 @@ const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const introActive = ref<boolean>(settings.startupIntroEnabled)
 
 function handleGlobalKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -58,30 +60,36 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="cb-app-shell flex h-screen w-screen overflow-hidden">
-    <DesktopSidebar v-show="!settings.sidebarCollapsed" />
-    <main class="relative flex h-full min-w-0 flex-1 overflow-hidden">
-      <button
-        v-if="settings.sidebarCollapsed"
-        type="button"
-        data-testid="sidebar-expand-btn"
-        :aria-label="isEn ? 'Show Sidebar (Ctrl+\\)' : '展开侧边栏 (Ctrl+\\)'"
-        :title="isEn ? 'Show Sidebar (Ctrl+\\)' : '展开侧边栏 (Ctrl+\\)'"
-        class="cb-surface fixed left-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-        @click="settings.toggleSidebarCollapsed(false)"
-      >
-        <PanelLeftOpen class="h-4 w-4" />
-      </button>
-      <RouterView v-slot="{ Component }">
-        <Transition name="cb-page" mode="out-in">
-          <component :is="Component" />
-        </Transition>
-      </RouterView>
-    </main>
+  <div class="cb-app-shell relative h-screen w-screen overflow-hidden">
+    <div
+      class="flex h-full w-full overflow-hidden transition-transform duration-500 ease-out"
+      :style="introActive ? { transform: 'scale(0.982)' } : undefined"
+    >
+      <DesktopSidebar v-show="!settings.sidebarCollapsed" />
+      <main class="relative flex h-full min-w-0 flex-1 overflow-hidden">
+        <button
+          v-if="settings.sidebarCollapsed"
+          type="button"
+          data-testid="sidebar-expand-btn"
+          :aria-label="isEn ? 'Show Sidebar (Ctrl+\\)' : '展开侧边栏 (Ctrl+\\)'"
+          :title="isEn ? 'Show Sidebar (Ctrl+\\)' : '展开侧边栏 (Ctrl+\\)'"
+          class="cb-surface fixed left-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+          @click="settings.toggleSidebarCollapsed(false)"
+        >
+          <PanelLeftOpen class="h-4 w-4" />
+        </button>
+        <RouterView v-slot="{ Component }">
+          <Transition name="cb-page" mode="out-in">
+            <component :is="Component" />
+          </Transition>
+        </RouterView>
+      </main>
+    </div>
     <SearchModal />
     <ConfirmDialog />
     <ToastContainer />
     <RecordCelebrationOverlay />
     <AiMascotFloating />
+    <SciFiIntroOverlay @state-change="introActive = $event" />
   </div>
 </template>

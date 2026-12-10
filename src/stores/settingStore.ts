@@ -31,6 +31,8 @@ const FORMULA_FONT_SIZE_KEY = 'cubebase-formula-font-size'
 const FONT_FAMILY_KEY = 'cubebase-font-family'
 const LOCALE_KEY = 'cubebase-locale'
 const SIDEBAR_COLLAPSED_KEY = 'cubebase-sidebar-collapsed'
+const STARTUP_INTRO_KEY = 'cubebase-startup-intro'
+const STARTUP_INTRO_SOUND_KEY = 'cubebase-startup-intro-sound'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
@@ -151,6 +153,13 @@ export const useSettingStore = defineStore('setting', () => {
   )
   const fontFamilyPreset = ref<FontFamilyPreset>(readStored(FONT_FAMILY_KEY, VALID_FONT_FAMILIES, 'system'))
   const locale = ref<AppLocale>(readStored(LOCALE_KEY, VALID_LOCALES, 'zh-CN'))
+  const startupIntroEnabled = ref<boolean>(
+    typeof localStorage !== 'undefined' ? localStorage.getItem(STARTUP_INTRO_KEY) !== 'false' : true
+  )
+  const startupIntroSound = ref<boolean>(
+    typeof localStorage !== 'undefined' ? localStorage.getItem(STARTUP_INTRO_SOUND_KEY) !== 'false' : true
+  )
+  const introReplayNonce = ref<number>(0)
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -341,6 +350,20 @@ export const useSettingStore = defineStore('setting', () => {
     return getBundledMoveSvg(mode, token)
   }
 
+  function setStartupIntroEnabled(enabled: boolean) {
+    startupIntroEnabled.value = enabled
+    if (typeof localStorage !== 'undefined') localStorage.setItem(STARTUP_INTRO_KEY, String(enabled))
+  }
+
+  function setStartupIntroSound(enabled: boolean) {
+    startupIntroSound.value = enabled
+    if (typeof localStorage !== 'undefined') localStorage.setItem(STARTUP_INTRO_SOUND_KEY, String(enabled))
+  }
+
+  function replayStartupIntro() {
+    introReplayNonce.value += 1
+  }
+
   return {
     themeMode,
     accentTheme,
@@ -358,6 +381,9 @@ export const useSettingStore = defineStore('setting', () => {
     formulaFontSize,
     fontFamilyPreset,
     locale,
+    startupIntroEnabled,
+    startupIntroSound,
+    introReplayNonce,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
@@ -378,6 +404,9 @@ export const useSettingStore = defineStore('setting', () => {
     setFontFamilyPreset,
     setLocale,
     toggleLocale,
+    setStartupIntroEnabled,
+    setStartupIntroSound,
+    replayStartupIntro,
     resetTypographyDefaults,
     loadLetterImages,
     saveCustomLetterImage,

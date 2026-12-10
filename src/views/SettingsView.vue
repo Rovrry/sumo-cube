@@ -371,6 +371,53 @@ async function handleResetLetterIcon(letter: string) {
             </button>
           </div>
         </div>
+
+        <!-- Hardcore Sci-Fi 3D Startup Intro Controls -->
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
+          <div>
+            <div class="text-xs font-medium" style="color: var(--text-primary)">
+              {{ isEn ? 'Sci-Fi 3D Startup Animation' : '硬核科幻 3D 启动动画' }}
+            </div>
+            <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
+              {{
+                isEn
+                  ? 'Brushed titanium cube solve & 6-petal vault box opening with volumetric core light (click or press ESC to skip)'
+                  : '暗黑钛合金魔方旋转复原 + 六面机械装甲展开盒体 + 悬停能量核心体积光（启动时点击或按 ESC 可随时跳过）'
+              }}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="intro-replay-btn"
+              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs font-medium"
+              @click="settings.replayStartupIntro()"
+            >
+              {{ isEn ? 'Replay Intro' : '重播启动动画' }}
+            </button>
+            <button
+              type="button"
+              data-testid="intro-sound-toggle"
+              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
+              @click="settings.setStartupIntroSound(!settings.startupIntroSound)"
+            >
+              {{ settings.startupIntroSound ? (isEn ? 'Intro SFX: ON' : '启动音效：开') : (isEn ? 'Intro SFX: Muted' : '启动音效：静音') }}
+            </button>
+            <button
+              type="button"
+              data-testid="intro-enabled-toggle"
+              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+              :style="
+                settings.startupIntroEnabled
+                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                  : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="settings.setStartupIntroEnabled(!settings.startupIntroEnabled)"
+            >
+              {{ settings.startupIntroEnabled ? (isEn ? 'Enabled' : '已开启') : (isEn ? 'Disabled' : '已关闭') }}
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- Typography & Font Controls -->
