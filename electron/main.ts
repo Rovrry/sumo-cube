@@ -30,7 +30,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 640,
     title: 'CubeBase Linux — 魔方公式库',
     icon: iconPath,
-    backgroundColor: '#050811',
+    backgroundColor: '#F8FAFC',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

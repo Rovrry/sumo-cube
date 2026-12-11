@@ -169,8 +169,8 @@ async function handleRestoreMissingPresets() {
   if (res.addedStates === 0 && res.addedSets === 0) {
     ui.notify(
       isEn.value
-        ? 'All official presets (2×2 Ortega/CLL + 3×3 LBL/CFOP/Roux + 4×4 Redux/Parity, 218 cases) are already complete.'
-        : '全阶官方预设（二阶 24 态 + 三阶 176 态 + 四阶 18 态，共 218 态）均已完整存在，无需补充',
+        ? 'All official presets (2×2 24 + 3×3 LBL/CFOP/Roux/ZB/COLL/WV 294 + 4×4 18, 336 cases) are already complete.'
+        : '全阶官方预设（二阶 24 态 + 三阶 294 态含 ZB/COLL/WV + 四阶 18 态，共 336 态）均已完整存在，无需补充',
       'info'
     )
   } else {
@@ -368,53 +368,6 @@ async function handleResetLetterIcon(letter: string) {
               @click="mascot.setVisible(!mascot.visible)"
             >
               {{ mascot.visible ? (isEn ? 'Visible' : '已显示') : (isEn ? 'Hidden' : '已隐藏') }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Hardcore Sci-Fi 3D Startup Intro Controls -->
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div>
-            <div class="text-xs font-medium" style="color: var(--text-primary)">
-              {{ isEn ? 'Sci-Fi 3D Startup Animation' : '硬核科幻 3D 启动动画' }}
-            </div>
-            <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
-              {{
-                isEn
-                  ? 'Multi-hue cosmic nebula, orbital zoom-in, WCA glazed 3D cube with 3 orbiting satellite mini-cubes, and 6-petal vault opening'
-                  : '多色深空科幻星云、远景旋转拉近、WCA 标准六色魔方 + 3 颗卫星小魔方公转环绕，复原后六面装甲开盒并无缝进入工作台'
-              }}
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="intro-replay-btn"
-              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs font-medium"
-              @click="settings.replayStartupIntro()"
-            >
-              {{ isEn ? 'Replay Intro' : '重播启动动画' }}
-            </button>
-            <button
-              type="button"
-              data-testid="intro-sound-toggle"
-              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
-              @click="settings.setStartupIntroSound(!settings.startupIntroSound)"
-            >
-              {{ settings.startupIntroSound ? (isEn ? 'Intro SFX: ON' : '启动音效：开') : (isEn ? 'Intro SFX: Muted' : '启动音效：静音') }}
-            </button>
-            <button
-              type="button"
-              data-testid="intro-enabled-toggle"
-              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
-              :style="
-                settings.startupIntroEnabled
-                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
-                  : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="settings.setStartupIntroEnabled(!settings.startupIntroEnabled)"
-            >
-              {{ settings.startupIntroEnabled ? (isEn ? 'Enabled' : '已开启') : (isEn ? 'Disabled' : '已关闭') }}
             </button>
           </div>
         </div>

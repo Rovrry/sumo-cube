@@ -6,13 +6,17 @@ import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 import { createSolvedCube, expandFormulaMoves, getCaseStateFromAlgorithm } from '@/core/cubeSimulator'
 import { applyMoveToCubies, buildCaseCubiesFromFormula, isCubiesSolved } from '@/core/cube3dEngine'
 
-describe('CFOP + LBL + Roux 3x3 community preset pack', () => {
-  it('contains exact module counts: 21 LBL, 41 F2L, 57 OLL, 21 PLL, and 36 Roux (176 total)', () => {
+describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
+  it('contains exact module counts: 21 LBL, 41 F2L, 57 OLL, 21 PLL, 36 Roux, 24 ZBLS, 42 ZBLL, 40 COLL, 12 WV (294 total)', () => {
     const lbl = CFOP_3X3_PRESET.modules.find((m) => m.key === 'LBL')
     const f2l = CFOP_3X3_PRESET.modules.find((m) => m.key === 'F2L')
     const oll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'OLL')
     const pll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'PLL')
     const roux = CFOP_3X3_PRESET.modules.find((m) => m.key === 'ROUX')
+    const zbls = CFOP_3X3_PRESET.modules.find((m) => m.key === 'ZBLS')
+    const zbll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'ZBLL')
+    const coll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'COLL')
+    const wv = CFOP_3X3_PRESET.modules.find((m) => m.key === 'WV')
 
     expect(lbl?.states.length).toBe(21)
     expect(lbl?.groups.length).toBe(7)
@@ -21,6 +25,12 @@ describe('CFOP + LBL + Roux 3x3 community preset pack', () => {
     expect(pll?.states.length).toBe(21)
     expect(roux?.states.length).toBe(36)
     expect(roux?.groups.length).toBe(6)
+    expect(zbls?.states.length).toBe(24)
+    expect(zbls?.folder).toBe('ZB')
+    expect(zbll?.states.length).toBe(42)
+    expect(zbll?.folder).toBe('ZB')
+    expect(coll?.states.length).toBe(40)
+    expect(wv?.states.length).toBe(12)
   })
 
   it('has unique presetKeys and codes, valid groups, valid formulas, safe SVGs, and 3D solvability for all 140 cases', () => {
@@ -62,8 +72,8 @@ describe('CFOP + LBL + Roux 3x3 community preset pack', () => {
       }
     }
 
-    expect(seenPresetKeys.size).toBe(176)
-    expect(formulaCount).toBeGreaterThanOrEqual(220)
+    expect(seenPresetKeys.size).toBe(294)
+    expect(formulaCount).toBeGreaterThanOrEqual(338)
   })
 
   it('mathematically proves every OLL and PLL primary algorithm preserves F2L and solves its layer role', () => {

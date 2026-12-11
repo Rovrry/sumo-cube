@@ -5,12 +5,16 @@ import { CFOP_F2L_STATES, F2L_GROUPS } from '@/data/presets/cfop3x3/f2l'
 import { CFOP_OLL_STATES, OLL_GROUPS } from '@/data/presets/cfop3x3/oll'
 import { CFOP_PLL_STATES, PLL_GROUPS } from '@/data/presets/cfop3x3/pll'
 import { ROUX_STATES, ROUX_GROUPS } from '@/data/presets/cfop3x3/roux'
+import { ZBLS_STATES, ZBLS_GROUPS } from '@/data/presets/cfop3x3/zbls'
+import { ZBLL_STATES, ZBLL_GROUPS } from '@/data/presets/cfop3x3/zbll'
+import { COLL_STATES, COLL_GROUPS } from '@/data/presets/cfop3x3/coll'
+import { WV_STATES, WV_GROUPS } from '@/data/presets/cfop3x3/wv'
 import { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION } from '@/data/presets/cube2x2'
 import { CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION } from '@/data/presets/cube4x4'
 
 export { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION, CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION }
 
-export const CFOP_3X3_PRESET_VERSION = '1.3.0'
+export const CFOP_3X3_PRESET_VERSION = '1.4.0'
 
 export const CFOP_3X3_PRESET: PresetPackDefinition = {
   id: 'cfop-3x3-community',
@@ -64,6 +68,44 @@ export const CFOP_3X3_PRESET: PresetPackDefinition = {
       iconSvg: generateModuleIconSvg('ROUX'),
       groups: [...ROUX_GROUPS],
       states: ROUX_STATES
+    },
+    {
+      key: 'ZBLS',
+      name: 'ZBLS',
+      desc: 'ZB 体系最后一组 F2L 控棱（24 态精选：入槽同时翻正顶层全部四棱，直通 ZBLL / COLL）',
+      color: '#0284C7',
+      folder: 'ZB',
+      iconSvg: generateModuleIconSvg('ZBLS'),
+      groups: [...ZBLS_GROUPS],
+      states: ZBLS_STATES
+    },
+    {
+      key: 'ZBLL',
+      name: 'ZBLL',
+      desc: 'ZB 体系顶层一步复原（42 态高频实战：覆盖 T / U / L / H / Pi / Sune / AS 七大形态）',
+      color: '#DB2777',
+      folder: 'ZB',
+      iconSvg: generateModuleIconSvg('ZBLL'),
+      groups: [...ZBLL_GROUPS],
+      states: ZBLL_STATES
+    },
+    {
+      key: 'COLL',
+      name: 'COLL',
+      desc: '顶层十字已好一步归正四角（40 态全覆盖，ZBLL 识别基石与 EPLL 提速利器）',
+      color: '#059669',
+      iconSvg: generateModuleIconSvg('COLL'),
+      groups: [...COLL_GROUPS],
+      states: COLL_STATES
+    },
+    {
+      key: 'WV',
+      name: 'WV (冬季变体)',
+      desc: 'Winter Variation 最后连体对入槽直接跳 OLL（12 态核心实战公式）',
+      color: '#D97706',
+      iconSvg: generateModuleIconSvg('WV'),
+      groups: [...WV_GROUPS],
+      states: WV_STATES
     }
   ]
 }

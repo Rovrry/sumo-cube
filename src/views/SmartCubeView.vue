@@ -34,10 +34,10 @@ import Cube2DNet from '@/components/smartcube/Cube2DNet.vue'
 import {
   applyMoveToCubies,
   cloneCubies,
-  projectCubiesToQuads,
   projectMoveArrows3D,
   type Cubie3D
 } from '@/core/cube3dEngine'
+import { drawMaglevCube3D } from '@/core/maglevCubeRenderer'
 import { AI_THINKING_DEPTH_OPTIONS } from '@/core/aiSolveAnalyzer'
 import { expandFormulaMoves, invertMoveToken } from '@/core/cubeSimulator'
 import { formatTimerMs } from '@/core/cubeTimer'
@@ -83,6 +83,7 @@ const baseYaw = ref(DEFAULT_YAW)
 const basePitch = ref(DEFAULT_PITCH)
 const zoom = ref(1.04)
 const showArrows = ref(true)
+const maglevXray = ref(false)
 const isDragging = ref(false)
 let dragStartX = 0
 let dragStartY = 0
@@ -241,17 +242,11 @@ function drawStageFrame(now: number): void {
 
     const isDark = settingStore.themeMode === 'dark'
 
-    const quads = projectCubiesToQuads(renderCubies, projOpts)
-    for (const q of quads) {
-      ctx.beginPath()
-      q.points.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
-      ctx.closePath()
-      ctx.fillStyle = q.fill
-      ctx.fill()
-      ctx.strokeStyle = q.stroke
-      ctx.lineWidth = q.strokeWidth
-      ctx.stroke()
-    }
+    drawMaglevCube3D(ctx, renderCubies, {
+      ...projOpts,
+      viewMode: maglevXray.value ? 'xray' : 'solid',
+      isDark
+    })
 
     if (showArrows.value && activeMoveOpt) {
       const arrows = projectMoveArrows3D(activeMoveOpt.token, projOpts)
@@ -758,6 +753,19 @@ onUnmounted(() => {
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="smartcube-maglev-xray-btn"
+                  class="h-7 px-2.5 rounded-lg border text-[11px] font-medium transition-colors"
+                  :class="
+                    maglevXray
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-muted)]'
+                  "
+                  @click="maglevXray = !maglevXray"
+                >
+                  {{ isEn ? (maglevXray ? 'MagLev X-Ray: ON' : 'MagLev X-Ray') : maglevXray ? '透视内核：开' : '透视内核' }}
+                </button>
                 <button
                   type="button"
                   class="h-7 px-2.5 rounded-lg border text-[11px] font-medium transition-colors"

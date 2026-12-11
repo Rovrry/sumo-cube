@@ -22,12 +22,12 @@ import {
   createSolvedCubies,
   easeInOutCubic,
   isReferenceOrientationAligned,
-  projectCubiesToQuads,
   projectMoveArrows3D,
   projectReferencePlane3D,
   type Cubie3D,
   type ProjectedReferenceBadge3D
 } from '@/core/cube3dEngine'
+import { drawMaglevCube3D } from '@/core/maglevCubeRenderer'
 import { useSettingStore } from '@/stores/settingStore'
 import type { Cube3dStageSize, CubeMode } from '@/types/domain'
 
@@ -68,6 +68,7 @@ const loopEnabled = ref(false)
 const showDirectionArrows = ref(true)
 const showReferencePlane = ref(true)
 const lockReferenceView = ref(false)
+const maglevXray = ref(false)
 const isPlaying = ref(false)
 const stepIndex = ref(0) // number of completed moves [0..moves.length]
 const yaw = ref(DEFAULT_YAW)
@@ -317,22 +318,11 @@ function renderCanvas() {
     }
   }
 
-  const quads = projectCubiesToQuads(cubies.value, projOpts)
-
-  for (const q of quads) {
-    ctx.beginPath()
-    ctx.moveTo(q.points[0][0], q.points[0][1])
-    for (let i = 1; i < q.points.length; i++) {
-      ctx.lineTo(q.points[i][0], q.points[i][1])
-    }
-    ctx.closePath()
-    ctx.fillStyle = q.fill
-    ctx.fill()
-    ctx.strokeStyle = q.stroke
-    ctx.lineWidth = q.strokeWidth
-    ctx.lineJoin = 'round'
-    ctx.stroke()
-  }
+  drawMaglevCube3D(ctx, cubies.value, {
+    ...projOpts,
+    viewMode: maglevXray.value ? 'xray' : 'solid',
+    isDark
+  })
 
   // Draw camera-facing Front reference viewfinder frame & F/U/R badges in front of the cube
   if (refPlane) {
@@ -735,6 +725,21 @@ defineExpose({
         >
           <Crosshair class="h-3 w-3" />
           <span>复原参考面</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="cube3d-maglev-xray-btn"
+          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          :style="
+            maglevXray
+              ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+              : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+          "
+          title="切换实机 UV 磁悬浮外观 / 半透明透视内部球轴与双斥力磁悬浮环"
+          @click="maglevXray = !maglevXray; renderCanvas()"
+        >
+          {{ maglevXray ? '透视内核：开' : '透视内核' }}
         </button>
 
         <button

@@ -276,7 +276,22 @@ const BUILTIN_ENTITY_EN: Record<string, string> = {
   '1.中心合并与 Yau 基础': '1. Last 2 Centers & Yau',
   '2.最后两组棱 (L2E)': '2. Last 2 Edges (L2E)',
   '1.OLL 单翻棱特殊': '1. OLL Edge Flip Parity',
-  '2.PLL 棱块特殊': '2. PLL Edge/Corner Parity'
+  '2.PLL 棱块特殊': '2. PLL Edge/Corner Parity',
+  'WV (冬季变体)': 'WV (Winter Variation)',
+  '1.H 十字 (4)': '1. H (4)',
+  '2.Pi 双灯 (6)': '2. Pi (6)',
+  '3.T 锤子 (6)': '3. T (6)',
+  '4.U 车头灯 (6)': '4. U (6)',
+  '5.L 领结 (6)': '5. L (6)',
+  '6.Sune 小鱼 (6)': '6. Sune (6)',
+  '7.AS 反小鱼 (6)': '7. Antisune (6)',
+  '1.连体标配控棱 (6)': '1. Joined Pair EO (6)',
+  '2.分体直入控棱 (6)': '2. Split Pair EO (6)',
+  '3.零棱全翻点控棱 (6)': '3. Dot OLL Avoid (6)',
+  '4.槽内与反手控棱 (6)': '4. In-Slot EO (6)',
+  '1.多角已正 / 入槽跳O (4)': '1. Multi-Oriented (4)',
+  '2.双角已正变体 (4)': '2. Two-Corner Oriented (4)',
+  '3.单角 / 零角跳O (4)': '3. One / Zero Oriented (4)'
 }
 
 export function localizeBuiltInLabel(raw: string, locale: AppLocale): string {

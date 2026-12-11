@@ -1,10 +1,10 @@
 import {
   applyMoveToCubies,
   createSolvedCubies,
-  projectCubiesToQuads,
   projectMoveArrows3D,
   type Cubie3D
 } from '@/core/cube3dEngine'
+import { drawMaglevCube3D } from '@/core/maglevCubeRenderer'
 import { expandFormulaMoves } from '@/core/cubeSimulator'
 import { formatTimerMs } from '@/core/cubeTimer'
 
@@ -466,21 +466,11 @@ function drawStageCubeAndGuides(
   isDark: boolean,
   showArrows: boolean
 ) {
-  const quads = projectCubiesToQuads(cubies, projOpts)
-  for (const q of quads) {
-    ctx.beginPath()
-    ctx.moveTo(q.points[0][0], q.points[0][1])
-    for (let i = 1; i < q.points.length; i++) {
-      ctx.lineTo(q.points[i][0], q.points[i][1])
-    }
-    ctx.closePath()
-    ctx.fillStyle = q.fill
-    ctx.fill()
-    ctx.strokeStyle = q.stroke
-    ctx.lineWidth = q.strokeWidth
-    ctx.lineJoin = 'round'
-    ctx.stroke()
-  }
+  drawMaglevCube3D(ctx, cubies, {
+    ...projOpts,
+    viewMode: 'solid',
+    isDark
+  })
 
   if (showArrows && projOpts.activeMove) {
     const arrows = projectMoveArrows3D(projOpts.activeMove.token, projOpts)

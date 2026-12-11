@@ -9,7 +9,6 @@ import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
-import SciFiIntroOverlay from '@/components/common/SciFiIntroOverlay.vue'
 import SmartCubeView from '@/views/SmartCubeView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
@@ -495,6 +494,9 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('button[data-testid="cube3d-ref-toggle"]').exists()).toBe(true)
     expect(wrapper.find('button[data-testid="cube3d-reset-ref-btn"]').exists()).toBe(true)
     expect(wrapper.find('button[data-testid="cube3d-lock-view-btn"]').exists()).toBe(true)
+    expect(wrapper.find('button[data-testid="cube3d-maglev-xray-btn"]').exists()).toBe(true)
+    await wrapper.find('button[data-testid="cube3d-maglev-xray-btn"]').trigger('click')
+    expect(wrapper.find('button[data-testid="cube3d-maglev-xray-btn"]').text()).toContain('开')
     expect(wrapper.text()).toContain('正面 F')
 
     // Simulate dragging away from default orientation -> drifted alert banner appears
@@ -530,9 +532,6 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="mascot-visible-toggle"]').exists()).toBe(true)
-    expect(settingsWrapper.find('[data-testid="intro-enabled-toggle"]').exists()).toBe(true)
-    expect(settingsWrapper.find('[data-testid="intro-sound-toggle"]').exists()).toBe(true)
-    expect(settingsWrapper.find('[data-testid="intro-replay-btn"]').exists()).toBe(true)
 
     // macOS Settings segmented pane filter switches visibility cleanly and restores All
     await settingsWrapper.find('button[data-testid="settings-pane-ai"]').trigger('click')
@@ -853,35 +852,5 @@ describe('UI component smoke tests', () => {
     expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(false)
 
     overlayWrapper.unmount()
-  })
-
-  it('SciFiIntroOverlay boots when enabled, supports skip via button or ESC, respects disabled toggle, and replays on demand', async () => {
-    localStorage.clear()
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const settings = useSettingStore()
-    expect(settings.startupIntroEnabled).toBe(true)
-
-    const wrapper = mount(SciFiIntroOverlay, { global: { plugins: [pinia] } })
-    await flushPromises()
-    expect(wrapper.find('[data-testid="scifi-intro-overlay"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="scifi-intro-telemetry"]').text()).toContain('PHASE 01')
-
-    // Click Skip dismisses intro immediately
-    await wrapper.find('button[data-testid="intro-skip-btn"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="scifi-intro-overlay"]').exists()).toBe(false)
-
-    // Replay from Settings re-launches intro even if startupIntroEnabled is toggled off, and ESC skips it
-    settings.setStartupIntroEnabled(false)
-    settings.replayStartupIntro()
-    await flushPromises()
-    expect(wrapper.find('[data-testid="scifi-intro-overlay"]').exists()).toBe(true)
-
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }))
-    await flushPromises()
-    expect(wrapper.find('[data-testid="scifi-intro-overlay"]').exists()).toBe(false)
-
-    wrapper.unmount()
   })
 })
