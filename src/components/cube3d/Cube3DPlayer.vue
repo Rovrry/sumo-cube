@@ -29,6 +29,7 @@ import {
   type ProjectedReferenceBadge3D
 } from '@/core/cube3dEngine'
 import { drawMaglevCube3D, type MaglevFocusKind } from '@/core/maglevCubeRenderer'
+import { getStageGoalMeta, type CubeStageMask } from '@/core/cubeStageMask'
 import {
   quatApplyScreenTrackballDrag,
   quatFromYawPitchRoll,
@@ -47,6 +48,8 @@ const props = withDefaults(
     title?: string
     /** Active library module name (used for smart recognition spotlight focus mask) */
     moduleName?: string
+    /** True cubie-identity stage mask for current case (masks irrelevant pieces as matte gray by default) */
+    stageMask?: CubeStageMask
     /** Beginner LBL Step 1 (Cross-on-Top): flips the palette upside down so chosen Bottom color sits ON TOP */
     crossOnTop?: boolean
     /** Beginner LBL Step 1 Daisy mode hint */
@@ -56,6 +59,7 @@ const props = withDefaults(
     isScramble: false,
     title: '',
     moduleName: '',
+    stageMask: 'full',
     crossOnTop: false,
     daisyMode: false
   }
@@ -87,19 +91,15 @@ const palette = computed(() =>
   props.crossOnTop ? flipPaletteUpsideDown(basePalette.value) : basePalette.value
 )
 
-const activeFocusKind = computed<MaglevFocusKind>(() => {
-  if (!settings.formulaFocusMask) return 'none'
-  const mod = (props.moduleName || '').toUpperCase()
-  if (mod.includes('OLL') && !mod.includes('COLL')) return 'oll'
-  if (mod.includes('WV') || mod.includes('ZBLS')) return 'oll'
-  if (mod.includes('PLL') || mod.includes('ZBLL') || mod.includes('COLL') || mod.includes('CLL') || mod.includes('ORTEGA')) {
-    return 'll'
-  }
-  if (mod.includes('F2L') || mod.includes('层先') || mod.includes('LBL') || mod.includes('ROUX') || mod.includes('桥式')) {
-    return 'f2l'
-  }
-  return 'll'
-})
+const effectiveStageMask = computed<CubeStageMask>(() =>
+  settings.formulaFocusMask ? props.stageMask : 'full'
+)
+const stageGoalMeta = computed(() => getStageGoalMeta(effectiveStageMask.value))
+const isStageGoalReached = computed(
+  () => !startFromSolved.value && moves.value.length > 0 && stepIndex.value >= moves.value.length && !activeAnim.value
+)
+
+const activeFocusKind = computed<MaglevFocusKind>(() => 'none')
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const stageWrapRef = ref<HTMLDivElement | null>(null)
@@ -362,6 +362,7 @@ function renderCanvas() {
   drawMaglevCube3D(ctx, cubies.value, {
     ...projOpts,
     viewMode: maglevXray.value ? 'xray' : 'solid',
+    stageMask: effectiveStageMask.value,
     focusKind: activeFocusKind.value,
     isDark
   })
@@ -682,6 +683,7 @@ watch(
     settings.formulaFrontColor,
     settings.formulaFocusMask,
     props.moduleName,
+    props.stageMask,
     props.crossOnTop,
     props.daisyMode
   ],
@@ -795,10 +797,22 @@ defineExpose({
               ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
               : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
           "
-          :title="isEn ? 'Spotlight key recognition pieces and softly dim irrelevant layers' : '关键块聚焦：淡化无关色块，换底色时一眼看清当前阶段核心形状'"
+          :title="
+            isEn
+              ? 'Stage Masking: masks pieces irrelevant to the current step in matte gray (click to inspect all 6 colors)'
+              : '阶段遮罩：自动灰化当前层无关色块，消除干扰与全魔方复原误导（点击可切换全彩模式）'
+          "
           @click="settings.toggleFormulaFocusMask()"
         >
-          {{ isEn ? (settings.formulaFocusMask ? 'Focus: ON' : 'Key Focus') : settings.formulaFocusMask ? '关键块聚焦：开' : '关键块聚焦' }}
+          {{
+            isEn
+              ? settings.formulaFocusMask
+                ? 'Stage Mask: ON'
+                : 'Full Colors'
+              : settings.formulaFocusMask
+                ? '阶段遮罩：开'
+                : '全彩模式'
+          }}
         </button>
 
         <button
@@ -949,13 +963,32 @@ defineExpose({
           </span>
         </div>
 
+        <div class="pointer-events-none absolute right-2.5 top-2 flex flex-col items-end gap-1">
+          <div
+            class="cb-glass-pill rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold"
+            style="color: var(--accent)"
+          >
+            <span v-if="activeAnim">执行中：{{ activeAnim.token }}</span>
+            <span v-else-if="moves.length > 0">{{ stepIndex }} / {{ moves.length }} 步</span>
+            <span v-else>就绪</span>
+          </div>
+          <div
+            v-if="effectiveStageMask !== 'full'"
+            data-testid="cube3d-stage-scope-pill"
+            class="cb-glass-pill rounded-md px-2 py-0.5 text-[10px] font-medium"
+            style="color: var(--text-secondary)"
+          >
+            {{ isEn ? stageGoalMeta.shortEn : stageGoalMeta.shortZh }}
+          </div>
+        </div>
+
+        <!-- Stage Completion Goal Banner (clarifies exact step goal reached instead of implying full cube solve) -->
         <div
-          class="cb-glass-pill pointer-events-none absolute right-2.5 top-2 rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold"
-          style="color: var(--accent)"
+          v-if="isStageGoalReached"
+          data-testid="cube3d-stage-goal-badge"
+          class="pointer-events-none absolute left-1/2 top-11 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-700 shadow-sm dark:text-emerald-300"
         >
-          <span v-if="activeAnim">执行中：{{ activeAnim.token }}</span>
-          <span v-else-if="moves.length > 0">{{ stepIndex }} / {{ moves.length }} 步</span>
-          <span v-else>就绪</span>
+          ✓ {{ isEn ? `Step Goal: ${stageGoalMeta.en}` : `本步达成：${stageGoalMeta.zh}` }}
         </div>
 
         <!-- Bottom-Left Orientation Alignment Status / One-Click Reset Reference Banner -->

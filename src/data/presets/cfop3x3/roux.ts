@@ -1,9 +1,11 @@
 import type { PresetStateSeed } from '@/types/domain'
 import {
-  generateF2lSvgFromAlg,
   generateOllSvgFromAlg,
-  generatePllSvgFromAlg
+  generatePllSvgFromAlg,
+  generateStagedIsoSvgFromAlg,
+  generateStagedTopSvgFromAlg
 } from '@/core/cfopSvgGenerator'
+import { resolveStageMaskForCase } from '@/core/cubeStageMask'
 
 export const ROUX_GROUPS = [
   '1.建桥核心 (FB/SB)',
@@ -432,9 +434,13 @@ const RAW_ROUX_CASES: RawRouxCase[] = [
 
 function buildRouxSvg(item: RawRouxCase): string {
   const primary = item.formulas[0].content
+  const stage = resolveStageMaskForCase({ code: item.code, moduleName: '桥式 (Roux)' })
+  if (stage === 'roux-cmll') {
+    return generateStagedTopSvgFromAlg(primary, 'roux-cmll', item.arrows ?? [])
+  }
   if (item.diagram === 'oll') return generateOllSvgFromAlg(primary)
   if (item.diagram === 'pll') return generatePllSvgFromAlg(primary, item.arrows ?? [])
-  return generateF2lSvgFromAlg(primary)
+  return generateStagedIsoSvgFromAlg(primary, stage)
 }
 
 export const ROUX_STATES: PresetStateSeed[] = RAW_ROUX_CASES.map((item) => ({

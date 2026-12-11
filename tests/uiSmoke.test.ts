@@ -889,17 +889,22 @@ describe('UI component smoke tests', () => {
     expect(remappedSrc).toContain('#22C55E')
     expect(remappedSrc).toContain('#3B82F6')
 
-    // Cube3DPlayer reflects active bottom/top/front colors & allows toggling Key Focus mask
+    // Cube3DPlayer defaults to Stage Mask ON & allows toggling between Stage Mask and Full Colors
     const cubeWrapper = mount(Cube3DPlayer, {
       props: {
         formula: "R U R' U'",
         mode: '3x3',
-        moduleName: 'OLL'
+        moduleName: 'OLL',
+        stageMask: 'oll'
       },
       global: { plugins: [pinia] }
     })
+    expect(settings.formulaFocusMask).toBe(true)
     expect(cubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('底面 D 蓝')
     expect(cubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('顶面 U 绿')
+    expect(cubeWrapper.find('[data-testid="cube3d-stage-scope-pill"]').text()).toContain('前两层+顶色')
+    await cubeWrapper.find('button[data-testid="cube3d-focus-toggle"]').trigger('click')
+    expect(settings.formulaFocusMask).toBe(false)
     await cubeWrapper.find('button[data-testid="cube3d-focus-toggle"]').trigger('click')
     expect(settings.formulaFocusMask).toBe(true)
 
@@ -1000,17 +1005,26 @@ describe('UI component smoke tests', () => {
     expect(wsWrapper.find('[data-testid="state-card-legend"]').classes()).toContain('h-16')
 
     // Cross-on-Top mode in Cube3DPlayer flips active Bottom color onto TOP for LBL Step 1 novices
+    // and displays the exact stage goal completion badge (not "cube solved") on the final step
     const crossCubeWrapper = mount(Cube3DPlayer, {
       props: {
         formula: "F U' R U",
         mode: '3x3',
         moduleName: '层先法',
+        stageMask: 'cross-top',
         crossOnTop: true
       },
       global: { plugins: [pinia] }
     })
     expect(crossCubeWrapper.find('[data-testid="cube3d-cross-guide-banner"]').text()).toContain('底色朝上')
     expect(crossCubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('顶面 U 白')
+    expect(crossCubeWrapper.find('[data-testid="cube3d-stage-scope-pill"]').text()).toContain('仅显示底面十字')
+    // Jump to final step (step 4 of 4) -> displays exact Step Goal badge instead of implying full solve
+    const chips = crossCubeWrapper.findAll('[data-testid="cube3d-step-chip"]')
+    await chips[chips.length - 1].trigger('click')
+    await flushPromises()
+    expect(crossCubeWrapper.find('[data-testid="cube3d-stage-goal-badge"]').text()).toContain('底面十字已达成')
+
     settings.setFormulaBottomColor('blue')
     await flushPromises()
     expect(crossCubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('顶面 U 蓝')

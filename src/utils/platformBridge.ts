@@ -14,7 +14,7 @@ import type {
   PhoneGyroPacket
 } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '1.9.0'
+const WEB_FALLBACK_VERSION = '1.10.0'
 
 const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
   enabled: false,

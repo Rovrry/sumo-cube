@@ -1,4 +1,4 @@
-import { generateNxnIsoSvgFromAlg } from '@/core/cfopSvgGenerator'
+import { generateStagedIsoSvgFromAlg } from '@/core/cfopSvgGenerator'
 import type { PresetStateSeed } from '@/types/domain'
 
 export const WV_GROUPS = [
@@ -141,6 +141,6 @@ export const WV_STATES: PresetStateSeed[] = RAW_WV_CASES.map((c) => ({
   name: c.name,
   desc: c.desc,
   group: c.group,
-  imageSvg: generateNxnIsoSvgFromAlg(3, c.alg),
+  imageSvg: generateStagedIsoSvgFromAlg(c.alg, 'oll'),
   formulas: [{ content: c.alg, hand: 'middle', remark: c.remark }]
 }))

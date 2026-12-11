@@ -271,6 +271,28 @@ export function applyMoveToCubies(cubies: Cubie3D[], token: string, size: 2 | 3 
 }
 
 /**
+ * Normalizes whole-cube rotation on 3x3 Cubie3D state so the Down center ('0_-1_0') sits at (0,-1,0)
+ * and the Front center ('0_0_1') sits at (0,0,1), while preserving every cubie's permanent home `id`.
+ */
+export function normalizeCubiesOrientation(cubies: Cubie3D[]): Cubie3D[] {
+  let state = cloneCubies(cubies)
+  const dCenter = state.find((c) => c.id === '0_-1_0')
+  if (dCenter) {
+    if (dCenter.y === 1) state = applyMoveToCubies(state, 'x2', 3)
+    else if (dCenter.z === 1) state = applyMoveToCubies(state, "x'", 3)
+    else if (dCenter.z === -1) state = applyMoveToCubies(state, 'x', 3)
+    else if (dCenter.x === 1) state = applyMoveToCubies(state, 'z', 3)
+    else if (dCenter.x === -1) state = applyMoveToCubies(state, "z'", 3)
+  }
+  for (let i = 0; i < 4; i++) {
+    const fCenter = state.find((c) => c.id === '0_0_1')
+    if (!fCenter || (fCenter.z === 1 && fCenter.x === 0 && fCenter.y === 0)) break
+    state = applyMoveToCubies(state, 'y', 3)
+  }
+  return state
+}
+
+/**
  * Returns the initial pre-algorithm case state (inverse of formula applied to solved cube)
  * so playing the formula forward solves the cube step-by-step.
  */

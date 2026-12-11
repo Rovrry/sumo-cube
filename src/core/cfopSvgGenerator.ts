@@ -5,6 +5,13 @@ import {
   type FaceColor
 } from '@/core/cubeSimulator'
 import {
+  buildCaseCubiesFromFormula,
+  normalizeCubiesOrientation,
+  type Cubie3D,
+  type FaceDirKey
+} from '@/core/cube3dEngine'
+import { isStickerVisibleInStage, type CubeStageMask } from '@/core/cubeStageMask'
+import {
   extractNxnFaceGrids,
   getNxnCaseStateFromAlgorithm,
   type NxnSize
@@ -16,6 +23,7 @@ import template4x4Top from '@/assets/legend-templates/4x4/4x4-top.svg?raw'
 
 const GRAY_STICKER = '#CBD5E1'
 const DARK_STICKER = '#475569'
+const STAGE_MASK_GRAY = '#525E70'
 const STROKE_COLOR = '#1E293B'
 
 /**
@@ -166,76 +174,12 @@ function polyStr(pts: Array<[number, number]>): string {
   return pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
 }
 
-function f2lColorForSticker(
-  state: FaceColor[],
-  stickerIndex: number,
-  isTargetSlot: boolean
-): string {
-  const c = state[stickerIndex]
-  // Highlight White (D), Green (F), Red (R) belonging to the FR slot or target pieces; mute U yellow & solved other slots gently
-  if (isTargetSlot) return FACE_HEX[c]
-  if (c === 'U') return '#94A3B8'
-  return FACE_HEX[c]
-}
-
 /**
  * Generate a crisp 3x3 isometric F2L SVG directly from the primary algorithm.
- * Emphasizes the Front (Green) + Right (Red) + Top (U) view for the FR slot.
+ * Uses true cubie-identity stage masking so all 8 irrelevant top-layer pieces stay matte slate gray.
  */
 export function generateF2lSvgFromAlg(algorithm: string): string {
-  const s = getCaseStateFromAlgorithm(algorithm)
-  const polys: string[] = []
-
-  // U face: f in [0..2] (back->front), r in [0..2] (left->right)
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const idx = row * 3 + col
-      const p0 = isoPoint(0, row, col)
-      const p1 = isoPoint(0, row, col + 1)
-      const p2 = isoPoint(0, row + 1, col + 1)
-      const p3 = isoPoint(0, row + 1, col)
-      const c = s[idx]
-      const fill = c === 'U' ? '#94A3B8' : FACE_HEX[c]
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${idx}"/>`
-      )
-    }
-  }
-
-  // F face (left-front visible face): u in [0..2] (top->bottom), col in [0..2] (left->right)
-  for (let u = 0; u < 3; u++) {
-    for (let col = 0; col < 3; col++) {
-      const idx = 18 + u * 3 + col
-      const p0 = isoPoint(u, 3, col)
-      const p1 = isoPoint(u, 3, col + 1)
-      const p2 = isoPoint(u + 1, 3, col + 1)
-      const p3 = isoPoint(u + 1, 3, col)
-      const isTarget = col === 2 && u >= 1
-      const fill = f2lColorForSticker(s, idx, isTarget)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${u * 3 + col}"/>`
-      )
-    }
-  }
-
-  // R face (right-front visible face): u in [0..2] (top->bottom), col in [0..2] (front->back)
-  for (let u = 0; u < 3; u++) {
-    for (let col = 0; col < 3; col++) {
-      const idx = 9 + u * 3 + col
-      const fCoord = 3 - col
-      const p0 = isoPoint(u, fCoord, 3)
-      const p1 = isoPoint(u, fCoord - 1, 3)
-      const p2 = isoPoint(u + 1, fCoord - 1, 3)
-      const p3 = isoPoint(u + 1, fCoord, 3)
-      const isTarget = col === 0 && u >= 1
-      const fill = f2lColorForSticker(s, idx, isTarget)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${u * 3 + col}"/>`
-      )
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+  return generateStagedIsoSvgFromAlg(algorithm, 'f2l')
 }
 
 // Exact z2 upside-down canonical WCA hex map (Cross color White on Top U, Green on Front F, Red on Right R)
@@ -249,125 +193,184 @@ const CROSS_ON_TOP_CANONICAL_HEX: Record<FaceColor, string> = {
   L: FACE_HEX.R  // #F97316 Orange (left of Green when White is on top)
 }
 
-const CROSS_MUTED_CORNER = '#94A3B8'
+function buildCubieLookup(algorithm: string): Map<string, Cubie3D> {
+  const normalized = normalizeCubiesOrientation(buildCaseCubiesFromFormula(algorithm, 3))
+  const byCoord = new Map<string, Cubie3D>()
+  for (const c of normalized) {
+    byCoord.set(`${Math.round(c.x)},${Math.round(c.y)},${Math.round(c.z)}`, c)
+  }
+  return byCoord
+}
 
-function isEdgeOrCenterCell(localIdx: number): boolean {
-  return localIdx === 1 || localIdx === 3 || localIdx === 4 || localIdx === 5 || localIdx === 7
+function pickStagedCellFill(
+  byCoord: Map<string, Cubie3D>,
+  x: number,
+  y: number,
+  z: number,
+  dir: FaceDirKey,
+  stage: CubeStageMask,
+  hexMap: Record<FaceColor, string>
+): string {
+  const cubie = byCoord.get(`${x},${y},${z}`)
+  const color = cubie?.stickers[dir]
+  if (!cubie || !color) return STAGE_MASK_GRAY
+  if (!isStickerVisibleInStage(cubie.id, color, stage, 3)) return STAGE_MASK_GRAY
+  return hexMap[color]
+}
+
+/**
+ * Generates an exact 3x3 isometric (U + F + R) SVG using true cubie-identity stage masking
+ * so 2D formula cards match the 3D MagLev cube 1:1 (only pieces belonging to `stage` are colored;
+ * all irrelevant pieces are rendered in matte slate gray #525E70).
+ */
+export function generateStagedIsoSvgFromAlg(algorithm: string, stage: CubeStageMask): string {
+  const byCoord = buildCubieLookup(algorithm)
+  const hexMap = stage === 'cross-top' ? CROSS_ON_TOP_CANONICAL_HEX : FACE_HEX
+  const polys: string[] = []
+
+  // U face (+y): row back->front (z: -1..1), col left->right (x: -1..1)
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const p0 = isoPoint(0, row, col)
+      const p1 = isoPoint(0, row, col + 1)
+      const p2 = isoPoint(0, row + 1, col + 1)
+      const p3 = isoPoint(0, row + 1, col)
+      const fill = pickStagedCellFill(byCoord, col - 1, 1, row - 1, 'py', stage, hexMap)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${row * 3 + col}"/>`
+      )
+    }
+  }
+
+  // F face (+z): u top->bottom (y: 1..-1), col left->right (x: -1..1)
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const p0 = isoPoint(u, 3, col)
+      const p1 = isoPoint(u, 3, col + 1)
+      const p2 = isoPoint(u + 1, 3, col + 1)
+      const p3 = isoPoint(u + 1, 3, col)
+      const fill = pickStagedCellFill(byCoord, col - 1, 1 - u, 1, 'pz', stage, hexMap)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${u * 3 + col}"/>`
+      )
+    }
+  }
+
+  // R face (+x): u top->bottom (y: 1..-1), col front->back (z: 1..-1)
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const fCoord = 3 - col
+      const p0 = isoPoint(u, fCoord, 3)
+      const p1 = isoPoint(u, fCoord - 1, 3)
+      const p2 = isoPoint(u + 1, fCoord - 1, 3)
+      const p3 = isoPoint(u + 1, fCoord, 3)
+      const fill = pickStagedCellFill(byCoord, 1, 1 - u, 1 - col, 'px', stage, hexMap)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${u * 3 + col}"/>`
+      )
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+}
+
+/**
+ * Generates an exact 3x3 top-view SVG (U 3x3 + 12 side bars + optional permutation arrows)
+ * with true cubie-identity stage masking:
+ * - 'eo-cross' (LBL Step 4): masks all 4 top corners & their side bars so only the edge cross shape shows
+ * - 'oll' (LBL Step 5 / OLL): highlights 'U' stickers only
+ * - 'corners-perm' (LBL Step 6 / COLL): keeps top yellow + 8 corner side headlights vivid, masks 4 edge side bars
+ * - 'roux-cmll': keeps 4 top corners & center vivid, masks 4 top edges (LSE)
+ */
+export function generateStagedTopSvgFromAlg(
+  algorithm: string,
+  stage: CubeStageMask,
+  arrows?: Array<[number, number, boolean?]>
+): string {
+  const byCoord = buildCubieLookup(algorithm)
+  const uTiles: string[] = []
+
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      const idx = r * 3 + c
+      const x = 18 + c * 28
+      const y = 18 + r * 28
+      const fill = pickStagedCellFill(byCoord, c - 1, 1, r - 1, 'py', stage, FACE_HEX)
+      uTiles.push(
+        `<rect x="${x}" y="${y}" width="26" height="26" rx="4" fill="${fill}" stroke="${STROKE_COLOR}" stroke-width="1.8" data-cell="U${idx}"/>`
+      )
+    }
+  }
+
+  const sideBars: string[] = []
+  for (let i = 0; i < 3; i++) {
+    // Top edge = B face top row (x: -1, 0, 1; y: 1; z: -1; dir: nz)
+    const fillTop = pickStagedCellFill(byCoord, i - 1, 1, -1, 'nz', stage, FACE_HEX)
+    sideBars.push(
+      `<rect x="${20 + i * 28}" y="7" width="22" height="7" rx="2.5" fill="${fillTop}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="BT${i}"/>`
+    )
+    // Bottom edge = F face top row (x: -1, 0, 1; y: 1; z: 1; dir: pz)
+    const fillBottom = pickStagedCellFill(byCoord, i - 1, 1, 1, 'pz', stage, FACE_HEX)
+    sideBars.push(
+      `<rect x="${20 + i * 28}" y="106" width="22" height="7" rx="2.5" fill="${fillBottom}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="FT${i}"/>`
+    )
+    // Left edge = L face top row (x: -1; y: 1; z: -1, 0, 1; dir: nx)
+    const fillLeft = pickStagedCellFill(byCoord, -1, 1, i - 1, 'nx', stage, FACE_HEX)
+    sideBars.push(
+      `<rect x="7" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${fillLeft}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="LT${i}"/>`
+    )
+    // Right edge = R face top row (x: 1; y: 1; z: -1, 0, 1; dir: px)
+    const fillRight = pickStagedCellFill(byCoord, 1, 1, i - 1, 'px', stage, FACE_HEX)
+    sideBars.push(
+      `<rect x="106" y="${20 + i * 28}" width="7" height="22" rx="2.5" fill="${fillRight}" stroke="${STROKE_COLOR}" stroke-width="1.2" data-cell="RT${i}"/>`
+    )
+  }
+
+  let defs = ''
+  let arrowEls = ''
+  if (arrows && arrows.length > 0) {
+    const centerOf = (cell: number): [number, number] => {
+      const r = Math.floor(cell / 3)
+      const c = cell % 3
+      return [31 + c * 28, 31 + r * 28]
+    }
+    defs = `<defs><marker id="pll-arrow-end" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto"><path d="M0,0.6 L5.2,3 L0,5.4 Z" fill="#0F172A"/></marker><marker id="pll-arrow-start" markerWidth="6" markerHeight="6" refX="1.5" refY="3" orient="auto"><path d="M6,0.6 L0.8,3 L6,5.4 Z" fill="#0F172A"/></marker></defs>`
+    arrowEls = arrows
+      .map(([from, to, bidir]) => {
+        const [x1, y1] = centerOf(from)
+        const [x2, y2] = centerOf(to)
+        const dx = x2 - x1
+        const dy = y2 - y1
+        const len = Math.hypot(dx, dy) || 1
+        const padStart = bidir ? 7 : 5
+        const padEnd = 8
+        const sx = (x1 + (dx / len) * padStart).toFixed(1)
+        const sy = (y1 + (dy / len) * padStart).toFixed(1)
+        const ex = (x2 - (dx / len) * padEnd).toFixed(1)
+        const ey = (y2 - (dy / len) * padEnd).toFixed(1)
+        const markerStart = bidir ? ' marker-start="url(#pll-arrow-start)"' : ''
+        return `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#0F172A" stroke-width="3.2" stroke-linecap="round"${markerStart} marker-end="url(#pll-arrow-end)"/>`
+      })
+      .join('')
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${defs}${sideBars.join('')}${uTiles.join('')}${arrowEls}</svg>`
 }
 
 /**
  * Generates an isometric 3x3 SVG for Beginner LBL Step 1 (Cross-on-Top):
- * The Cross face sits ON TOP (+Y) in canonical bottom hex (#F8FAFC) with unrelated corners softly muted,
- * so novices immediately spot the cross center, solved cross petals, and the edge being moved.
+ * Only 6 centers + 4 Top-face cross edges are colored; all corners and non-cross edges stay matte gray.
  */
 export function generateCrossOnTopSvgFromAlg(algorithm: string): string {
-  const s = getCaseStateFromAlgorithm(algorithm)
-  const polys: string[] = []
-
-  const pickColor = (faceIdx: number, localIdx: number): string => {
-    const col = s[faceIdx]
-    if (!isEdgeOrCenterCell(localIdx)) return CROSS_MUTED_CORNER
-    return CROSS_ON_TOP_CANONICAL_HEX[col]
-  }
-
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const local = row * 3 + col
-      const p0 = isoPoint(0, row, col)
-      const p1 = isoPoint(0, row, col + 1)
-      const p2 = isoPoint(0, row + 1, col + 1)
-      const p3 = isoPoint(0, row + 1, col)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${local}"/>`
-      )
-    }
-  }
-
-  for (let u = 0; u < 3; u++) {
-    for (let col = 0; col < 3; col++) {
-      const local = u * 3 + col
-      const p0 = isoPoint(u, 3, col)
-      const p1 = isoPoint(u, 3, col + 1)
-      const p2 = isoPoint(u + 1, 3, col + 1)
-      const p3 = isoPoint(u + 1, 3, col)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(18 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${local}"/>`
-      )
-    }
-  }
-
-  for (let u = 0; u < 3; u++) {
-    for (let col = 0; col < 3; col++) {
-      const local = u * 3 + col
-      const fCoord = 3 - col
-      const p0 = isoPoint(u, fCoord, 3)
-      const p1 = isoPoint(u, fCoord - 1, 3)
-      const p2 = isoPoint(u + 1, fCoord - 1, 3)
-      const p3 = isoPoint(u + 1, fCoord, 3)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(9 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${local}"/>`
-      )
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+  return generateStagedIsoSvgFromAlg(algorithm, 'cross-top')
 }
 
 /**
  * Generates an isometric 3x3 SVG for the Beginner Daisy Method (小花法):
- * Top center shows Yellow (opposite color) vividly with White cross petal(s) aligned above Front center.
+ * Only 6 centers + 4 Bottom-face cross edges (White petals) are colored; all other pieces stay matte gray.
  */
 export function generateDaisySvgFromAlg(algorithm: string): string {
-  const s = getCaseStateFromAlgorithm(algorithm)
-  const polys: string[] = []
-
-  const pickColor = (faceIdx: number, localIdx: number): string => {
-    const col = s[faceIdx]
-    if (!isEdgeOrCenterCell(localIdx)) return CROSS_MUTED_CORNER
-    return FACE_HEX[col]
-  }
-
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const local = row * 3 + col
-      const p0 = isoPoint(0, row, col)
-      const p1 = isoPoint(0, row, col + 1)
-      const p2 = isoPoint(0, row + 1, col + 1)
-      const p3 = isoPoint(0, row + 1, col)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${local}"/>`
-      )
-    }
-  }
-
-  for (let u = 0; u < 3; u++) {
-    for (let col = 0; col < 3; col++) {
-      const local = u * 3 + col
-      const p0 = isoPoint(u, 3, col)
-      const p1 = isoPoint(u, 3, col + 1)
-      const p2 = isoPoint(u + 1, 3, col + 1)
-      const p3 = isoPoint(u + 1, 3, col)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(18 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${local}"/>`
-      )
-    }
-  }
-
-  for (let u = 0; u < 3; u++) {
-    for (let col = 0; col < 3; col++) {
-      const local = u * 3 + col
-      const fCoord = 3 - col
-      const p0 = isoPoint(u, fCoord, 3)
-      const p1 = isoPoint(u, fCoord - 1, 3)
-      const p2 = isoPoint(u + 1, fCoord - 1, 3)
-      const p3 = isoPoint(u + 1, fCoord, 3)
-      polys.push(
-        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(9 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${local}"/>`
-      )
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+  return generateStagedIsoSvgFromAlg(algorithm, 'cross-daisy')
 }
 
 function isoPointN(n: NxnSize, u: number, f: number, r: number): [number, number] {

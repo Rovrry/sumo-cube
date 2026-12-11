@@ -355,11 +355,11 @@ async function handleResetLetterIcon(letter: string) {
               {{
                 isEn
                   ? settings.formulaFocusMask
-                    ? 'Key Piece Focus: ON'
-                    : 'Key Piece Focus: OFF'
+                    ? 'Stage Gray Mask: ON'
+                    : 'Stage Gray Mask: OFF (Full)'
                   : settings.formulaFocusMask
-                    ? '3D 关键块聚焦：开'
-                    : '3D 关键块聚焦：关'
+                    ? '阶段灰块遮罩：开'
+                    : '阶段灰块遮罩：关（全彩）'
               }}
             </button>
           </div>

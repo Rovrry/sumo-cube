@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2, X } from 'lucide-vue-next'
 import { isCrossOnTopCase, isDaisyCrossCase, remapColorTermsInText } from '@/core/cubeColorScheme'
+import { resolveStageMaskForCase } from '@/core/cubeStageMask'
 import { useI18n } from '@/i18n'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -48,6 +49,14 @@ const currentModule = computed(() =>
 )
 const currentState = computed(() =>
   library.states.find((s) => s.id === library.selectedStateId) ?? null
+)
+const currentStageMask = computed(() =>
+  resolveStageMaskForCase({
+    code: currentState.value?.code,
+    presetKey: currentState.value?.presetKey,
+    moduleName: currentModule.value?.name,
+    mode: library.activeMode
+  })
 )
 const displayCurrentDesc = computed(() =>
   currentState.value?.desc
@@ -424,6 +433,7 @@ async function dropFormula(targetId: number) {
         :is-scramble="effective3dIsScramble"
         :title="effective3dTitle"
         :module-name="currentModule?.name"
+        :stage-mask="currentStageMask"
         :cross-on-top="isCrossOnTopCase(currentState)"
         :daisy-mode="isDaisyCrossCase(currentState)"
         @step-change="active3dStepIndex = $event"

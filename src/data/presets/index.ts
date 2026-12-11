@@ -14,7 +14,7 @@ import { CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION } from '@/data/presets/cube4x4
 
 export { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION, CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION }
 
-export const CFOP_3X3_PRESET_VERSION = '1.5.0'
+export const CFOP_3X3_PRESET_VERSION = '1.6.0'
 
 export const CFOP_3X3_PRESET: PresetPackDefinition = {
   id: 'cfop-3x3-community',

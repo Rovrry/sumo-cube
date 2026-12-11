@@ -1,4 +1,4 @@
-import { generateNxnTopSvgFromAlg } from '@/core/cfopSvgGenerator'
+import { generateStagedTopSvgFromAlg } from '@/core/cfopSvgGenerator'
 import type { PresetStateSeed } from '@/types/domain'
 
 export const COLL_GROUPS = [
@@ -406,7 +406,7 @@ export const COLL_STATES: PresetStateSeed[] = RAW_COLL_CASES.map((c) => ({
   name: c.name,
   desc: c.desc,
   group: c.group,
-  imageSvg: generateNxnTopSvgFromAlg(3, c.alg),
+  imageSvg: generateStagedTopSvgFromAlg(c.alg, 'corners-perm'),
   formulas: [
     { content: c.alg, hand: 'middle', remark: c.remark },
     ...(c.altAlg ? [{ content: c.altAlg, hand: 'middle' as const, remark: c.altRemark ?? '备用手法' }] : [])

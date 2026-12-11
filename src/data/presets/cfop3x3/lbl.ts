@@ -2,10 +2,12 @@ import type { PresetStateSeed } from '@/types/domain'
 import {
   generateCrossOnTopSvgFromAlg,
   generateDaisySvgFromAlg,
-  generateF2lSvgFromAlg,
   generateOllSvgFromAlg,
-  generatePllSvgFromAlg
+  generatePllSvgFromAlg,
+  generateStagedIsoSvgFromAlg,
+  generateStagedTopSvgFromAlg
 } from '@/core/cfopSvgGenerator'
+import { resolveStageMaskForCase } from '@/core/cubeStageMask'
 
 export const LBL_GROUPS = [
   '1.底面十字',
@@ -404,16 +406,21 @@ export const LBL_LEGACY_BUILT_IN_FORMULAS: ReadonlySet<string> = new Set([
 
 export const CFOP_LBL_STATES: PresetStateSeed[] = RAW_LBL_CASES.map((item) => {
   const primary = item.formulas[0].content
+  const stage = resolveStageMaskForCase({ code: item.code, moduleName: '层先法' })
   const imageSvg =
     item.diagram === 'crossTop'
       ? generateCrossOnTopSvgFromAlg(primary)
       : item.diagram === 'daisy'
         ? generateDaisySvgFromAlg(primary)
         : item.diagram === 'oll'
-          ? generateOllSvgFromAlg(primary)
+          ? stage === 'eo-cross'
+            ? generateStagedTopSvgFromAlg(primary, 'eo-cross')
+            : generateOllSvgFromAlg(primary)
           : item.diagram === 'pll'
-            ? generatePllSvgFromAlg(primary, item.arrows ?? [])
-            : generateF2lSvgFromAlg(primary)
+            ? stage === 'corners-perm'
+              ? generateStagedTopSvgFromAlg(primary, 'corners-perm', item.arrows ?? [])
+              : generatePllSvgFromAlg(primary, item.arrows ?? [])
+            : generateStagedIsoSvgFromAlg(primary, stage)
 
   return {
     presetKey: `cfop3x3:${item.code}`,

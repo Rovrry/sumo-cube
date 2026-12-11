@@ -1,5 +1,6 @@
 import { parseMoveFor3D, type Cubie3D, type FaceDirKey, type ProjectOptions, type Vec3 } from '@/core/cube3dEngine'
 import { FACE_HEX, type FaceColor } from '@/core/cubeSimulator'
+import { isStickerVisibleInStage, type CubeStageMask } from '@/core/cubeStageMask'
 import { quatRotateVec3, type Quat } from '@/core/quaternion3d'
 
 export type MaglevViewMode = 'solid' | 'xray'
@@ -8,7 +9,9 @@ export type MaglevFocusKind = 'none' | 'oll' | 'll' | 'f2l'
 export interface MaglevRenderOptions extends ProjectOptions {
   /** 'solid' = flagship stickerless UV MagLev exterior (internal mechanics visible on turns & Florian holes); 'xray' = crystal translucent outer shells revealing full live Ball-Core + Dual MagLev Rings + 8 Corner Struts */
   viewMode?: MaglevViewMode
-  /** Optional recognition spotlight mask to gently mute irrelevant stickers when training under a new bottom color */
+  /** True cubie-identity stage mask: hides irrelevant pieces/stickers as matte dark-slate gray plastic */
+  stageMask?: CubeStageMask
+  /** Optional recognition spotlight mask (legacy fallback when stageMask is not set) */
   focusKind?: MaglevFocusKind
   isDark?: boolean
 }
@@ -55,6 +58,9 @@ const WCA_UV_RGB: Record<FaceColor, readonly [number, number, number]> = {
 
 // Natural primary POM plastic internal color (like GAN / WeiLong WRM Primary MagLev!)
 const PRIMARY_PLASTIC_RGB: readonly [number, number, number] = [235, 229, 216]
+// Matte dark-slate neutral plastic for stage-masked irrelevant cubies (high contrast vs White & all 6 WCA colors)
+const MASKED_SLATE_DARK_RGB: readonly [number, number, number] = [74, 85, 104]
+const MASKED_SLATE_LIGHT_RGB: readonly [number, number, number] = [100, 114, 134]
 
 // 3-point flagship studio lighting rig
 function norm3(v: Vec3): Vec3 {
@@ -269,6 +275,7 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
     zoom,
     activeMove,
     viewMode = 'solid',
+    stageMask = 'full',
     focusKind = 'none',
     isDark = false
   } = opts
@@ -644,15 +651,24 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
       ].map((pt) => projectPoint(transformWorld(pt)))
       const sheenPts: Vec2[] = sheenCorners.map((p) => ({ x: p.sx, y: p.sy }))
 
-      const isMuted = !isXray && shouldMuteStickerForFocus(cubie, stickerColor, size, focusKind)
-      const baseRgb = isMuted ? blendRgbTowardSlate(faceRgbMap[stickerColor], 0.72, isDark) : faceRgbMap[stickerColor]
+      const isStageMasked = stageMask !== 'full' && !isStickerVisibleInStage(cubie.id, stickerColor, stageMask, size)
+      const isMuted = !isXray && !isStageMasked && shouldMuteStickerForFocus(cubie, stickerColor, size, focusKind)
+      const baseRgb = isStageMasked
+        ? isDark
+          ? MASKED_SLATE_DARK_RGB
+          : MASKED_SLATE_LIGHT_RGB
+        : isMuted
+          ? blendRgbTowardSlate(faceRgbMap[stickerColor], 0.72, isDark)
+          : faceRgbMap[stickerColor]
       const primaryBaseShade = shadeRgb(PRIMARY_PLASTIC_RGB, normalCam, { alpha: isXray ? 0.1 : 1 })
       const uvShade = shadeRgb(baseRgb, normalCam, {
-        uvGloss: !isMuted,
-        alpha: isXray ? 0.22 : 1
+        uvGloss: !isStageMasked && !isMuted,
+        alpha: isXray ? (isStageMasked ? 0.1 : 0.22) : 1
       })
-      const rawHex = faceHexMap[stickerColor]
-      const isWhiteCap = (colorPalette?.faceColorId[stickerColor] ?? (stickerColor === 'D' ? 'white' : 'other')) === 'white'
+      const rawHex = isStageMasked ? '#64748B' : faceHexMap[stickerColor]
+      const isWhiteCap =
+        !isStageMasked &&
+        (colorPalette?.faceColorId[stickerColor] ?? (stickerColor === 'D' ? 'white' : 'other')) === 'white'
 
       items.push({
         depth: bodyDepth + 0.012,
@@ -680,8 +696,8 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
           c.lineWidth = isXray ? 1.15 : 0.8
           c.stroke()
 
-          // Glossy UV Coating Specular Reflection Sheen
-          if (!isXray && uvShade.spec > 0.06) {
+          // Glossy UV Coating Specular Reflection Sheen (suppressed on stage-masked matte gray pieces)
+          if (!isXray && !isStageMasked && uvShade.spec > 0.06) {
             traceRoundedQuad(c, sheenPts, [0.22, 0.22, 0.22, 0.22])
             c.fillStyle = `rgba(255, 255, 255, ${Math.min(0.36, 0.08 + uvShade.spec * 0.34).toFixed(3)})`
             c.fill()

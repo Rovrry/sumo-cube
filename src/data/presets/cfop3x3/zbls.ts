@@ -1,4 +1,4 @@
-import { generateNxnIsoSvgFromAlg } from '@/core/cfopSvgGenerator'
+import { generateStagedIsoSvgFromAlg } from '@/core/cfopSvgGenerator'
 import type { PresetStateSeed } from '@/types/domain'
 
 export const ZBLS_GROUPS = [
@@ -252,6 +252,6 @@ export const ZBLS_STATES: PresetStateSeed[] = RAW_ZBLS_CASES.map((c) => ({
   name: c.name,
   desc: c.desc,
   group: c.group,
-  imageSvg: generateNxnIsoSvgFromAlg(3, c.alg),
+  imageSvg: generateStagedIsoSvgFromAlg(c.alg, 'eo-cross'),
   formulas: [{ content: c.alg, hand: 'middle', remark: c.remark }]
 }))

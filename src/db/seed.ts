@@ -124,6 +124,31 @@ async function migrateLblPresetsToV15(): Promise<void> {
   )
 }
 
+/**
+ * One-time non-destructive SVG legend refresh when upgrading to stage-masked v1.6.0 legends:
+ * updates built-in SVG thumbnails only (never touches user-edited names, descriptions, mastery,
+ * custom formulas, or user-uploaded raster images).
+ */
+async function refreshBuiltInSvgLegends(cubeMode: CubeMode): Promise<void> {
+  const pack = getPresetPackForMode(cubeMode)
+  const svgByPresetKey = new Map<string, string>()
+  for (const mod of pack.modules) {
+    for (const st of mod.states) {
+      svgByPresetKey.set(st.presetKey, sanitizeSvg(st.imageSvg))
+    }
+  }
+  await db.transaction('rw', [db.states], async () => {
+    const existingStates = await db.states.where('cubeMode').equals(cubeMode).toArray()
+    for (const st of existingStates) {
+      if (!st.id || !st.presetKey || st.imageType !== 'svg') continue
+      const nextSvg = svgByPresetKey.get(st.presetKey)
+      if (nextSvg && st.image !== nextSvg) {
+        await db.states.update(st.id, { image: nextSvg })
+      }
+    }
+  })
+}
+
 export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
   const pack = getPresetPackForMode(cubeMode)
   const vKey = versionKeyForMode(cubeMode)
@@ -131,12 +156,15 @@ export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
   const existingModules = await db.modules.where('cubeMode').equals(cubeMode).count()
   if (existingModules > 0) {
     // Non-destructive upgrade: when a newer official preset version ships,
-    // automatically migrate updated built-in LBL curriculum (preserving mastery & custom edits)
+    // automatically migrate updated built-in LBL curriculum & stage-masked SVGs (preserving mastery & custom edits)
     // and append missing official modules/states.
     const versionRow = await db.settings.get(vKey)
     if (versionRow?.value !== pack.version) {
       if (cubeMode === '3x3' && isPresetVersionOlder(versionRow?.value, '1.5.0')) {
         await migrateLblPresetsToV15()
+      }
+      if (cubeMode === '3x3' && isPresetVersionOlder(versionRow?.value, '1.6.0')) {
+        await refreshBuiltInSvgLegends('3x3')
       }
       await restoreMissingPresets(cubeMode)
     }

@@ -41,7 +41,7 @@ const LOCALE_KEY = 'cubebase-locale'
 const SIDEBAR_COLLAPSED_KEY = 'cubebase-sidebar-collapsed'
 const FORMULA_BOTTOM_COLOR_KEY = 'cubebase-formula-bottom-color'
 const FORMULA_FRONT_COLOR_KEY = 'cubebase-formula-front-color'
-const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-focus-mask'
+const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-stage-mask'
 const CASE_CARD_SCALE_KEY = 'cubebase-case-card-scale'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
@@ -173,8 +173,9 @@ export const useSettingStore = defineStore('setting', () => {
       return validFronts.includes(stored) ? stored : validFronts[0]
     })()
   )
+  // Default ON: stage-based neutral gray masking hides irrelevant pieces so beginners never get misled
   const formulaFocusMask = ref<boolean>(
-    typeof localStorage !== 'undefined' ? localStorage.getItem(FORMULA_FOCUS_MASK_KEY) === 'true' : false
+    typeof localStorage !== 'undefined' ? localStorage.getItem(FORMULA_FOCUS_MASK_KEY) !== 'false' : true
   )
   const validFormulaFrontColors = computed<readonly WcaColorId[]>(() => getValidFrontColors(formulaBottomColor.value))
   const formulaColorPalette = computed<CubeColorPalette>(() =>
