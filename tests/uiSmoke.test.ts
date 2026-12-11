@@ -999,6 +999,24 @@ describe('UI component smoke tests', () => {
     expect(settings.caseCardScale).toBe('compact')
     expect(wsWrapper.find('[data-testid="state-card-legend"]').classes()).toContain('h-16')
 
+    // Cross-on-Top mode in Cube3DPlayer flips active Bottom color onto TOP for LBL Step 1 novices
+    const crossCubeWrapper = mount(Cube3DPlayer, {
+      props: {
+        formula: "F U' R U",
+        mode: '3x3',
+        moduleName: '层先法',
+        crossOnTop: true
+      },
+      global: { plugins: [pinia] }
+    })
+    expect(crossCubeWrapper.find('[data-testid="cube3d-cross-guide-banner"]').text()).toContain('底色朝上')
+    expect(crossCubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('顶面 U 白')
+    settings.setFormulaBottomColor('blue')
+    await flushPromises()
+    expect(crossCubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('顶面 U 蓝')
+    settings.resetFormulaColorScheme()
+    crossCubeWrapper.unmount()
+
     wsWrapper.unmount()
     cardWrapper.unmount()
     cubeWrapper.unmount()

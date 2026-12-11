@@ -238,6 +238,138 @@ export function generateF2lSvgFromAlg(algorithm: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
 }
 
+// Exact z2 upside-down canonical WCA hex map (Cross color White on Top U, Green on Front F, Red on Right R)
+// Uses canonical WCA hexes so SafeSvgViewer's remapSvgToColorPalette automatically adapts to ALL 24 user bottom colors!
+const CROSS_ON_TOP_CANONICAL_HEX: Record<FaceColor, string> = {
+  U: FACE_HEX.D, // #F8FAFC White (active bottom color on top)
+  D: FACE_HEX.U, // #FACC15 Yellow (opposite color on bottom)
+  F: FACE_HEX.F, // #22C55E Green
+  B: FACE_HEX.B, // #3B82F6 Blue
+  R: FACE_HEX.L, // #EF4444 Red (right of Green when White is on top)
+  L: FACE_HEX.R  // #F97316 Orange (left of Green when White is on top)
+}
+
+const CROSS_MUTED_CORNER = '#94A3B8'
+
+function isEdgeOrCenterCell(localIdx: number): boolean {
+  return localIdx === 1 || localIdx === 3 || localIdx === 4 || localIdx === 5 || localIdx === 7
+}
+
+/**
+ * Generates an isometric 3x3 SVG for Beginner LBL Step 1 (Cross-on-Top):
+ * The Cross face sits ON TOP (+Y) in canonical bottom hex (#F8FAFC) with unrelated corners softly muted,
+ * so novices immediately spot the cross center, solved cross petals, and the edge being moved.
+ */
+export function generateCrossOnTopSvgFromAlg(algorithm: string): string {
+  const s = getCaseStateFromAlgorithm(algorithm)
+  const polys: string[] = []
+
+  const pickColor = (faceIdx: number, localIdx: number): string => {
+    const col = s[faceIdx]
+    if (!isEdgeOrCenterCell(localIdx)) return CROSS_MUTED_CORNER
+    return CROSS_ON_TOP_CANONICAL_HEX[col]
+  }
+
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const local = row * 3 + col
+      const p0 = isoPoint(0, row, col)
+      const p1 = isoPoint(0, row, col + 1)
+      const p2 = isoPoint(0, row + 1, col + 1)
+      const p3 = isoPoint(0, row + 1, col)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${local}"/>`
+      )
+    }
+  }
+
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const local = u * 3 + col
+      const p0 = isoPoint(u, 3, col)
+      const p1 = isoPoint(u, 3, col + 1)
+      const p2 = isoPoint(u + 1, 3, col + 1)
+      const p3 = isoPoint(u + 1, 3, col)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(18 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${local}"/>`
+      )
+    }
+  }
+
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const local = u * 3 + col
+      const fCoord = 3 - col
+      const p0 = isoPoint(u, fCoord, 3)
+      const p1 = isoPoint(u, fCoord - 1, 3)
+      const p2 = isoPoint(u + 1, fCoord - 1, 3)
+      const p3 = isoPoint(u + 1, fCoord, 3)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(9 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${local}"/>`
+      )
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+}
+
+/**
+ * Generates an isometric 3x3 SVG for the Beginner Daisy Method (小花法):
+ * Top center shows Yellow (opposite color) vividly with White cross petal(s) aligned above Front center.
+ */
+export function generateDaisySvgFromAlg(algorithm: string): string {
+  const s = getCaseStateFromAlgorithm(algorithm)
+  const polys: string[] = []
+
+  const pickColor = (faceIdx: number, localIdx: number): string => {
+    const col = s[faceIdx]
+    if (!isEdgeOrCenterCell(localIdx)) return CROSS_MUTED_CORNER
+    return FACE_HEX[col]
+  }
+
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const local = row * 3 + col
+      const p0 = isoPoint(0, row, col)
+      const p1 = isoPoint(0, row, col + 1)
+      const p2 = isoPoint(0, row + 1, col + 1)
+      const p3 = isoPoint(0, row + 1, col)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="U${local}"/>`
+      )
+    }
+  }
+
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const local = u * 3 + col
+      const p0 = isoPoint(u, 3, col)
+      const p1 = isoPoint(u, 3, col + 1)
+      const p2 = isoPoint(u + 1, 3, col + 1)
+      const p3 = isoPoint(u + 1, 3, col)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(18 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="F${local}"/>`
+      )
+    }
+  }
+
+  for (let u = 0; u < 3; u++) {
+    for (let col = 0; col < 3; col++) {
+      const local = u * 3 + col
+      const fCoord = 3 - col
+      const p0 = isoPoint(u, fCoord, 3)
+      const p1 = isoPoint(u, fCoord - 1, 3)
+      const p2 = isoPoint(u + 1, fCoord - 1, 3)
+      const p3 = isoPoint(u + 1, fCoord, 3)
+      polys.push(
+        `<polygon points="${polyStr([p0, p1, p2, p3])}" fill="${pickColor(9 + local, local)}" stroke="${STROKE_COLOR}" stroke-width="1.5" stroke-linejoin="round" data-cell="R${local}"/>`
+      )
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">${polys.join('')}</svg>`
+}
+
 function isoPointN(n: NxnSize, u: number, f: number, r: number): [number, number] {
   const scale = 3 / n
   return isoPoint(u * scale, f * scale, r * scale)

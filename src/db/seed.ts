@@ -1,5 +1,6 @@
 import { db } from '@/db'
 import { getPresetPackForMode } from '@/data/presets'
+import { CFOP_LBL_STATES, LBL_LEGACY_BUILT_IN_FORMULAS, LBL_LEGACY_GROUP_RENAMES } from '@/data/presets/cfop3x3/lbl'
 import { formatFormula } from '@/core/formulaValidator'
 import { sanitizeSvg } from '@/core/svgSanitizer'
 import type { CubeMode } from '@/types/domain'
@@ -12,6 +13,117 @@ function versionKeyForMode(mode: CubeMode): string {
   return mode === '3x3' ? 'preset_cfop3x3_version' : `preset_${mode}_version`
 }
 
+function isPresetVersionOlder(current: string | undefined, target: string): boolean {
+  if (!current) return true
+  const a = current.split('.').map((x) => Number(x) || 0)
+  const b = target.split('.').map((x) => Number(x) || 0)
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const va = a[i] ?? 0
+    const vb = b[i] ?? 0
+    if (va < vb) return true
+    if (va > vb) return false
+  }
+  return false
+}
+
+/**
+ * One-time non-destructive migration for existing 3x3 DBs upgrading from preset version < 1.5.0:
+ * - Renames the 7 LBL step sets to color-neutral intuitive 7-step names
+ * - Refreshes built-in LBL states & legacy formulas to the corrected cross-on-top / beginner-first curriculum
+ * - Strictly preserves user mastery flags and any custom formulas added by the user
+ */
+async function migrateLblPresetsToV15(): Promise<void> {
+  await db.transaction(
+    'rw',
+    [db.modules, db.sets, db.states, db.stateSetRel, db.formulas],
+    async () => {
+      const lblMod = (await db.modules.where('cubeMode').equals('3x3').toArray()).find(
+        (m) => m.name === '层先法' && m.type === 'builtIn'
+      )
+      if (!lblMod?.id) return
+
+      const pack = getPresetPackForMode('3x3')
+      const lblModSeed = pack.modules.find((m) => m.key === 'LBL')
+      if (lblModSeed) {
+        await db.modules.update(lblMod.id, { desc: lblModSeed.desc })
+      }
+
+      // 1. Rename legacy LBL group sets in-place so existing state-set relations stay intact
+      const lblSets = await db.sets.where('moduleId').equals(lblMod.id).toArray()
+      for (const s of lblSets) {
+        if (!s.id) continue
+        const renamed = LBL_LEGACY_GROUP_RENAMES[s.name]
+        if (renamed && !lblSets.some((other) => other.name === renamed)) {
+          await db.sets.update(s.id, { name: renamed, desc: `层先法 · ${renamed}` })
+        }
+      }
+
+      // 2. Refresh existing built-in LBL states while preserving mastery & custom user formulas
+      const seedByPresetKey = new Map(CFOP_LBL_STATES.map((st) => [st.presetKey, st]))
+      const existingStates = await db.states.where('cubeMode').equals('3x3').toArray()
+      const ts = nowIso()
+
+      for (const st of existingStates) {
+        if (!st.id || !st.presetKey?.startsWith('cfop3x3:LBL-')) continue
+        const seed = seedByPresetKey.get(st.presetKey)
+        if (!seed) continue
+
+        await db.states.update(st.id, {
+          name: seed.name,
+          desc: seed.desc,
+          image: sanitizeSvg(seed.imageSvg),
+          imageType: 'svg'
+        })
+
+        // Refresh legacy formulas on states whose primary formula changed (Step 1, Step 4, Step 6)
+        const existingFormulas = await db.formulas.where('stateId').equals(st.id).sortBy('sort')
+        const hadMastered = existingFormulas.some((f) => f.mastered && !f.isScramble)
+        const seedFormattedSet = new Set(seed.formulas.map((f) => formatFormula(f.content, '3x3')))
+        const hasLegacyChangedFormula = existingFormulas.some((f) => LBL_LEGACY_BUILT_IN_FORMULAS.has(f.formatted))
+
+        if (hasLegacyChangedFormula) {
+          // Keep any custom user formulas that were neither legacy built-in nor duplicates of new seeds
+          const customFormulas = existingFormulas.filter(
+            (f) => !LBL_LEGACY_BUILT_IN_FORMULAS.has(f.formatted) && !seedFormattedSet.has(f.formatted)
+          )
+          await db.formulas.where('stateId').equals(st.id).delete()
+
+          let sortIdx = 0
+          for (let i = 0; i < seed.formulas.length; i++) {
+            const fSeed = seed.formulas[i]
+            await db.formulas.add({
+              stateId: st.id,
+              content: fSeed.content,
+              formatted: formatFormula(fSeed.content, '3x3'),
+              hand: fSeed.hand ?? 'middle',
+              remark: fSeed.remark ?? '',
+              mastered: i === 0 && hadMastered,
+              isScramble: Boolean(fSeed.isScramble),
+              sort: sortIdx++,
+              cubeMode: '3x3',
+              createTime: ts
+            })
+          }
+          for (const cf of customFormulas) {
+            await db.formulas.add({
+              stateId: st.id,
+              content: cf.content,
+              formatted: cf.formatted,
+              hand: cf.hand,
+              remark: cf.remark,
+              mastered: cf.mastered,
+              isScramble: cf.isScramble,
+              sort: sortIdx++,
+              cubeMode: '3x3',
+              createTime: cf.createTime || ts
+            })
+          }
+        }
+      }
+    }
+  )
+}
+
 export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
   const pack = getPresetPackForMode(cubeMode)
   const vKey = versionKeyForMode(cubeMode)
@@ -19,9 +131,13 @@ export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
   const existingModules = await db.modules.where('cubeMode').equals(cubeMode).count()
   if (existingModules > 0) {
     // Non-destructive upgrade: when a newer official preset version ships,
-    // automatically append missing official modules/states while preserving all user edits.
+    // automatically migrate updated built-in LBL curriculum (preserving mastery & custom edits)
+    // and append missing official modules/states.
     const versionRow = await db.settings.get(vKey)
     if (versionRow?.value !== pack.version) {
+      if (cubeMode === '3x3' && isPresetVersionOlder(versionRow?.value, '1.5.0')) {
+        await migrateLblPresetsToV15()
+      }
       await restoreMissingPresets(cubeMode)
     }
     return

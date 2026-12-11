@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2, X } from 'lucide-vue-next'
-import { remapColorTermsInText } from '@/core/cubeColorScheme'
+import { isCrossOnTopCase, isDaisyCrossCase, remapColorTermsInText } from '@/core/cubeColorScheme'
 import { useI18n } from '@/i18n'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -424,6 +424,8 @@ async function dropFormula(targetId: number) {
         :is-scramble="effective3dIsScramble"
         :title="effective3dTitle"
         :module-name="currentModule?.name"
+        :cross-on-top="isCrossOnTopCase(currentState)"
+        :daisy-mode="isDaisyCrossCase(currentState)"
         @step-change="active3dStepIndex = $event"
       />
 

@@ -16,6 +16,7 @@ import {
   ZoomOut
 } from 'lucide-vue-next'
 import { expandFormulaMoves, invertMoveToken } from '@/core/cubeSimulator'
+import { flipPaletteUpsideDown } from '@/core/cubeColorScheme'
 import {
   applyMoveToCubies,
   buildCaseCubiesFromFormula,
@@ -46,11 +47,17 @@ const props = withDefaults(
     title?: string
     /** Active library module name (used for smart recognition spotlight focus mask) */
     moduleName?: string
+    /** Beginner LBL Step 1 (Cross-on-Top): flips the palette upside down so chosen Bottom color sits ON TOP */
+    crossOnTop?: boolean
+    /** Beginner LBL Step 1 Daisy mode hint */
+    daisyMode?: boolean
   }>(),
   {
     isScramble: false,
     title: '',
-    moduleName: ''
+    moduleName: '',
+    crossOnTop: false,
+    daisyMode: false
   }
 )
 
@@ -75,7 +82,10 @@ const isSupported3D = computed(() => props.mode === '2x2' || props.mode === '3x3
 const cubeSize = computed<2 | 3>(() => (props.mode === '2x2' ? 2 : 3))
 const moves = computed(() => (isSupported3D.value && props.formula.trim() ? expandFormulaMoves(props.formula) : []))
 const stageHeight = computed(() => STAGE_HEIGHTS[settings.cube3dStageSize])
-const palette = computed(() => settings.formulaColorPalette)
+const basePalette = computed(() => settings.formulaColorPalette)
+const palette = computed(() =>
+  props.crossOnTop ? flipPaletteUpsideDown(basePalette.value) : basePalette.value
+)
 
 const activeFocusKind = computed<MaglevFocusKind>(() => {
   if (!settings.formulaFocusMask) return 'none'
@@ -671,7 +681,9 @@ watch(
     settings.formulaBottomColor,
     settings.formulaFrontColor,
     settings.formulaFocusMask,
-    props.moduleName
+    props.moduleName,
+    props.crossOnTop,
+    props.daisyMode
   ],
   async () => {
     await nextTick()
@@ -858,6 +870,30 @@ defineExpose({
     </div>
 
     <div v-else class="p-3.5">
+      <!-- Beginner LBL Step 1 Orientation Guidance Banner -->
+      <div
+        v-if="crossOnTop || daisyMode"
+        data-testid="cube3d-cross-guide-banner"
+        class="mb-2.5 rounded-xl border border-teal-500/35 bg-teal-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-teal-800 dark:text-teal-200"
+      >
+        <template v-if="crossOnTop">
+          <strong>{{ isEn ? 'Beginner Cross-on-Top View:' : '新手拼十字视角（底色朝上）：' }}</strong>
+          {{
+            isEn
+              ? `Keep ${basePalette.faceLabelsEn.D} on TOP while building the 4 cross edges so you can watch every sticker directly. Once all 4 edges match side centers, flip ${basePalette.faceLabelsEn.D} to the bottom (z2) for Step 2.`
+              : `拼十字时将目标底色（${basePalette.faceLabelsZh.D}色）放在顶面方便直视观察；4 条棱拼齐并对准侧面中心色后，整体翻到底部（z2）即可进入第 2 步。`
+          }}
+        </template>
+        <template v-else>
+          <strong>{{ isEn ? 'Daisy Method View:' : '小花法视角（全程免翻魔方）：' }}</strong>
+          {{
+            isEn
+              ? `Hold ${basePalette.faceLabelsEn.U} center on top, gather 4 ${basePalette.faceLabelsEn.D} petals around it, align each petal with its side center, then turn F2 to drop it straight into the bottom cross.`
+              : `将顶色（${basePalette.faceLabelsZh.U}色）中心朝上，先把 4 瓣${basePalette.faceLabelsZh.D}棱围成小花，逐一对准侧面中心色后做 F2 即可落入底面十字。`
+          }}
+        </template>
+      </div>
+
       <!-- Interactive 3D Canvas Stage -->
       <div
         ref="stageWrapRef"

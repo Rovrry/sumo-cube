@@ -224,6 +224,32 @@ export function resolveCubeColorPalette(bottom: WcaColorId = 'white', front?: Wc
 
 export const CANONICAL_WCA_PALETTE: CubeColorPalette = resolveCubeColorPalette('white', 'green')
 
+/**
+ * Physically flips a WCA color palette upside down (z2 rotation around Front-Back axis)
+ * so the user's chosen Bottom color sits ON TOP (+Y) while keeping the same Front color.
+ * Used in Beginner LBL Step 1 (Cross-on-Top) so novices can directly observe cross pieces.
+ */
+export function flipPaletteUpsideDown(palette: CubeColorPalette): CubeColorPalette {
+  return resolveCubeColorPalette(palette.top, palette.front)
+}
+
+const CROSS_ON_TOP_CODES = new Set(['LBL-101', 'LBL-102', 'LBL-103', 'LBL-104'])
+
+export function isCrossOnTopCase(state?: { presetKey?: string; code?: string } | null): boolean {
+  if (!state) return false
+  if (state.code && CROSS_ON_TOP_CODES.has(state.code)) return true
+  if (state.presetKey) {
+    const suffix = state.presetKey.split(':').pop() ?? ''
+    return CROSS_ON_TOP_CODES.has(suffix)
+  }
+  return false
+}
+
+export function isDaisyCrossCase(state?: { presetKey?: string; code?: string } | null): boolean {
+  if (!state) return false
+  return state.code === 'LBL-105' || state.presetKey === 'cfop3x3:LBL-105'
+}
+
 const CANONICAL_HEX_TO_FACE: Record<string, FaceColor> = {
   '#FACC15': 'U',
   '#F8FAFC': 'D',

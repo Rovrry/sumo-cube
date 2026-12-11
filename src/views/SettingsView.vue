@@ -170,8 +170,8 @@ async function handleRestoreMissingPresets() {
   if (res.addedStates === 0 && res.addedSets === 0) {
     ui.notify(
       isEn.value
-        ? 'All official presets (2×2 24 + 3×3 LBL/CFOP/Roux/ZB/COLL/WV 294 + 4×4 18, 336 cases) are already complete.'
-        : '全阶官方预设（二阶 24 态 + 三阶 294 态含 ZB/COLL/WV + 四阶 18 态，共 336 态）均已完整存在，无需补充',
+        ? 'All built-in presets (2×2 24 + 3×3 LBL/CFOP/Roux/ZB/COLL/WV 302 + 4×4 18, 344 cases) are already complete.'
+        : '全阶内置预设（二阶 24 态 + 三阶 302 态含新版七步层先法与 ZB/COLL/WV + 四阶 18 态，共 344 态）均已完整存在，无需补充',
       'info'
     )
   } else {
@@ -336,8 +336,8 @@ async function handleResetLetterIcon(letter: string) {
               <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
                 {{
                   isEn
-                    ? 'Instant non-destructive sync across all 336 2D SVG legends, 3D animator stickers, and color wording (Smart Cube keeps physical hardware colors).'
-                    : '自由切换任意底色与前面，实时同步 336 条 2D 图例、3D 魔方演练与描述色词，缓解换底色识态疲劳（智能魔方保持实体物理配色）。'
+                    ? 'Instant non-destructive sync across all 344 2D SVG legends, 3D animator stickers, and color wording (Smart Cube keeps physical hardware colors).'
+                    : '自由切换任意底色与前面，实时同步 344 条 2D 图例、3D 魔方演练与描述色词，缓解换底色识态疲劳（智能魔方保持实体物理配色）。'
                 }}
               </div>
             </div>

@@ -10,7 +10,7 @@ const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
   appName: 'CubeBase Linux',
-  version: '1.8.1',
+  version: '1.9.0',
   platform: 'linux',
   isElectron: false
 })
@@ -130,10 +130,10 @@ async function copyUninstallCmd() {
         </p>
         <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary)">
           <template v-if="isEn">
-            Built for Linux desktops with a flagship MagLev 3D interactive cube player (Florian rounding, ball-core, opposing dual MagLev rings & X-Ray view), complete 2×2 (24) + 3×3 (LBL + CFOP + Roux + ZB/ZBLS/ZBLL + COLL 40 + WV, 294) + 4×4 (18) official presets (336 cases total), 1.0s hold-to-start WCA timer, CubeBridge multi-brand BLE smart cube studio, streaming AI Solve Coach, and interactive CubeNeko AI pet.
+            Built for Linux desktops with a flagship MagLev 3D interactive cube player (Florian rounding, ball-core, opposing dual MagLev rings & X-Ray view), complete 2×2 (24) + 3×3 (Beginner 7-step LBL 29 + CFOP + Roux + ZB/ZBLS/ZBLL + COLL 40 + WV, 302) + 4×4 (18) built-in presets (344 cases total), 1.0s hold-to-start WCA timer, CubeBridge multi-brand BLE smart cube studio with 360° quaternion tracking, streaming AI Solve Coach, and interactive CubeNeko AI pet.
           </template>
           <template v-else>
-            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、真实旗舰磁悬浮（MagLev）结构 3D 魔方引擎（Florian 大圆角、原色球轴、双斥力磁环与透视内核模式）、覆盖二阶（24 态）、三阶（层先法 + CFOP + 桥式 + ZB 体系 ZBLS/ZBLL + COLL 40 全集 + WV 冬季变体共 294 态）与四阶（18 态）的 336 态官方公式库、1 秒长按起表 WCA 计时器、CubeBridge 多品牌智能魔方工作台、流式 AI 复盘教练以及可互动拟人 AI 魔方小猫 CubeNeko。
+            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、真实旗舰磁悬浮（MagLev）结构 3D 魔方引擎（Florian 大圆角、原色球轴、双斥力磁环与透视内核模式）、覆盖二阶（24 态）、三阶（新手七步层先法 29 态 + CFOP + 桥式 + ZB 体系 ZBLS/ZBLL + COLL 40 全集 + WV 冬季变体共 302 态）与四阶（18 态）的 344 态完整公式库、1 秒长按起表 WCA 计时器、支持 360° 四元数追踪的 CubeBridge 多品牌智能魔方工作台、流式 AI 复盘教练以及可互动拟人 AI 魔方小猫 CubeNeko。
           </template>
         </p>
         <div class="mt-4 flex flex-wrap gap-2.5">

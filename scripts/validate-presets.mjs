@@ -16,4 +16,4 @@ if (res.status !== 0) {
   console.error('[validate-presets] FAILED')
   process.exit(res.status ?? 1)
 }
-console.log('[validate-presets] PASS — all 336 presets (2x2 + 3x3 incl. ZB/COLL/WV + 4x4) verified.')
+console.log('[validate-presets] PASS — all 344 presets (2x2 + 3x3 incl. Beginner LBL 29 / ZB / COLL / WV + 4x4) verified.')

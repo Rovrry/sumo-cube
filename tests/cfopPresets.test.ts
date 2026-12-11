@@ -7,7 +7,7 @@ import { createSolvedCube, expandFormulaMoves, getCaseStateFromAlgorithm } from 
 import { applyMoveToCubies, buildCaseCubiesFromFormula, isCubiesSolved } from '@/core/cube3dEngine'
 
 describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
-  it('contains exact module counts: 21 LBL, 41 F2L, 57 OLL, 21 PLL, 36 Roux, 24 ZBLS, 42 ZBLL, 40 COLL, 12 WV (294 total)', () => {
+  it('contains exact module counts: 29 LBL, 41 F2L, 57 OLL, 21 PLL, 36 Roux, 24 ZBLS, 42 ZBLL, 40 COLL, 12 WV (302 total)', () => {
     const lbl = CFOP_3X3_PRESET.modules.find((m) => m.key === 'LBL')
     const f2l = CFOP_3X3_PRESET.modules.find((m) => m.key === 'F2L')
     const oll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'OLL')
@@ -18,8 +18,16 @@ describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
     const coll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'COLL')
     const wv = CFOP_3X3_PRESET.modules.find((m) => m.key === 'WV')
 
-    expect(lbl?.states.length).toBe(21)
-    expect(lbl?.groups.length).toBe(7)
+    expect(lbl?.states.length).toBe(29)
+    expect(lbl?.groups).toEqual([
+      '1.底面十字',
+      '2.底层四角',
+      '3.中层四棱',
+      '4.顶层棱翻色',
+      '5.顶层角翻色',
+      '6.顶层角归位',
+      '7.顶层棱归位'
+    ])
     expect(f2l?.states.length).toBe(41)
     expect(oll?.states.length).toBe(57)
     expect(pll?.states.length).toBe(21)
@@ -72,8 +80,70 @@ describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
       }
     }
 
-    expect(seenPresetKeys.size).toBe(294)
-    expect(formulaCount).toBeGreaterThanOrEqual(338)
+    expect(seenPresetKeys.size).toBe(302)
+    expect(formulaCount).toBeGreaterThanOrEqual(355)
+  })
+
+  it('mathematically verifies Beginner 7-step LBL Step 1 (Cross-on-Top + Daisy), Step 4, all 7 Step 5 Cross-OLLs, and Step 6 headlights', () => {
+    const solved = createSolvedCube()
+    const f2lIndices = [
+      27, 28, 29, 30, 31, 32, 33, 34, 35,
+      21, 22, 23, 24, 25, 26,
+      12, 13, 14, 15, 16, 17,
+      39, 40, 41, 42, 43, 44,
+      48, 49, 50, 51, 52, 53
+    ]
+    const lbl = CFOP_3X3_PRESET.modules.find((m) => m.key === 'LBL')!
+    const byCode = new Map(lbl.states.map((s) => [s.code, s]))
+
+    // Step 1 Cross-on-Top (LBL-101..103) keep the other 3 U-cross edges (UB, UL, UR) intact
+    for (const code of ['LBL-101', 'LBL-102', 'LBL-103']) {
+      const pre = getCaseStateFromAlgorithm(byCode.get(code)!.formulas[0].content)
+      expect([1, 3, 4, 5].every((i) => pre[i] === 'U'), `${code} must keep other 3 cross edges on top`).toBe(true)
+      expect(pre[46]).toBe('B')
+      expect(pre[37]).toBe('L')
+      expect(pre[10]).toBe('R')
+    }
+    // LBL-104 swaps adjacent UF <-> UR while keeping all 4 U cross stickers facing up
+    const pre104 = getCaseStateFromAlgorithm(byCode.get('LBL-104')!.formulas[0].content)
+    expect([1, 3, 4, 5, 7].every((i) => pre104[i] === 'U')).toBe(true)
+    expect(pre104[19]).toBe('R')
+    expect(pre104[10]).toBe('F')
+
+    // LBL-105 Daisy puts White ('D') petal at UF (U7=7) with Green ('F') aligned at F1(19) above Green center F4(22)
+    const pre105 = getCaseStateFromAlgorithm(byCode.get('LBL-105')!.formulas[0].content)
+    expect(pre105[4]).toBe('U')
+    expect(pre105[7]).toBe('D')
+    expect(pre105[19]).toBe('F')
+    expect(pre105[22]).toBe('F')
+
+    // Step 5 (LBL-501..507): all 7 distinct Cross-OLL states preserve F2L & U cross
+    const step5Patterns = new Set<string>()
+    for (const code of ['LBL-501', 'LBL-502', 'LBL-503', 'LBL-504', 'LBL-505', 'LBL-506', 'LBL-507']) {
+      const st = byCode.get(code)!
+      const pre = getCaseStateFromAlgorithm(st.formulas[0].content)
+      for (const idx of f2lIndices) {
+        expect(pre[idx], `${code} broke F2L at ${idx}`).toBe(solved[idx])
+      }
+      expect([1, 3, 4, 5, 7].every((i) => pre[i] === 'U'), `${code} broke top cross`).toBe(true)
+      // Full U-orientation signature (U corners + surrounding side corner stickers) must be distinct across all 7 cases
+      const sig = [
+        pre[0], pre[2], pre[6], pre[8],
+        pre[18], pre[20], pre[9], pre[11], pre[45], pre[47], pre[36], pre[38]
+      ].map((c) => (c === 'U' ? '1' : '0')).join('')
+      step5Patterns.add(sig)
+    }
+    expect(step5Patterns.size).toBe(7)
+
+    // Step 6: LBL-601 has headlights strictly on Back (B[0]=45 === B[2]=47), LBL-602 has zero headlights
+    const pre601 = getCaseStateFromAlgorithm(byCode.get('LBL-601')!.formulas[0].content)
+    expect(pre601[45]).toBe(pre601[47])
+    expect(pre601[18]).not.toBe(pre601[20])
+    const pre602 = getCaseStateFromAlgorithm(byCode.get('LBL-602')!.formulas[0].content)
+    expect(pre602[18]).not.toBe(pre602[20])
+    expect(pre602[9]).not.toBe(pre602[11])
+    expect(pre602[45]).not.toBe(pre602[47])
+    expect(pre602[36]).not.toBe(pre602[38])
   })
 
   it('mathematically proves every OLL and PLL primary algorithm preserves F2L and solves its layer role', () => {

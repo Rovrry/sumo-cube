@@ -14,7 +14,7 @@ import { CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION } from '@/data/presets/cube4x4
 
 export { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION, CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION }
 
-export const CFOP_3X3_PRESET_VERSION = '1.4.0'
+export const CFOP_3X3_PRESET_VERSION = '1.5.0'
 
 export const CFOP_3X3_PRESET: PresetPackDefinition = {
   id: 'cfop-3x3-community',
@@ -24,7 +24,7 @@ export const CFOP_3X3_PRESET: PresetPackDefinition = {
     {
       key: 'LBL',
       name: '层先法',
-      desc: '官方新手七步层先法（Layer-by-Layer，21 个核心入门公式）',
+      desc: '通用新手七步层先法（Layer-by-Layer，29 态：底色朝上拼十字+小花法、完整 7 态小鱼翻角与免转体归角收尾）',
       color: '#0D9488',
       iconSvg: generateModuleIconSvg('LBL'),
       groups: [...LBL_GROUPS],
