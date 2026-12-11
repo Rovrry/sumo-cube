@@ -16,6 +16,10 @@ export type FontFamilyPreset = 'system' | 'sans' | 'serif' | 'mono'
 
 export type AppLocale = 'zh-CN' | 'en-US'
 
+export type WcaColorId = 'white' | 'yellow' | 'green' | 'blue' | 'orange' | 'red'
+
+export type Cube3dFocusMode = 'full' | 'auto'
+
 export type SolvePenalty = 'ok' | '+2' | 'DNF'
 
 export type TimerStartMode = 'instant' | 'hold'
@@ -196,6 +200,8 @@ export interface PhoneGyroPacket {
   alpha: number
   beta: number
   gamma: number
+  /** Optional direct 3D unit quaternion [w, x, y, z] for gimbal-lock-free 360° tracking */
+  quaternion?: [number, number, number, number]
   move?: string
   rttMs?: number
   receivedAt: number

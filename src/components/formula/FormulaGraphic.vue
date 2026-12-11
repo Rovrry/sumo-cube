@@ -11,20 +11,34 @@ const props = withDefaults(
     scale?: GraphicScale
     compact?: boolean
     interactive?: boolean
+    /** Optional 0-based active move index synced from the 3D Cube Player */
+    syncedStep?: number | null
   }>(),
   {
     compact: false,
-    interactive: true
+    interactive: true,
+    syncedStep: null
   }
 )
 
+const emit = defineEmits<{
+  (e: 'select-step', stepIndex: number): void
+}>()
+
 const settings = useSettingStore()
-const activeStep = ref<number | null>(null)
+const manualStep = ref<number | null>(null)
+
+const activeStep = computed<number | null>(() => {
+  if (typeof props.syncedStep === 'number' && props.syncedStep >= 0) {
+    return props.syncedStep
+  }
+  return manualStep.value
+})
 
 watch(
   () => props.formula,
   () => {
-    activeStep.value = null
+    manualStep.value = null
   }
 )
 
@@ -60,7 +74,8 @@ const moveItems = computed(() => {
 
 function toggleStep(idx: number) {
   if (!props.interactive) return
-  activeStep.value = activeStep.value === idx ? null : idx
+  manualStep.value = manualStep.value === idx ? null : idx
+  emit('select-step', idx)
 }
 </script>
 

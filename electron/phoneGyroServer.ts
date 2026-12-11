@@ -120,32 +120,62 @@ function renderMobileClientHtml(protocolLabel: string): string {
 
 <script>
 (function(){
-  let running = false, seq = 0, sentInSec = 0, lastSec = performance.now(), inFlight = false;
-  let lastAlpha = 0, lastBeta = 45, lastGamma = 0, lastSendMs = 0, latestRtt = 0;
+  let running = false, seq = 0, sentInSec = 0, lastSec = performance.now(), inFlight = false, inFlightSince = 0;
+  let lastAlpha = 0, lastBeta = 90, lastGamma = 0, lastSendMs = 0, latestRtt = 0;
+  let touchQuat = [1, 0, 0, 0];
 
   const el = (id) => document.getElementById(id);
   const setStatus = (t, err) => { el('status').textContent = t; el('status').style.color = err ? '#f87171' : '#34d399'; };
 
-  async function sendPacket(alpha, beta, gamma, move) {
-    if (inFlight && !move) return;
+  function qMul(a, b) {
+    return [
+      a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+      a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+      a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+      a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]
+    ];
+  }
+  function qNorm(q) {
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+    return [q[0]/l, q[1]/l, q[2]/l, q[3]/l];
+  }
+  function qAxis(ax, ay, az, ang) {
+    const h = ang * 0.5, s = Math.sin(h);
+    return [Math.cos(h), ax*s, ay*s, az*s];
+  }
+  const Q_STAGE = qAxis(1, 0, 0, -Math.PI / 2);
+  function orientToStageQuat(aDeg, bDeg, gDeg) {
+    const d2r = Math.PI / 180;
+    const qz = qAxis(0, 0, 1, aDeg * d2r);
+    const qx = qAxis(1, 0, 0, bDeg * d2r);
+    const qy = qAxis(0, 1, 0, gDeg * d2r);
+    return qNorm(qMul(Q_STAGE, qMul(qz, qMul(qx, qy))));
+  }
+
+  async function sendPacket(alpha, beta, gamma, move, quatOverride) {
+    const now = performance.now();
+    // Never deadlock inFlight if a previous Wi-Fi fetch stalled > 650ms
+    if (inFlight && !move && now - inFlightSince < 650) return;
     inFlight = true;
-    const t0 = performance.now();
+    inFlightSince = now;
+    const t0 = now;
+    const quaternion = quatOverride || orientToStageQuat(alpha, beta, gamma);
     try {
       const res = await fetch('/api/gyro', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ alpha, beta, gamma, move: move || undefined, rttMs: latestRtt || undefined, seq: ++seq })
+        body: JSON.stringify({ alpha, beta, gamma, quaternion, move: move || undefined, rttMs: latestRtt || undefined, seq: ++seq })
       });
       if (res.ok) {
         latestRtt = Math.round((performance.now() - t0) * 10) / 10;
         sentInSec++;
         el('vRtt').textContent = latestRtt + ' ms';
         el('vCnt').textContent = String(seq);
-        const now = performance.now();
-        if (now - lastSec >= 1000) {
-          el('vHz').textContent = Math.round(sentInSec * 1000 / (now - lastSec)) + ' Hz';
+        const nowDone = performance.now();
+        if (nowDone - lastSec >= 1000) {
+          el('vHz').textContent = Math.round(sentInSec * 1000 / (nowDone - lastSec)) + ' Hz';
           sentInSec = 0;
-          lastSec = now;
+          lastSec = nowDone;
         }
       }
     } catch (e) {
@@ -157,14 +187,14 @@ function renderMobileClientHtml(protocolLabel: string): string {
 
   function onOrient(ev) {
     if (!running) return;
-    lastAlpha = ev.alpha || 0;
-    lastBeta = ev.beta || 45;
-    lastGamma = ev.gamma || 0;
+    lastAlpha = typeof ev.alpha === 'number' && Number.isFinite(ev.alpha) ? ev.alpha : 0;
+    lastBeta = typeof ev.beta === 'number' && Number.isFinite(ev.beta) ? ev.beta : 90;
+    lastGamma = typeof ev.gamma === 'number' && Number.isFinite(ev.gamma) ? ev.gamma : 0;
     el('vAlpha').textContent = Math.round(lastAlpha) + '°';
     el('vBeta').textContent = Math.round(lastBeta) + '°';
     el('vGamma').textContent = Math.round(lastGamma) + '°';
     const now = performance.now();
-    if (now - lastSendMs >= 30) {
+    if (now - lastSendMs >= 25) {
       lastSendMs = now;
       void sendPacket(lastAlpha, lastBeta, lastGamma);
     }
@@ -180,7 +210,7 @@ function renderMobileClientHtml(protocolLabel: string): string {
       window.addEventListener('deviceorientation', onOrient, true);
       el('btnStart').style.display = 'none';
       el('btnStop').style.display = 'block';
-      setStatus('同步中：转动手机即可查看电脑 3D 魔方实时体态与延迟');
+      setStatus('同步中（四元数 360° 无死角）：任意 360° 翻转手机即可实时驱动 3D 魔方');
       void sendPacket(lastAlpha, lastBeta, lastGamma);
     } catch (e) {
       setStatus('无法启用陀螺仪（请确认使用 HTTPS 或 USB localhost 访问）：' + e, true);
@@ -196,18 +226,21 @@ function renderMobileClientHtml(protocolLabel: string): string {
   };
 
   const pad = el('touchPad');
-  let dragging = false, sx = 0, sy = 0;
-  pad.addEventListener('pointerdown', (e) => { dragging = true; sx = e.clientX; sy = e.clientY; pad.setPointerCapture(e.pointerId); });
+  let dragging = false, lx = 0, ly = 0;
+  pad.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; pad.setPointerCapture(e.pointerId); });
   pad.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    lastAlpha = ((e.clientX - sx) * 1.4) % 360;
-    lastBeta = 45 + Math.max(-70, Math.min(70, (e.clientY - sy) * 0.9));
-    lastGamma = Math.max(-60, Math.min(60, (e.clientX - sx) * 0.5));
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY;
+    const dq = qMul(qAxis(1, 0, 0, dy * 0.015), qAxis(0, 1, 0, dx * 0.015));
+    touchQuat = qNorm(qMul(dq, touchQuat));
+    lastAlpha = (lastAlpha + dx * 0.85) % 360;
+    lastBeta = (lastBeta + dy * 0.85) % 360;
     el('vAlpha').textContent = Math.round(lastAlpha) + '°';
     el('vBeta').textContent = Math.round(lastBeta) + '°';
-    el('vGamma').textContent = Math.round(lastGamma) + '°';
+    el('vGamma').textContent = '360°';
     const now = performance.now();
-    if (now - lastSendMs >= 32) { lastSendMs = now; void sendPacket(lastAlpha, lastBeta, lastGamma); }
+    if (now - lastSendMs >= 25) { lastSendMs = now; void sendPacket(lastAlpha, lastBeta, lastGamma, undefined, touchQuat); }
   });
   pad.addEventListener('pointerup', () => { dragging = false; });
 
@@ -257,13 +290,22 @@ export class PhoneGyroBridgeServer {
               alpha?: number
               beta?: number
               gamma?: number
+              quaternion?: unknown
               move?: string
               rttMs?: number
             }
+            const rawQ = Array.isArray(data.quaternion) && data.quaternion.length === 4
+              ? data.quaternion.map(Number)
+              : null
+            const quaternion =
+              rawQ && rawQ.every(Number.isFinite)
+                ? ([rawQ[0], rawQ[1], rawQ[2], rawQ[3]] as [number, number, number, number])
+                : undefined
             onPacket({
-              alpha: Number(data.alpha ?? 0),
-              beta: Number(data.beta ?? 45),
-              gamma: Number(data.gamma ?? 0),
+              alpha: typeof data.alpha === 'number' && Number.isFinite(data.alpha) ? data.alpha : 0,
+              beta: typeof data.beta === 'number' && Number.isFinite(data.beta) ? data.beta : 90,
+              gamma: typeof data.gamma === 'number' && Number.isFinite(data.gamma) ? data.gamma : 0,
+              quaternion,
               move: typeof data.move === 'string' ? data.move : undefined,
               rttMs: typeof data.rttMs === 'number' && Number.isFinite(data.rttMs) ? data.rttMs : undefined,
               receivedAt: Date.now()

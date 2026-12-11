@@ -1,11 +1,15 @@
 import { parseMoveFor3D, type Cubie3D, type FaceDirKey, type ProjectOptions, type Vec3 } from '@/core/cube3dEngine'
 import { FACE_HEX, type FaceColor } from '@/core/cubeSimulator'
+import { quatRotateVec3, type Quat } from '@/core/quaternion3d'
 
 export type MaglevViewMode = 'solid' | 'xray'
+export type MaglevFocusKind = 'none' | 'oll' | 'll' | 'f2l'
 
 export interface MaglevRenderOptions extends ProjectOptions {
   /** 'solid' = flagship stickerless UV MagLev exterior (internal mechanics visible on turns & Florian holes); 'xray' = crystal translucent outer shells revealing full live Ball-Core + Dual MagLev Rings + 8 Corner Struts */
   viewMode?: MaglevViewMode
+  /** Optional recognition spotlight mask to gently mute irrelevant stickers when training under a new bottom color */
+  focusKind?: MaglevFocusKind
   isDark?: boolean
 }
 
@@ -79,10 +83,52 @@ function rotateVec3(v: Vec3, axis: 'x' | 'y' | 'z', angle: number): Vec3 {
   return { x: v.x * c - v.y * s, y: v.x * s + v.y * c, z: v.z }
 }
 
-function applyCameraRotation(v: Vec3, yaw: number, pitch: number, roll = 0): Vec3 {
+function applyCameraRotation(v: Vec3, yaw: number, pitch: number, roll = 0, rotationQuat?: Quat): Vec3 {
+  if (rotationQuat) {
+    return quatRotateVec3(rotationQuat, v)
+  }
   const ry = rotateVec3(v, 'y', yaw)
   const rx = rotateVec3(ry, 'x', pitch)
   return roll !== 0 ? rotateVec3(rx, 'z', roll) : rx
+}
+
+function shouldMuteStickerForFocus(
+  cubie: Cubie3D,
+  stickerColor: FaceColor,
+  size: 2 | 3,
+  focusKind: MaglevFocusKind
+): boolean {
+  if (focusKind === 'none') return false
+  const topY = size === 2 ? 0.45 : 0.9
+  if (focusKind === 'oll') {
+    // Highlight only Top (U) orientation color so shape recognition is instant under any bottom color
+    return stickerColor !== 'U'
+  }
+  if (focusKind === 'll') {
+    // Keep Last Layer cubies vivid; softly mute solved F2L/bottom layers
+    return cubie.y < topY
+  }
+  if (focusKind === 'f2l') {
+    // Keep Bottom (D) + Front-Right target slot colors vivid; softly mute U-face yellow/top & opposite solved pieces
+    if (stickerColor === 'U') return true
+    if (cubie.y < topY && (cubie.x < 0 || cubie.z < 0)) return true
+    return false
+  }
+  return false
+}
+
+function blendRgbTowardSlate(
+  rgb: readonly [number, number, number],
+  amount: number,
+  isDark: boolean
+): readonly [number, number, number] {
+  const slate = isDark ? [68, 78, 96] : [148, 160, 178]
+  const k = Math.max(0, Math.min(1, amount))
+  return [
+    Math.round(rgb[0] * (1 - k) + slate[0] * k),
+    Math.round(rgb[1] * (1 - k) + slate[1] * k),
+    Math.round(rgb[2] * (1 - k) + slate[2] * k)
+  ]
 }
 
 /** Smooth MagLev magnetic auto-alignment snap curve (brisk turn + subtle magnetic detent lock at end) */
@@ -211,7 +257,23 @@ export function inspectMaglevStructure(size: 2 | 3): {
  * - True 3D 6-axis Ball-Core spider + 6× Dual Opposing MagLev Repulsion Rings + 8 Corner-to-Core Magnetic Struts
  */
 export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[], opts: MaglevRenderOptions): void {
-  const { size, width, height, yaw, pitch, roll = 0, zoom, activeMove, viewMode = 'solid', isDark = false } = opts
+  const {
+    size,
+    width,
+    height,
+    yaw,
+    pitch,
+    roll = 0,
+    rotationQuat,
+    colorPalette,
+    zoom,
+    activeMove,
+    viewMode = 'solid',
+    focusKind = 'none',
+    isDark = false
+  } = opts
+  const faceRgbMap = colorPalette?.faceRgb ?? WCA_UV_RGB
+  const faceHexMap = colorPalette?.faceHex ?? FACE_HEX
   const spec = activeMove ? parseMoveFor3D(activeMove.token, size) : null
   const animAngle = spec && activeMove ? spec.angle * easeMaglevSnap(activeMove.progress) : 0
   const isTurning = Boolean(spec && Math.abs(animAngle) > 0.001)
@@ -239,7 +301,7 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
 
   // ===== 1. INTERNAL MAGLEV BALL-CORE + 6× DUAL OPPOSING REPULSION RINGS + 8 CORNER STRUTS =====
   const coreVisibility = isXray ? 1.0 : isTurning ? 0.96 : 0.72
-  const coreCenterCam = applyCameraRotation({ x: 0, y: 0, z: 0 }, yaw, pitch, roll)
+  const coreCenterCam = applyCameraRotation({ x: 0, y: 0, z: 0 }, yaw, pitch, roll, rotationQuat)
   const coreCenter2D = projectPoint(coreCenterCam)
   const coreRadiusWorld = size === 3 ? 0.46 : 0.34
 
@@ -293,7 +355,7 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
     const stalkMoving = Boolean(spec && spec.match(fakeCenterCubie, size) && isTurning)
     const xformStalk = (pt: Vec3): Vec3 => {
       const moved = stalkMoving && spec ? rotateVec3(pt, spec.axis, animAngle) : pt
-      return applyCameraRotation(moved, yaw, pitch, roll)
+      return applyCameraRotation(moved, yaw, pitch, roll, rotationQuat)
     }
 
     const basePtCam = xformStalk(scale3(axisNormal, coreRadiusWorld * 0.7))
@@ -407,7 +469,7 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
 
         const xformStrut = (pt: Vec3): Vec3 => {
           const moved = strutMoving && spec ? rotateVec3(pt, spec.axis, animAngle) : pt
-          return applyCameraRotation(moved, yaw, pitch, roll)
+          return applyCameraRotation(moved, yaw, pitch, roll, rotationQuat)
         }
 
         const cIn = xformStrut(innerAnchor)
@@ -451,11 +513,11 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
     const transformWorld = (local: Vec3): Vec3 => {
       const world = { x: cubie.x + local.x, y: cubie.y + local.y, z: cubie.z + local.z }
       const moved = isMoving && spec ? rotateVec3(world, spec.axis, animAngle) : world
-      return applyCameraRotation(moved, yaw, pitch, roll)
+      return applyCameraRotation(moved, yaw, pitch, roll, rotationQuat)
     }
     const transformNormal = (n: Vec3): Vec3 => {
       const moved = isMoving && spec ? rotateVec3(n, spec.axis, animAngle) : n
-      return applyCameraRotation(moved, yaw, pitch, roll)
+      return applyCameraRotation(moved, yaw, pitch, roll, rotationQuat)
     }
 
     const isCornerOrEdge =
@@ -582,12 +644,15 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
       ].map((pt) => projectPoint(transformWorld(pt)))
       const sheenPts: Vec2[] = sheenCorners.map((p) => ({ x: p.sx, y: p.sy }))
 
+      const isMuted = !isXray && shouldMuteStickerForFocus(cubie, stickerColor, size, focusKind)
+      const baseRgb = isMuted ? blendRgbTowardSlate(faceRgbMap[stickerColor], 0.72, isDark) : faceRgbMap[stickerColor]
       const primaryBaseShade = shadeRgb(PRIMARY_PLASTIC_RGB, normalCam, { alpha: isXray ? 0.1 : 1 })
-      const uvShade = shadeRgb(WCA_UV_RGB[stickerColor], normalCam, {
-        uvGloss: true,
+      const uvShade = shadeRgb(baseRgb, normalCam, {
+        uvGloss: !isMuted,
         alpha: isXray ? 0.22 : 1
       })
-      const rawHex = FACE_HEX[stickerColor]
+      const rawHex = faceHexMap[stickerColor]
+      const isWhiteCap = (colorPalette?.faceColorId[stickerColor] ?? (stickerColor === 'D' ? 'white' : 'other')) === 'white'
 
       items.push({
         depth: bodyDepth + 0.012,
@@ -609,7 +674,7 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
           c.fill()
           c.strokeStyle = isXray
             ? rawHex
-            : stickerColor === 'D'
+            : isWhiteCap && !isMuted
               ? 'rgba(148, 163, 184, 0.65)'
               : 'rgba(15, 23, 42, 0.28)'
           c.lineWidth = isXray ? 1.15 : 0.8

@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { db } from '@/db'
 import { resolveCanonicalMove } from '@/config/cubeModes'
+import {
+  ALL_WCA_COLORS,
+  getValidFrontColors,
+  resolveCubeColorPalette,
+  type CubeColorPalette
+} from '@/core/cubeColorScheme'
 import { getBundledMoveSvg } from '@/core/moveAssets'
 import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
 import type {
@@ -13,7 +19,8 @@ import type {
   GraphicScale,
   LetterImageRecord,
   ThemeMode,
-  TimerStartMode
+  TimerStartMode,
+  WcaColorId
 } from '@/types/domain'
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
@@ -31,6 +38,9 @@ const FORMULA_FONT_SIZE_KEY = 'cubebase-formula-font-size'
 const FONT_FAMILY_KEY = 'cubebase-font-family'
 const LOCALE_KEY = 'cubebase-locale'
 const SIDEBAR_COLLAPSED_KEY = 'cubebase-sidebar-collapsed'
+const FORMULA_BOTTOM_COLOR_KEY = 'cubebase-formula-bottom-color'
+const FORMULA_FRONT_COLOR_KEY = 'cubebase-formula-front-color'
+const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-focus-mask'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
@@ -151,6 +161,21 @@ export const useSettingStore = defineStore('setting', () => {
   )
   const fontFamilyPreset = ref<FontFamilyPreset>(readStored(FONT_FAMILY_KEY, VALID_FONT_FAMILIES, 'system'))
   const locale = ref<AppLocale>(readStored(LOCALE_KEY, VALID_LOCALES, 'zh-CN'))
+  const formulaBottomColor = ref<WcaColorId>(readStored(FORMULA_BOTTOM_COLOR_KEY, ALL_WCA_COLORS, 'white'))
+  const formulaFrontColor = ref<WcaColorId>(
+    (() => {
+      const validFronts = getValidFrontColors(formulaBottomColor.value)
+      const stored = readStored(FORMULA_FRONT_COLOR_KEY, ALL_WCA_COLORS, validFronts[0])
+      return validFronts.includes(stored) ? stored : validFronts[0]
+    })()
+  )
+  const formulaFocusMask = ref<boolean>(
+    typeof localStorage !== 'undefined' ? localStorage.getItem(FORMULA_FOCUS_MASK_KEY) === 'true' : false
+  )
+  const validFormulaFrontColors = computed<readonly WcaColorId[]>(() => getValidFrontColors(formulaBottomColor.value))
+  const formulaColorPalette = computed<CubeColorPalette>(() =>
+    resolveCubeColorPalette(formulaBottomColor.value, formulaFrontColor.value)
+  )
   const customLetterImages = ref<Record<string, LetterImageRecord>>({})
 
   function applyThemeToDocument() {
@@ -283,6 +308,48 @@ export const useSettingStore = defineStore('setting', () => {
     setLocale(locale.value === 'zh-CN' ? 'en-US' : 'zh-CN')
   }
 
+  function setFormulaBottomColor(bottom: WcaColorId) {
+    if (!ALL_WCA_COLORS.includes(bottom)) return
+    formulaBottomColor.value = bottom
+    const validFronts = getValidFrontColors(bottom)
+    if (!validFronts.includes(formulaFrontColor.value)) {
+      formulaFrontColor.value = validFronts[0]
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FORMULA_BOTTOM_COLOR_KEY, formulaBottomColor.value)
+      localStorage.setItem(FORMULA_FRONT_COLOR_KEY, formulaFrontColor.value)
+    }
+  }
+
+  function setFormulaFrontColor(front: WcaColorId) {
+    const validFronts = getValidFrontColors(formulaBottomColor.value)
+    if (!validFronts.includes(front)) return
+    formulaFrontColor.value = front
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FORMULA_FRONT_COLOR_KEY, front)
+    }
+  }
+
+  function resetFormulaColorScheme() {
+    formulaBottomColor.value = 'white'
+    formulaFrontColor.value = 'green'
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FORMULA_BOTTOM_COLOR_KEY, 'white')
+      localStorage.setItem(FORMULA_FRONT_COLOR_KEY, 'green')
+    }
+  }
+
+  function setFormulaFocusMask(enabled: boolean) {
+    formulaFocusMask.value = Boolean(enabled)
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FORMULA_FOCUS_MASK_KEY, String(formulaFocusMask.value))
+    }
+  }
+
+  function toggleFormulaFocusMask() {
+    setFormulaFocusMask(!formulaFocusMask.value)
+  }
+
   function resetTypographyDefaults() {
     uiFontSize.value = DEFAULT_UI_FONT_SIZE
     formulaFontSize.value = DEFAULT_FORMULA_FONT_SIZE
@@ -358,6 +425,11 @@ export const useSettingStore = defineStore('setting', () => {
     formulaFontSize,
     fontFamilyPreset,
     locale,
+    formulaBottomColor,
+    formulaFrontColor,
+    formulaFocusMask,
+    validFormulaFrontColors,
+    formulaColorPalette,
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
@@ -378,6 +450,11 @@ export const useSettingStore = defineStore('setting', () => {
     setFontFamilyPreset,
     setLocale,
     toggleLocale,
+    setFormulaBottomColor,
+    setFormulaFrontColor,
+    resetFormulaColorScheme,
+    setFormulaFocusMask,
+    toggleFormulaFocusMask,
     resetTypographyDefaults,
     loadLetterImages,
     saveCustomLetterImage,

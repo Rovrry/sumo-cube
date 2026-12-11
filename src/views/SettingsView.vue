@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Download, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
+import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
@@ -322,6 +323,48 @@ async function handleResetLetterIcon(letter: string) {
               <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
               <span>{{ isEn ? item.labelEn : item.label }}</span>
             </button>
+          </div>
+        </div>
+
+        <!-- Formula Bottom & Front Color Orientation -->
+        <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-medium" style="color: var(--text-primary)">
+                {{ isEn ? 'Formula Library Bottom & Front Color (WCA 24 Orientations)' : '公式库自定义底色与前面朝向（WCA 24 种真实物理朝向）' }}
+              </div>
+              <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
+                {{
+                  isEn
+                    ? 'Instant non-destructive sync across all 336 2D SVG legends, 3D animator stickers, and color wording (Smart Cube keeps physical hardware colors).'
+                    : '自由切换任意底色与前面，实时同步 336 条 2D 图例、3D 魔方演练与描述色词，缓解换底色识态疲劳（智能魔方保持实体物理配色）。'
+                }}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="settings-focus-mask-toggle"
+              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+              :style="
+                settings.formulaFocusMask
+                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                  : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="settings.toggleFormulaFocusMask()"
+            >
+              {{
+                isEn
+                  ? settings.formulaFocusMask
+                    ? 'Key Piece Focus: ON'
+                    : 'Key Piece Focus: OFF'
+                  : settings.formulaFocusMask
+                    ? '3D 关键块聚焦：开'
+                    : '3D 关键块聚焦：关'
+              }}
+            </button>
+          </div>
+          <div class="mt-2.5">
+            <BottomColorBar />
           </div>
         </div>
 

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
+import BottomColorBar from '@/components/common/BottomColorBar.vue'
+import FormulaCard from '@/components/formula/FormulaCard.vue'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
@@ -852,5 +854,97 @@ describe('UI component smoke tests', () => {
     expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(false)
 
     overlayWrapper.unmount()
+  })
+
+  it('BottomColorBar switches WCA bottom/front colors live across SafeSvgViewer & Cube3DPlayer, and FormulaCard derives inverse & L/R mirror', async () => {
+    localStorage.clear()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingStore()
+
+    const barWrapper = mount(BottomColorBar, { global: { plugins: [pinia] } })
+    const svgWrapper = mount(SafeSvgViewer, {
+      props: {
+        image: '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#FACC15"/><rect fill="#F8FAFC"/></svg>',
+        imageType: 'svg',
+        alt: 'OLL Test'
+      },
+      global: { plugins: [pinia] }
+    })
+
+    // Default canonical: White bottom -> Yellow top (#FACC15 stays #FACC15)
+    expect(decodeURIComponent(svgWrapper.find('img').attributes('src') ?? '')).toContain('#FACC15')
+
+    // Click Blue bottom -> Top auto-becomes Green (#22C55E), Bottom becomes Blue (#3B82F6), default Front = White
+    await barWrapper.find('button[data-testid="bottom-color-blue"]').trigger('click')
+    await flushPromises()
+    expect(settings.formulaBottomColor).toBe('blue')
+    expect(settings.formulaColorPalette.top).toBe('green')
+    expect(settings.formulaColorPalette.front).toBe('white')
+    expect(barWrapper.find('[data-testid="bottom-color-summary"]').text()).toContain('蓝底')
+    expect(barWrapper.find('[data-testid="bottom-color-summary"]').text()).toContain('绿顶')
+
+    const remappedSrc = decodeURIComponent(svgWrapper.find('img').attributes('src') ?? '')
+    expect(remappedSrc).toContain('#22C55E')
+    expect(remappedSrc).toContain('#3B82F6')
+
+    // Cube3DPlayer reflects active bottom/top/front colors & allows toggling Key Focus mask
+    const cubeWrapper = mount(Cube3DPlayer, {
+      props: {
+        formula: "R U R' U'",
+        mode: '3x3',
+        moduleName: 'OLL'
+      },
+      global: { plugins: [pinia] }
+    })
+    expect(cubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('底面 D 蓝')
+    expect(cubeWrapper.find('[data-testid="cube3d-orientation-legend"]').text()).toContain('顶面 U 绿')
+    await cubeWrapper.find('button[data-testid="cube3d-focus-toggle"]').trigger('click')
+    expect(settings.formulaFocusMask).toBe(true)
+
+    // FormulaCard derives exact Inverse/Setup & L/R Mirror and emits preview/save events
+    const cardWrapper = mount(FormulaCard, {
+      props: {
+        formula: {
+          id: 101,
+          stateId: 1,
+          content: "R U R' U'",
+          formatted: "R U R' U'",
+          hand: 'middle',
+          remark: '底面白色角块在顶层',
+          mastered: false,
+          isScramble: false,
+          sort: 1,
+          cubeMode: '3x3',
+          createTime: new Date().toISOString()
+        },
+        mode: '3x3'
+      },
+      global: { plugins: [pinia] }
+    })
+    // Remark color word dynamically updated from 白 -> 蓝!
+    expect(cardWrapper.text()).toContain('底面蓝色角块在顶层')
+
+    await cardWrapper.find('button[data-testid="formula-invert-btn"]').trigger('click')
+    expect(cardWrapper.find('[data-testid="formula-derived-text"]').text()).toBe("U R U' R'")
+
+    await cardWrapper.find('button[data-testid="formula-mirror-btn"]').trigger('click')
+    expect(cardWrapper.find('[data-testid="formula-derived-text"]').text()).toBe("L' U' L U")
+
+    await cardWrapper.find('button[data-testid="formula-derived-preview-3d"]').trigger('click')
+    expect(cardWrapper.emitted('preview-derived-3d')?.[0]?.[0]).toEqual({
+      kind: 'mirror',
+      formula: "L' U' L U",
+      isScramble: false
+    })
+
+    // Reset back to White bottom cleanly
+    await barWrapper.find('button[data-testid="bottom-color-reset-btn"]').trigger('click')
+    expect(settings.formulaColorPalette.isCanonical).toBe(true)
+
+    cardWrapper.unmount()
+    cubeWrapper.unmount()
+    svgWrapper.unmount()
+    barWrapper.unmount()
   })
 })

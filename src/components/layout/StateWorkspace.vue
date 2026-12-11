@@ -12,15 +12,23 @@ import {
   X
 } from 'lucide-vue-next'
 import { useI18n } from '@/i18n'
+import { remapColorTermsInText } from '@/core/cubeColorScheme'
 import { useLibraryStore } from '@/stores/libraryStore'
+import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
+import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 
 const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
+const settings = useSettingStore()
 const ui = useUiStore()
+
+function displayStateDesc(desc: string): string {
+  return desc ? remapColorTermsInText(desc, settings.formulaColorPalette, settings.locale) : ''
+}
 
 const filterMode = ref<'all' | 'mastered' | 'unmastered'>('all')
 const viewMode = ref<'grid' | 'list'>('grid')
@@ -262,6 +270,11 @@ async function handleDrop(targetStateId: number) {
         </div>
       </div>
 
+      <!-- Quick Formula Bottom & Front Color Switcher (WCA 24 Physical Orientations) -->
+      <div class="mt-2.5">
+        <BottomColorBar compact />
+      </div>
+
       <!-- Multi-select Batch Bar -->
       <div
         v-if="multiSelect"
@@ -337,7 +350,7 @@ async function handleDrop(targetStateId: number) {
                 <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               </div>
               <p class="mt-1 line-clamp-2 text-[11px] leading-snug" style="color: var(--text-muted)">
-                {{ st.desc || '暂无描述' }}
+                {{ displayStateDesc(st.desc) || '暂无描述' }}
               </p>
               <div class="mt-2 flex items-center justify-between gap-1 text-[11px]" style="color: var(--text-muted)">
                 <span class="truncate whitespace-nowrap font-mono">{{ st.code }}</span>
@@ -373,7 +386,7 @@ async function handleDrop(targetStateId: number) {
               <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
             </div>
             <p class="truncate font-mono text-xs" style="color: var(--text-muted)">
-              {{ library.getFormulasByState(st.id!)[0]?.formatted || st.desc || '暂无公式' }}
+              {{ library.getFormulasByState(st.id!)[0]?.formatted || displayStateDesc(st.desc) || '暂无公式' }}
             </p>
           </div>
           <span class="shrink-0 text-xs" style="color: var(--text-muted)">

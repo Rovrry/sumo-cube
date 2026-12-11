@@ -37,9 +37,19 @@ import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useSettingStore } from '@/stores/settingStore'
 import {
   computeLatencyMetrics,
-  deviceOrientationToEuler,
   type LatencyMetrics
 } from '@/core/phoneGyroProtocol'
+import {
+  deviceOrientationToQuat,
+  isFiniteQuat,
+  QUAT_IDENTITY,
+  quatConjugate,
+  quatFromYawPitchRoll,
+  quatMultiply,
+  quatNormalize,
+  quatToEulerYXZ,
+  type Quat
+} from '@/core/quaternion3d'
 import { WORLD_RECORD_PRESETS, type WorldRecordPreset } from '@/data/presets/worldRecords'
 import type {
   AiFetchModelsResult,
@@ -136,7 +146,9 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const lastMoveSeq = ref(0)
   const moveLog = ref<SmartCubeMoveEvent[]>([])
 
-  // Live 3-DOF gyroscope posture (radians)
+  // Live 3-DOF gyroscope posture (SO(3) unit quaternion primary + Euler readout for telemetry HUD)
+  const rawGyroQuat = ref<Quat>(QUAT_IDENTITY)
+  const gyroOffsetQuat = ref<Quat>(QUAT_IDENTITY)
   const rawGyro = ref<EulerPosture>({ yaw: 0, pitch: 0, roll: 0 })
   const gyroOffset = ref<EulerPosture>({ yaw: 0, pitch: 0, roll: 0 })
   const gyroEnabled = ref(true)
@@ -233,15 +245,18 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     return true
   })
 
+  const calibratedGyroQuat = computed<Quat>(() => {
+    if (!gyroEnabled.value || !supportsGyro.value) {
+      return QUAT_IDENTITY
+    }
+    return quatNormalize(quatMultiply(quatConjugate(gyroOffsetQuat.value), rawGyroQuat.value))
+  })
+
   const calibratedGyro = computed<EulerPosture>(() => {
     if (!gyroEnabled.value || !supportsGyro.value) {
       return { yaw: 0, pitch: 0, roll: 0 }
     }
-    return {
-      yaw: rawGyro.value.yaw - gyroOffset.value.yaw,
-      pitch: rawGyro.value.pitch - gyroOffset.value.pitch,
-      roll: rawGyro.value.roll - gyroOffset.value.roll
-    }
+    return quatToEulerYXZ(calibratedGyroQuat.value)
   })
 
   const brandLabel = computed(() => {
@@ -346,15 +361,25 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     }
   }
 
+  function applyGyroQuaternion(q: Quat): void {
+    if (!isFiniteQuat(q)) return
+    const norm = quatNormalize(q)
+    rawGyroQuat.value = norm
+    rawGyro.value = quatToEulerYXZ(norm)
+  }
+
   function applyGyroPosture(euler: EulerPosture): void {
-    rawGyro.value = {
+    const safeEuler: EulerPosture = {
       yaw: Number.isFinite(euler.yaw) ? euler.yaw : 0,
       pitch: Number.isFinite(euler.pitch) ? euler.pitch : 0,
       roll: Number.isFinite(euler.roll) ? euler.roll : 0
     }
+    rawGyro.value = safeEuler
+    rawGyroQuat.value = quatFromYawPitchRoll(safeEuler.yaw, safeEuler.pitch, safeEuler.roll)
   }
 
   function calibrateGyro(): void {
+    gyroOffsetQuat.value = quatNormalize(rawGyroQuat.value)
     gyroOffset.value = { ...rawGyro.value }
   }
 
@@ -366,6 +391,8 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     activeSimMoveIndex.value = -1
     simElapsedMs.value = 0
     lastMoveToken.value = ''
+    rawGyroQuat.value = QUAT_IDENTITY
+    gyroOffsetQuat.value = QUAT_IDENTITY
     rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
     gyroOffset.value = { yaw: 0, pitch: 0, roll: 0 }
   }
@@ -722,7 +749,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       if (!isSimulating.value || idx >= moves.length) {
         isSimulating.value = false
         simElapsedMs.value = draftDurationMs.value
-        rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
+        applyGyroQuaternion(QUAT_IDENTITY)
         return
       }
 
@@ -733,11 +760,11 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       // Subtle, realistic wrist tilt synced to turning axis so live gyro posture responds naturally
       const phase = (idx / Math.max(1, moves.length)) * Math.PI * 3
       const axisKick = token.startsWith('R') || token.startsWith('r') ? 0.14 : token.startsWith('L') ? -0.14 : 0
-      rawGyro.value = {
+      applyGyroPosture({
         yaw: Math.sin(phase) * 0.14 + axisKick * 0.4,
         pitch: Math.cos(phase * 0.8) * 0.11,
         roll: Math.sin(phase * 1.15) * 0.09 + axisKick * 0.3
-      }
+      })
 
       applyIncomingMove(token, '虚拟仿真', true)
       idx += 1
@@ -747,7 +774,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       } else {
         simTimerId = setTimeout(() => {
           isSimulating.value = false
-          rawGyro.value = { yaw: 0, pitch: 0, roll: 0 }
+          applyGyroQuaternion(QUAT_IDENTITY)
           if (isCubiesSolved(cubies.value)) {
             const isEn = useSettingStore().locale === 'en-US'
             const timeText = `${(draftDurationMs.value / 1000).toFixed(2)}s`
@@ -914,7 +941,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
           if (parsed.kind === 'battery') {
             batteryLevel.value = parsed.level
           } else if (parsed.kind === 'gyro') {
-            applyGyroPosture(parsed.posture)
+            applyGyroQuaternion(parsed.quaternion)
           } else if (parsed.kind === 'move') {
             if (lastGanMoveCounter < 0) {
               lastGanMoveCounter = parsed.serial
@@ -935,7 +962,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
           const plain = decodeCubePacket(raw.slice(0, 20), my3Creds.key, my3Creds.iv)
           const parsed = parseGanGen2Frame(plain)
           if (parsed?.kind === 'battery') batteryLevel.value = parsed.level
-          else if (parsed?.kind === 'gyro') applyGyroPosture(parsed.posture)
+          else if (parsed?.kind === 'gyro') applyGyroQuaternion(parsed.quaternion)
           else if (parsed?.kind === 'move' && parsed.moves[0]) {
             applyIncomingMove(parsed.moves[0], 'MoYu MY3', true)
           }
@@ -1013,8 +1040,11 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       removePhonePacketListener?.()
       removePhonePacketListener =
         platformBridge.onPhoneGyroPacket?.((packet) => {
-          const euler = deviceOrientationToEuler(packet.alpha, packet.beta, packet.gamma)
-          applyGyroPosture(euler)
+          if (packet.quaternion && isFiniteQuat(packet.quaternion)) {
+            applyGyroQuaternion(packet.quaternion)
+          } else {
+            applyGyroQuaternion(deviceOrientationToQuat(packet.alpha, packet.beta, packet.gamma))
+          }
           recordPacketTelemetry(packet.rttMs)
           if (packet.move) {
             applyIncomingMove(packet.move, '手机实测', true)
@@ -1109,9 +1139,12 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     lastMoveToken,
     lastMoveSeq,
     moveLog,
+    rawGyroQuat,
+    gyroOffsetQuat,
     rawGyro,
     gyroOffset,
     gyroEnabled,
+    calibratedGyroQuat,
     calibratedGyro,
     selectedPresetId,
     draftTitle,
@@ -1143,6 +1176,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     aiCacheHit,
     subscribeMoves,
     applyIncomingMove,
+    applyGyroQuaternion,
     applyGyroPosture,
     calibrateGyro,
     resetCubeToSolved,

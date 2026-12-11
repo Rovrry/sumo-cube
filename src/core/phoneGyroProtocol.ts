@@ -1,7 +1,10 @@
+import { deviceOrientationToQuat, quatFromYawPitchRoll, quatNormalize, type Quat } from '@/core/quaternion3d'
 import { quaternionToEuler, type EulerPosture } from '@/core/smartCubeProtocols'
 
 export interface PhoneGyroSample {
   posture: EulerPosture
+  /** Continuous SO(3) unit quaternion [w, x, y, z] for gimbal-lock-free 360° tracking */
+  quaternion: Quat
   /** Optional sender timestamp (ms) or measured RTT latency (ms) */
   latencyMs?: number
   move?: string
@@ -69,7 +72,11 @@ export function parsePhoneBleGyroPayload(bytes: Uint8Array, nowMs = Date.now()):
         const posture: EulerPosture = isDeg
           ? { yaw: a * DEG_TO_RAD, pitch: b * DEG_TO_RAD, roll: c * DEG_TO_RAD }
           : { yaw: a, pitch: b, roll: c }
-        return { posture, source: 'phone-ble' }
+        return {
+          posture,
+          quaternion: quatFromYawPitchRoll(posture.yaw, posture.pitch, posture.roll),
+          source: 'phone-ble'
+        }
       }
     } else if (bytes.length === 16) {
       const qw = view.getFloat32(0, true)
@@ -77,7 +84,8 @@ export function parsePhoneBleGyroPayload(bytes: Uint8Array, nowMs = Date.now()):
       const qy = view.getFloat32(8, true)
       const qz = view.getFloat32(12, true)
       if ([qw, qx, qy, qz].every(Number.isFinite)) {
-        return { posture: quaternionToEuler(qw, qx, qy, qz), source: 'phone-ble' }
+        const quaternion = quatNormalize([qw, qx, qy, qz])
+        return { posture: quaternionToEuler(qw, qx, qy, qz), quaternion, source: 'phone-ble' }
       }
     }
   }
@@ -95,20 +103,27 @@ export function parsePhoneBleGyroPayload(bytes: Uint8Array, nowMs = Date.now()):
     try {
       const obj = JSON.parse(text) as Record<string, unknown>
       let posture: EulerPosture | null = null
+      let quaternion: Quat | null = null
 
       if (typeof obj.qw === 'number' && typeof obj.qx === 'number' && typeof obj.qy === 'number' && typeof obj.qz === 'number') {
+        quaternion = quatNormalize([obj.qw, obj.qx, obj.qy, obj.qz])
         posture = quaternionToEuler(obj.qw, obj.qx, obj.qy, obj.qz)
       } else if (typeof obj.alpha === 'number' || typeof obj.beta === 'number' || typeof obj.gamma === 'number') {
-        posture = deviceOrientationToEuler(Number(obj.alpha ?? 0), Number(obj.beta ?? 45), Number(obj.gamma ?? 0))
+        const alpha = Number(obj.alpha ?? 0)
+        const beta = Number(obj.beta ?? 45)
+        const gamma = Number(obj.gamma ?? 0)
+        posture = deviceOrientationToEuler(alpha, beta, gamma)
+        quaternion = deviceOrientationToQuat(alpha, beta, gamma)
       } else if (typeof obj.yaw === 'number' || typeof obj.pitch === 'number' || typeof obj.roll === 'number') {
         const y = Number(obj.yaw ?? 0)
         const p = Number(obj.pitch ?? 0)
         const r = Number(obj.roll ?? 0)
         const isDeg = Math.max(Math.abs(y), Math.abs(p), Math.abs(r)) > Math.PI * 2 + 0.1
         posture = isDeg ? { yaw: y * DEG_TO_RAD, pitch: p * DEG_TO_RAD, roll: r * DEG_TO_RAD } : { yaw: y, pitch: p, roll: r }
+        quaternion = quatFromYawPitchRoll(posture.yaw, posture.pitch, posture.roll)
       }
 
-      if (!posture) return null
+      if (!posture || !quaternion) return null
       let latencyMs: number | undefined
       if (typeof obj.rttMs === 'number' && Number.isFinite(obj.rttMs) && obj.rttMs >= 0) {
         latencyMs = Math.round(obj.rttMs * 10) / 10
@@ -117,7 +132,7 @@ export function parsePhoneBleGyroPayload(bytes: Uint8Array, nowMs = Date.now()):
         if (diff >= 0 && diff < 10000) latencyMs = Math.round(diff * 10) / 10
       }
       const move = typeof obj.move === 'string' && obj.move.trim() ? obj.move.trim() : undefined
-      return { posture, latencyMs, move, source: 'phone-ble' }
+      return { posture, quaternion, latencyMs, move, source: 'phone-ble' }
     } catch {
       return null
     }
@@ -132,7 +147,11 @@ export function parsePhoneBleGyroPayload(bytes: Uint8Array, nowMs = Date.now()):
       const posture: EulerPosture = isDeg
         ? { yaw: nums[0] * DEG_TO_RAD, pitch: nums[1] * DEG_TO_RAD, roll: nums[2] * DEG_TO_RAD }
         : { yaw: nums[0], pitch: nums[1], roll: nums[2] }
-      return { posture, source: 'phone-ble' }
+      return {
+        posture,
+        quaternion: quatFromYawPitchRoll(posture.yaw, posture.pitch, posture.roll),
+        source: 'phone-ble'
+      }
     }
   }
 

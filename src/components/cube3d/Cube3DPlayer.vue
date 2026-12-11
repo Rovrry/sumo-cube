@@ -21,13 +21,20 @@ import {
   buildCaseCubiesFromFormula,
   createSolvedCubies,
   easeInOutCubic,
-  isReferenceOrientationAligned,
+  isQuatOrientationAligned,
   projectMoveArrows3D,
   projectReferencePlane3D,
   type Cubie3D,
   type ProjectedReferenceBadge3D
 } from '@/core/cube3dEngine'
-import { drawMaglevCube3D } from '@/core/maglevCubeRenderer'
+import { drawMaglevCube3D, type MaglevFocusKind } from '@/core/maglevCubeRenderer'
+import {
+  quatApplyScreenTrackballDrag,
+  quatFromYawPitchRoll,
+  quatSlerp,
+  type Quat
+} from '@/core/quaternion3d'
+import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
 import type { Cube3dStageSize, CubeMode } from '@/types/domain'
 
@@ -37,17 +44,26 @@ const props = withDefaults(
     mode: CubeMode
     isScramble?: boolean
     title?: string
+    /** Active library module name (used for smart recognition spotlight focus mask) */
+    moduleName?: string
   }>(),
   {
     isScramble: false,
-    title: ''
+    title: '',
+    moduleName: ''
   }
 )
 
+const emit = defineEmits<{
+  (e: 'step-change', activeStepZeroBased: number): void
+}>()
+
 const settings = useSettingStore()
+const { isEn } = useI18n()
 
 const DEFAULT_YAW = -0.58
 const DEFAULT_PITCH = 0.46
+const DEFAULT_VIEW_QUAT: Quat = quatFromYawPitchRoll(DEFAULT_YAW, DEFAULT_PITCH, 0)
 const SPEED_PRESETS = [0.25, 0.5, 1, 1.5, 2]
 const STAGE_HEIGHTS: Record<Cube3dStageSize, number> = {
   sm: 220,
@@ -59,6 +75,21 @@ const isSupported3D = computed(() => props.mode === '2x2' || props.mode === '3x3
 const cubeSize = computed<2 | 3>(() => (props.mode === '2x2' ? 2 : 3))
 const moves = computed(() => (isSupported3D.value && props.formula.trim() ? expandFormulaMoves(props.formula) : []))
 const stageHeight = computed(() => STAGE_HEIGHTS[settings.cube3dStageSize])
+const palette = computed(() => settings.formulaColorPalette)
+
+const activeFocusKind = computed<MaglevFocusKind>(() => {
+  if (!settings.formulaFocusMask) return 'none'
+  const mod = (props.moduleName || '').toUpperCase()
+  if (mod.includes('OLL') && !mod.includes('COLL')) return 'oll'
+  if (mod.includes('WV') || mod.includes('ZBLS')) return 'oll'
+  if (mod.includes('PLL') || mod.includes('ZBLL') || mod.includes('COLL') || mod.includes('CLL') || mod.includes('ORTEGA')) {
+    return 'll'
+  }
+  if (mod.includes('F2L') || mod.includes('层先') || mod.includes('LBL') || mod.includes('ROUX') || mod.includes('桥式')) {
+    return 'f2l'
+  }
+  return 'll'
+})
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const stageWrapRef = ref<HTMLDivElement | null>(null)
@@ -71,12 +102,9 @@ const lockReferenceView = ref(false)
 const maglevXray = ref(false)
 const isPlaying = ref(false)
 const stepIndex = ref(0) // number of completed moves [0..moves.length]
-const yaw = ref(DEFAULT_YAW)
-const pitch = ref(DEFAULT_PITCH)
+const viewQuat = ref<Quat>(DEFAULT_VIEW_QUAT)
 
-const isViewDrifted = computed(
-  () => !isReferenceOrientationAligned(yaw.value, pitch.value, DEFAULT_YAW, DEFAULT_PITCH)
-)
+const isViewDrifted = computed(() => !isQuatOrientationAligned(viewQuat.value, DEFAULT_VIEW_QUAT))
 
 const cubies = ref<Cubie3D[]>(createSolvedCubies(3))
 const activeAnim = ref<{
@@ -189,8 +217,11 @@ function renderCanvas() {
     size: cubeSize.value,
     width: cssW,
     height: cssH,
-    yaw: yaw.value,
-    pitch: pitch.value,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    rotationQuat: viewQuat.value,
+    colorPalette: palette.value,
     zoom: settings.cube3dZoom,
     activeMove: activeAnim.value
       ? { token: activeAnim.value.token, progress: activeAnim.value.progress }
@@ -321,6 +352,7 @@ function renderCanvas() {
   drawMaglevCube3D(ctx, cubies.value, {
     ...projOpts,
     viewMode: maglevXray.value ? 'xray' : 'solid',
+    focusKind: activeFocusKind.value,
     isDark
   })
 
@@ -348,8 +380,11 @@ function renderCanvas() {
         size: cubeSize.value,
         width: cssW,
         height: cssH,
-        yaw: yaw.value,
-        pitch: pitch.value,
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        rotationQuat: viewQuat.value,
+        colorPalette: palette.value,
         zoom: settings.cube3dZoom,
         activeMove: activeAnim.value
           ? { token: activeAnim.value.token, progress: activeAnim.value.progress }
@@ -535,23 +570,14 @@ function resetReferenceView(animate = true) {
   stopCameraResetAnim()
   const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)
   if (!animate || isJsdom || typeof requestAnimationFrame === 'undefined') {
-    yaw.value = DEFAULT_YAW
-    pitch.value = DEFAULT_PITCH
+    viewQuat.value = DEFAULT_VIEW_QUAT
     renderCanvas()
     return
   }
 
-  const startYaw = yaw.value
-  const startPitch = pitch.value
-  // Shortest angular path back to DEFAULT_YAW
-  let deltaYaw = (DEFAULT_YAW - startYaw) % (Math.PI * 2)
-  if (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2
-  if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2
-  const deltaPitch = DEFAULT_PITCH - startPitch
-
-  if (Math.abs(deltaYaw) < 0.002 && Math.abs(deltaPitch) < 0.002) {
-    yaw.value = DEFAULT_YAW
-    pitch.value = DEFAULT_PITCH
+  const startQuat = viewQuat.value
+  if (isQuatOrientationAligned(startQuat, DEFAULT_VIEW_QUAT, 0.004)) {
+    viewQuat.value = DEFAULT_VIEW_QUAT
     renderCanvas()
     return
   }
@@ -561,14 +587,12 @@ function resetReferenceView(animate = true) {
   const step = (now: number) => {
     const p = Math.min(1, (now - t0) / duration)
     const eased = easeInOutCubic(p)
-    yaw.value = startYaw + deltaYaw * eased
-    pitch.value = startPitch + deltaPitch * eased
+    viewQuat.value = quatSlerp(startQuat, DEFAULT_VIEW_QUAT, eased)
     renderCanvas()
     if (p < 1) {
       cameraResetRafId = requestAnimationFrame(step)
     } else {
-      yaw.value = DEFAULT_YAW
-      pitch.value = DEFAULT_PITCH
+      viewQuat.value = DEFAULT_VIEW_QUAT
       cameraResetRafId = null
       renderCanvas()
     }
@@ -608,8 +632,7 @@ function onPointerMove(e: PointerEvent) {
   const dy = e.clientY - lastPointerY
   lastPointerX = e.clientX
   lastPointerY = e.clientY
-  yaw.value += dx * 0.011
-  pitch.value = Math.max(-1.35, Math.min(1.35, pitch.value + dy * 0.011))
+  viewQuat.value = quatApplyScreenTrackballDrag(viewQuat.value, dx, dy, 0.011)
   scheduleInteractiveRender()
 }
 
@@ -640,11 +663,34 @@ watch(
 )
 
 watch(
-  () => [settings.cube3dZoom, settings.cube3dStageSize, settings.themeMode, settings.accentTheme],
+  () => [
+    settings.cube3dZoom,
+    settings.cube3dStageSize,
+    settings.themeMode,
+    settings.accentTheme,
+    settings.formulaBottomColor,
+    settings.formulaFrontColor,
+    settings.formulaFocusMask,
+    props.moduleName
+  ],
   async () => {
     await nextTick()
     renderCanvas()
   }
+)
+
+watch(
+  () => [stepIndex.value, activeAnim.value?.direction ?? 0] as const,
+  ([idx, dir]) => {
+    if (activeAnim.value && dir === 1) {
+      emit('step-change', idx)
+    } else if (idx > 0) {
+      emit('step-change', idx - 1)
+    } else {
+      emit('step-change', -1)
+    }
+  },
+  { immediate: true }
 )
 
 onMounted(async () => {
@@ -663,7 +709,8 @@ onBeforeUnmount(() => {
 
 defineExpose({
   playFromStart,
-  resetPlayback
+  resetPlayback,
+  jumpToStep
 })
 </script>
 
@@ -720,11 +767,26 @@ defineExpose({
               ? { background: 'rgba(245, 158, 11, 0.16)', color: '#D97706', borderColor: '#F59E0B' }
               : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
           "
-          title="一键平滑复原到公式默认起始参考面视角（正面 F 绿 · 顶面 U 黄）"
+          :title="`一键平滑复原到公式默认起始参考面视角（正面 F ${palette.faceLabelsZh.F} · 顶面 U ${palette.faceLabelsZh.U} · 底面 D ${palette.faceLabelsZh.D}）`"
           @click="resetReferenceView(true)"
         >
           <Crosshair class="h-3 w-3" />
           <span>复原参考面</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="cube3d-focus-toggle"
+          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          :style="
+            settings.formulaFocusMask
+              ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+              : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+          "
+          :title="isEn ? 'Spotlight key recognition pieces and softly dim irrelevant layers' : '关键块聚焦：淡化无关色块，换底色时一眼看清当前阶段核心形状'"
+          @click="settings.toggleFormulaFocusMask()"
+        >
+          {{ isEn ? (settings.formulaFocusMask ? 'Focus: ON' : 'Key Focus') : settings.formulaFocusMask ? '关键块聚焦：开' : '关键块聚焦' }}
         </button>
 
         <button
@@ -819,19 +881,35 @@ defineExpose({
           @dblclick="resetReferenceView(true)"
         />
 
-        <!-- Top-Left Fixed Canonical Orientation Legend -->
+        <!-- Top-Left Dynamic Active Orientation Legend (Synced with Formula Bottom/Front Color Scheme) -->
         <div
-          class="cb-glass-pill pointer-events-none absolute left-2.5 top-2 flex items-center gap-2 rounded-lg px-2 py-1 text-[10px]"
+          data-testid="cube3d-orientation-legend"
+          class="cb-glass-pill pointer-events-none absolute left-2.5 top-2 flex flex-wrap items-center gap-2 rounded-lg px-2 py-1 text-[10px]"
           style="color: var(--text-secondary)"
         >
           <span class="inline-flex items-center gap-1 font-medium">
-            <span class="h-2 w-2 rounded-full bg-emerald-500" />正面 F
+            <span
+              class="h-2 w-2 rounded-full border border-slate-500/40"
+              :style="{ backgroundColor: palette.faceHex.D }"
+            />{{ isEn ? `D ${palette.faceLabelsEn.D}` : `底面 D ${palette.faceLabelsZh.D}` }}
           </span>
           <span class="inline-flex items-center gap-1 font-medium">
-            <span class="h-2 w-2 rounded-full bg-yellow-400" />顶面 U
+            <span
+              class="h-2 w-2 rounded-full border border-slate-500/40"
+              :style="{ backgroundColor: palette.faceHex.U }"
+            />{{ isEn ? `U ${palette.faceLabelsEn.U}` : `顶面 U ${palette.faceLabelsZh.U}` }}
           </span>
           <span class="inline-flex items-center gap-1 font-medium">
-            <span class="h-2 w-2 rounded-full bg-red-500" />右面 R
+            <span
+              class="h-2 w-2 rounded-full border border-slate-500/40"
+              :style="{ backgroundColor: palette.faceHex.F }"
+            />{{ isEn ? `F ${palette.faceLabelsEn.F}` : `正面 F ${palette.faceLabelsZh.F}` }}
+          </span>
+          <span class="inline-flex items-center gap-1 font-medium">
+            <span
+              class="h-2 w-2 rounded-full border border-slate-500/40"
+              :style="{ backgroundColor: palette.faceHex.R }"
+            />{{ isEn ? `R ${palette.faceLabelsEn.R}` : `右面 R ${palette.faceLabelsZh.R}` }}
           </span>
         </div>
 
@@ -861,7 +939,7 @@ defineExpose({
           style="color: var(--text-muted)"
         >
           <Lock v-if="lockReferenceView" class="h-3 w-3 text-emerald-500" />
-          <span>{{ lockReferenceView ? '已锁定参考面视角 · 滚轮可缩放' : '已对准参考面 · 拖拽旋转 / 双击复原' }}</span>
+          <span>{{ lockReferenceView ? '已锁定参考面视角 · 滚轮可缩放' : '已对准参考面 · 支持 360° 全向拖拽 / 双击复原' }}</span>
         </div>
 
         <!-- Floating Zoom & Reset Controls -->

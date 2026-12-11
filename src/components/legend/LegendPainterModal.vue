@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Upload, RotateCcw, X } from 'lucide-vue-next'
 import type { CubeMode, StateRecord } from '@/types/domain'
 import { sanitizeSvg } from '@/core/svgSanitizer'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
+import { useSettingStore } from '@/stores/settingStore'
 import { processUploadedImage } from '@/utils/imageHandler'
 
 const props = defineProps<{
@@ -18,16 +19,21 @@ const emit = defineEmits<{
   (e: 'save', payload: { image: string; imageType: StateRecord['imageType'] }): void
 }>()
 
-const PALETTE = [
-  { name: '黄 (U)', color: '#FACC15' },
-  { name: '白 (D)', color: '#F8FAFC' },
-  { name: '绿 (F)', color: '#22C55E' },
-  { name: '蓝 (B)', color: '#3B82F6' },
-  { name: '红 (R)', color: '#EF4444' },
-  { name: '橙 (L)', color: '#F97316' },
-  { name: '浅灰', color: '#CBD5E1' },
-  { name: '深灰', color: '#475569' }
-]
+const settings = useSettingStore()
+
+const PALETTE = computed(() => {
+  const p = settings.formulaColorPalette
+  return [
+    { name: `${p.faceLabelsZh.U} (顶 U)`, color: '#FACC15', swatch: p.faceHex.U },
+    { name: `${p.faceLabelsZh.D} (底 D)`, color: '#F8FAFC', swatch: p.faceHex.D },
+    { name: `${p.faceLabelsZh.F} (前 F)`, color: '#22C55E', swatch: p.faceHex.F },
+    { name: `${p.faceLabelsZh.B} (后 B)`, color: '#3B82F6', swatch: p.faceHex.B },
+    { name: `${p.faceLabelsZh.R} (右 R)`, color: '#F97316', swatch: p.faceHex.R },
+    { name: `${p.faceLabelsZh.L} (左 L)`, color: '#EF4444', swatch: p.faceHex.L },
+    { name: '浅灰', color: '#CBD5E1', swatch: '#CBD5E1' },
+    { name: '深灰', color: '#475569', swatch: '#475569' }
+  ]
+})
 
 const selectedColor = ref('#FACC15')
 const variant = ref<'top' | 'global'>('top')
@@ -212,7 +218,7 @@ function handleSave() {
               }"
               @click="selectedColor = item.color"
             >
-              <span class="h-4 w-4 rounded-sm border border-slate-400/60" :style="{ backgroundColor: item.color }" />
+              <span class="h-4 w-4 rounded-sm border border-slate-400/60" :style="{ backgroundColor: item.swatch }" />
               <span style="color: var(--text-primary)">{{ item.name }}</span>
             </button>
           </div>

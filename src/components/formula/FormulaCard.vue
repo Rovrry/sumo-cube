@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Box, Check, CheckCircle2, Copy, Edit3, Eye, GripVertical, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import {
+  ArrowLeftRight,
+  Box,
+  Check,
+  CheckCircle2,
+  Copy,
+  Edit3,
+  Eye,
+  FlipHorizontal2,
+  GripVertical,
+  PlusCircle,
+  Trash2
+} from 'lucide-vue-next'
+import { remapColorTermsInText } from '@/core/cubeColorScheme'
+import { invertFormula, mirrorFormulaLR } from '@/core/formulaTransforms'
+import { useI18n } from '@/i18n'
+import { useSettingStore } from '@/stores/settingStore'
 import type { CubeMode, FormulaRecord, GripHand } from '@/types/domain'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 
-defineProps<{
+const props = defineProps<{
   formula: FormulaRecord
   mode: CubeMode
   active3d?: boolean
+  syncedStep?: number | null
   showGraphicsDefault?: boolean
 }>()
 
@@ -17,16 +34,38 @@ const emit = defineEmits<{
   (e: 'delete'): void
   (e: 'copy', text: string): void
   (e: 'preview-3d'): void
+  (e: 'select-step', stepIndex: number): void
+  (e: 'preview-derived-3d', payload: { kind: 'inverse' | 'mirror'; formula: string; isScramble: boolean }): void
+  (e: 'save-derived', payload: { kind: 'inverse' | 'mirror'; formula: string; isScramble: boolean }): void
 }>()
+
+const settings = useSettingStore()
+const { isEn } = useI18n()
 
 const showGraphic = ref(true)
 const copied = ref(false)
+const activeDerived = ref<'inverse' | 'mirror' | null>(null)
 
 const HAND_LABELS: Record<GripHand, string> = {
   top: '上起手',
   middle: '中起手',
   bottom: '下起手',
   '': ''
+}
+
+const displayRemark = computed(() =>
+  props.formula.remark ? remapColorTermsInText(props.formula.remark, settings.formulaColorPalette, settings.locale) : ''
+)
+
+const derivedFormulaText = computed(() => {
+  if (!activeDerived.value) return ''
+  return activeDerived.value === 'inverse'
+    ? invertFormula(props.formula.formatted, props.mode)
+    : mirrorFormulaLR(props.formula.formatted, props.mode)
+})
+
+function toggleDerived(kind: 'inverse' | 'mirror') {
+  activeDerived.value = activeDerived.value === kind ? null : kind
 }
 
 async function copyFormula(text: string) {
@@ -78,6 +117,41 @@ async function copyFormula(text: string) {
           >
             {{ formula.formatted }}
           </p>
+
+          <!-- Quick Formula Logic Tools: Inverse (Setup) & L-R Hand Mirror -->
+          <div class="mt-2 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="formula-invert-btn"
+              class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+              :style="
+                activeDerived === 'inverse'
+                  ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                  : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+              "
+              :title="isEn ? 'Derive exact inverse / setup sequence' : '一键派生逆公式（可直接用作复原前的 Setup 打乱）'"
+              @click="toggleDerived('inverse')"
+            >
+              <ArrowLeftRight class="h-3 w-3" />
+              <span>{{ isEn ? 'Inverse / Setup' : '逆公式 / 打乱' }}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="formula-mirror-btn"
+              class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+              :style="
+                activeDerived === 'mirror'
+                  ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                  : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
+              "
+              :title="isEn ? 'Derive exact Left/Right mirrored algorithm' : '一键派生左右手对称镜像公式'"
+              @click="toggleDerived('mirror')"
+            >
+              <FlipHorizontal2 class="h-3 w-3" />
+              <span>{{ isEn ? 'L/R Mirror' : '左右镜像' }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -156,15 +230,93 @@ async function copyFormula(text: string) {
       </div>
     </div>
 
-    <div v-if="showGraphic" class="mt-3.5 border-t pt-3.5">
-      <div class="mb-2 text-[11px]" style="color: var(--text-muted)">
-        点击任意步骤卡片可高亮标记当前复原进度：
+    <!-- Derived Inverse / Mirror Formula Drawer -->
+    <div
+      v-if="activeDerived && derivedFormulaText"
+      data-testid="formula-derived-panel"
+      class="mt-3 rounded-xl border px-3 py-2.5"
+      style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11px] font-semibold" style="color: var(--accent)">
+          {{
+            activeDerived === 'inverse'
+              ? isEn
+                ? 'Inverse / Setup Sequence'
+                : '逆公式（Setup 打乱序列）'
+              : isEn
+                ? 'Left ↔ Right Mirrored Formula'
+                : '左右手镜像公式'
+          }}
+        </span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            v-if="mode !== '4x4'"
+            type="button"
+            data-testid="formula-derived-preview-3d"
+            class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:border-[var(--accent)]"
+            style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-primary)"
+            @click="
+              emit('preview-derived-3d', {
+                kind: activeDerived,
+                formula: derivedFormulaText,
+                isScramble: activeDerived === 'inverse'
+              })
+            "
+          >
+            <Box class="h-3 w-3" />
+            <span>{{ isEn ? '3D Preview' : '3D 演示' }}</span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:border-[var(--accent)]"
+            style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
+            @click="emit('copy', derivedFormulaText)"
+          >
+            <Copy class="h-3 w-3" />
+            <span>{{ isEn ? 'Copy' : '复制' }}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="formula-derived-save"
+            class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:border-[var(--accent)]"
+            style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--accent)"
+            @click="
+              emit('save-derived', {
+                kind: activeDerived,
+                formula: derivedFormulaText,
+                isScramble: activeDerived === 'inverse'
+              })
+            "
+          >
+            <PlusCircle class="h-3 w-3" />
+            <span>{{ isEn ? 'Save to Case' : '存为备选' }}</span>
+          </button>
+        </div>
       </div>
-      <FormulaGraphic :formula="formula.formatted" :mode="mode" />
+      <p
+        data-testid="formula-derived-text"
+        class="mt-1.5 select-all break-words font-mono text-[13.5px] font-semibold leading-snug"
+        style="color: var(--text-primary)"
+      >
+        {{ derivedFormulaText }}
+      </p>
     </div>
 
-    <p v-if="formula.remark" class="mt-3 text-xs leading-relaxed" style="color: var(--text-secondary)">
-      备注：{{ formula.remark }}
+    <div v-if="showGraphic" class="mt-3.5 border-t pt-3.5">
+      <div class="mb-2 text-[11px]" style="color: var(--text-muted)">
+        {{ isEn ? 'Click any move card to jump the 3D cube directly to that step:' : '点击任意步骤卡片可高亮进度并同步跳转上方 3D 魔方至该步：' }}
+      </div>
+      <FormulaGraphic
+        :formula="formula.formatted"
+        :mode="mode"
+        :synced-step="syncedStep"
+        @select-step="emit('select-step', $event)"
+      />
+    </div>
+
+    <p v-if="displayRemark" class="mt-3 text-xs leading-relaxed" style="color: var(--text-secondary)">
+      {{ isEn ? 'Note: ' : '备注：' }}{{ displayRemark }}
     </p>
   </div>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2 } from 'lucide-vue-next'
+import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2, X } from 'lucide-vue-next'
+import { remapColorTermsInText } from '@/core/cubeColorScheme'
 import { useI18n } from '@/i18n'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -38,10 +39,20 @@ const metaDesc = ref('')
 const dragFormulaId = ref<number | null>(null)
 const show3dPlayer = ref(true)
 const selected3dFormulaId = ref<number | null>(null)
+const active3dStepIndex = ref(-1)
+const derivedPreview = ref<{ kind: 'inverse' | 'mirror'; formula: string; isScramble: boolean } | null>(null)
 const player3dRef = ref<InstanceType<typeof Cube3DPlayer> | null>(null)
 
+const currentModule = computed(() =>
+  library.modules.find((m) => m.id === library.selectedModuleId) ?? null
+)
 const currentState = computed(() =>
   library.states.find((s) => s.id === library.selectedStateId) ?? null
+)
+const displayCurrentDesc = computed(() =>
+  currentState.value?.desc
+    ? remapColorTermsInText(currentState.value.desc, settings.formulaColorPalette, settings.locale)
+    : ''
 )
 const currentSet = computed(() =>
   library.sets.find((s) => s.id === library.selectedSetId) ?? null
@@ -53,10 +64,22 @@ const active3dFormula = computed(() => {
   if (stateFormulas.value.length === 0) return null
   return stateFormulas.value.find((f) => f.id === selected3dFormulaId.value) ?? stateFormulas.value[0]
 })
+const effective3dFormulaText = computed(() => derivedPreview.value?.formula ?? active3dFormula.value?.formatted ?? '')
+const effective3dIsScramble = computed(() =>
+  derivedPreview.value ? derivedPreview.value.isScramble : Boolean(active3dFormula.value?.isScramble)
+)
+const effective3dTitle = computed(() => {
+  if (!currentState.value) return ''
+  if (!derivedPreview.value) return currentState.value.code
+  const suffix = derivedPreview.value.kind === 'inverse' ? '逆公式/Setup' : '左右镜像'
+  return `${currentState.value.code} · ${suffix}`
+})
 
 watch(
   () => [currentState.value?.id, stateFormulas.value.length] as const,
   () => {
+    derivedPreview.value = null
+    active3dStepIndex.value = -1
     if (!stateFormulas.value.some((f) => f.id === selected3dFormulaId.value)) {
       selected3dFormulaId.value = stateFormulas.value[0]?.id ?? null
     }
@@ -65,10 +88,41 @@ watch(
 )
 
 async function previewFormulaIn3D(formula: FormulaRecord) {
+  derivedPreview.value = null
   selected3dFormulaId.value = formula.id ?? null
   show3dPlayer.value = true
   await nextTick()
   player3dRef.value?.playFromStart()
+}
+
+async function handleSelectFormulaStep(formula: FormulaRecord, stepIdx: number) {
+  derivedPreview.value = null
+  selected3dFormulaId.value = formula.id ?? null
+  show3dPlayer.value = true
+  await nextTick()
+  player3dRef.value?.jumpToStep(stepIdx + 1)
+}
+
+async function handlePreviewDerived3d(payload: { kind: 'inverse' | 'mirror'; formula: string; isScramble: boolean }) {
+  derivedPreview.value = payload
+  show3dPlayer.value = true
+  await nextTick()
+  player3dRef.value?.playFromStart()
+}
+
+async function handleSaveDerivedFormula(payload: { kind: 'inverse' | 'mirror'; formula: string; isScramble: boolean }) {
+  if (!currentState.value?.id) return
+  try {
+    await library.addFormula(currentState.value.id, {
+      content: payload.formula,
+      hand: 'middle',
+      remark: payload.kind === 'inverse' ? '由主公式自动派生的逆公式（Setup 打乱）' : '由主公式自动派生的左右手镜像公式',
+      isScramble: payload.isScramble
+    })
+    ui.notify(payload.kind === 'inverse' ? '已将逆公式存为打乱 Setup' : '已将左右镜像存为备选公式', 'success')
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '保存派生公式失败', 'error')
+  }
 }
 const belongsSets = computed(() =>
   currentState.value?.id ? library.getSetsForState(currentState.value.id) : []
@@ -289,7 +343,7 @@ async function dropFormula(targetId: number) {
               {{ currentState.name }}
             </h3>
             <p class="mt-1 text-xs leading-relaxed" style="color: var(--text-secondary)">
-              {{ currentState.desc || '暂无识别描述' }}
+              {{ displayCurrentDesc || '暂无识别描述' }}
             </p>
           </div>
         </div>
@@ -343,14 +397,34 @@ async function dropFormula(targetId: number) {
         </div>
       </div>
 
+      <!-- Derived Preview Banner -->
+      <div
+        v-if="derivedPreview"
+        class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+        style="background: var(--accent-soft); border-color: var(--accent); color: var(--accent)"
+      >
+        <span class="font-medium">
+          当前 3D 正在演练派生公式（{{ derivedPreview.kind === 'inverse' ? '逆公式 / Setup' : '左右镜像' }}）
+        </span>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold hover:bg-black/10"
+          @click="derivedPreview = null"
+        >
+          <X class="h-3 w-3" />回到主公式
+        </button>
+      </div>
+
       <!-- 3D Cube Interactive Animator -->
       <Cube3DPlayer
-        v-if="show3dPlayer && active3dFormula"
+        v-if="show3dPlayer && effective3dFormulaText"
         ref="player3dRef"
-        :formula="active3dFormula.formatted"
+        :formula="effective3dFormulaText"
         :mode="library.activeMode"
-        :is-scramble="active3dFormula.isScramble"
-        :title="currentState.code"
+        :is-scramble="effective3dIsScramble"
+        :title="effective3dTitle"
+        :module-name="currentModule?.name"
+        @step-change="active3dStepIndex = $event"
       />
 
       <!-- Formulas Header + Graphic Scale Switcher -->
@@ -402,12 +476,16 @@ async function dropFormula(targetId: number) {
           <FormulaCard
             :formula="formula"
             :mode="library.activeMode"
-            :active3d="show3dPlayer && active3dFormula?.id === formula.id"
+            :active3d="show3dPlayer && !derivedPreview && active3dFormula?.id === formula.id"
+            :synced-step="show3dPlayer && !derivedPreview && active3dFormula?.id === formula.id ? active3dStepIndex : null"
             @toggle-mastered="library.toggleFormulaMastered(formula.id!)"
             @edit="openEditFormula(formula)"
             @delete="removeFormula(formula)"
             @copy="copyFormulaText"
             @preview-3d="previewFormulaIn3D(formula)"
+            @select-step="handleSelectFormulaStep(formula, $event)"
+            @preview-derived-3d="handlePreviewDerived3d"
+            @save-derived="handleSaveDerivedFormula"
           />
         </div>
       </div>

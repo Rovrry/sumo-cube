@@ -38,6 +38,15 @@ import {
   type Cubie3D
 } from '@/core/cube3dEngine'
 import { drawMaglevCube3D } from '@/core/maglevCubeRenderer'
+import {
+  QUAT_IDENTITY,
+  quatApplyScreenTrackballDrag,
+  quatFromYawPitchRoll,
+  quatMultiply,
+  quatNormalize,
+  quatSlerp,
+  type Quat
+} from '@/core/quaternion3d'
 import { AI_THINKING_DEPTH_OPTIONS } from '@/core/aiSolveAnalyzer'
 import { expandFormulaMoves, invertMoveToken } from '@/core/cubeSimulator'
 import { formatTimerMs } from '@/core/cubeTimer'
@@ -75,23 +84,23 @@ const selectedUrlIndex = ref(0)
 const showAiConfigDrawer = ref(false)
 const quickSpeedDepth = ref<AiThinkingDepth | null>(null)
 
-// Camera & 3D stage state
+// Camera & 3D stage state (gimbal-lock-free SO(3) unit quaternions for omnidirectional 360° tumbling)
 const DEFAULT_YAW = -0.56
 const DEFAULT_PITCH = 0.44
+const DEFAULT_STAGE_QUAT: Quat = quatFromYawPitchRoll(DEFAULT_YAW, DEFAULT_PITCH, 0)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-const baseYaw = ref(DEFAULT_YAW)
-const basePitch = ref(DEFAULT_PITCH)
+const viewQuat = ref<Quat>(DEFAULT_STAGE_QUAT)
 const zoom = ref(1.04)
 const showArrows = ref(true)
 const maglevXray = ref(false)
 const isDragging = ref(false)
-let dragStartX = 0
-let dragStartY = 0
-let dragStartYaw = DEFAULT_YAW
-let dragStartPitch = DEFAULT_PITCH
+let lastDragX = 0
+let lastDragY = 0
+let resetViewAnim: { from: Quat; startMs: number; durationMs: number } | null = null
 
-// Smoothed gyro & move animation state
-const smoothGyro = { yaw: 0, pitch: 0, roll: 0 }
+// Smoothed gyro quaternion & move animation state (shortest-arc SLERP prevents 360° gimbal lock / stalls)
+let smoothGyroQuat: Quat = QUAT_IDENTITY
+let lastStageFrameMs = 0
 let activeAnim: {
   baseCubies: Cubie3D[]
   token: string
@@ -183,113 +192,133 @@ watch(
 )
 
 function drawStageFrame(now: number): void {
-  const canvas = canvasRef.value
-  if (canvas) {
-    const rect = canvas.getBoundingClientRect()
-    const cssW = Math.max(260, Math.floor(rect.width || 620))
-    const cssH = Math.max(260, Math.floor(rect.height || 430))
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
-    if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
-      canvas.width = Math.floor(cssW * dpr)
-      canvas.height = Math.floor(cssH * dpr)
-    }
-
-    let ctx: CanvasRenderingContext2D | null = null
-    try {
-      ctx = canvas.getContext('2d')
-    } catch {
-      return
-    }
-    if (!ctx) return
-
-    ctx.save()
-    ctx.scale(dpr, dpr)
-    ctx.clearRect(0, 0, cssW, cssH)
-
-    // Smoothly interpolate 3-DOF gyroscope Euler angles
-    const target = smartStore.calibratedGyro
-    smoothGyro.yaw += (target.yaw - smoothGyro.yaw) * 0.24
-    smoothGyro.pitch += (target.pitch - smoothGyro.pitch) * 0.24
-    smoothGyro.roll += (target.roll - smoothGyro.roll) * 0.24
-
-    const yaw = baseYaw.value + smoothGyro.yaw
-    const pitch = basePitch.value + smoothGyro.pitch
-    const roll = smoothGyro.roll
-
-    let renderCubies = smartStore.cubies
-    let activeMoveOpt: { token: string; progress: number } | null = null
-
-    if (activeAnim) {
-      const p = (now - activeAnim.startMs) / activeAnim.durationMs
-      if (p >= 1) {
-        activeAnim = null
-      } else {
-        renderCubies = activeAnim.baseCubies
-        activeMoveOpt = { token: activeAnim.token, progress: Math.max(0, Math.min(1, p)) }
+  try {
+    const canvas = canvasRef.value
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(260, Math.floor(rect.width || 620))
+      const cssH = Math.max(260, Math.floor(rect.height || 430))
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
+        canvas.width = Math.floor(cssW * dpr)
+        canvas.height = Math.floor(cssH * dpr)
       }
-    }
 
-    const projOpts = {
-      size: 3 as const,
-      width: cssW,
-      height: cssH,
-      yaw,
-      pitch,
-      roll,
-      zoom: zoom.value,
-      activeMove: activeMoveOpt
-    }
+      let ctx: CanvasRenderingContext2D | null = null
+      try {
+        ctx = canvas.getContext('2d')
+      } catch {
+        ctx = null
+      }
+      if (ctx) {
+        const dt = lastStageFrameMs > 0 ? Math.min(0.1, Math.max(0.001, (now - lastStageFrameMs) / 1000)) : 1 / 60
+        lastStageFrameMs = now
 
-    const isDark = settingStore.themeMode === 'dark'
-
-    drawMaglevCube3D(ctx, renderCubies, {
-      ...projOpts,
-      viewMode: maglevXray.value ? 'xray' : 'solid',
-      isDark
-    })
-
-    if (showArrows.value && activeMoveOpt) {
-      const arrows = projectMoveArrows3D(activeMoveOpt.token, projOpts)
-      for (const arrow of arrows) {
         ctx.save()
-        ctx.beginPath()
-        arrow.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
-        ctx.strokeStyle = isDark ? '#F8FAFC' : '#0F172A'
-        ctx.lineWidth = 5.5
-        ctx.lineCap = 'round'
-        ctx.stroke()
-        ctx.strokeStyle = '#F59E0B'
-        ctx.lineWidth = 3
-        ctx.stroke()
+        ctx.scale(dpr, dpr)
+        ctx.clearRect(0, 0, cssW, cssH)
 
-        ctx.beginPath()
-        arrow.head.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
-        ctx.closePath()
-        ctx.fillStyle = '#F59E0B'
-        ctx.fill()
+        // Smooth camera recenter via shortest-arc quaternion SLERP
+        if (resetViewAnim) {
+          const rp = (now - resetViewAnim.startMs) / resetViewAnim.durationMs
+          if (rp >= 1 || !Number.isFinite(rp)) {
+            viewQuat.value = DEFAULT_STAGE_QUAT
+            resetViewAnim = null
+          } else {
+            const eased = 1 - Math.pow(1 - Math.max(0, rp), 3)
+            viewQuat.value = quatSlerp(resetViewAnim.from, DEFAULT_STAGE_QUAT, eased)
+          }
+        }
+
+        // Framerate-independent shortest-arc SLERP on SO(3) unit quaternion:
+        // handles continuous 360° real-cube rotations with zero gimbal lock or ±180° reverse spin!
+        const slerpFactor = 1 - Math.exp(-16 * dt)
+        smoothGyroQuat = quatSlerp(smoothGyroQuat, smartStore.calibratedGyroQuat, slerpFactor)
+        const renderQuat = quatNormalize(quatMultiply(viewQuat.value, smoothGyroQuat))
+
+        let renderCubies = smartStore.cubies
+        let activeMoveOpt: { token: string; progress: number } | null = null
+
+        if (activeAnim) {
+          const dur = Math.max(16, activeAnim.durationMs)
+          const p = (now - activeAnim.startMs) / dur
+          if (p >= 1 || !Number.isFinite(p)) {
+            activeAnim = null
+          } else {
+            renderCubies = activeAnim.baseCubies
+            activeMoveOpt = { token: activeAnim.token, progress: Math.max(0, Math.min(1, p)) }
+          }
+        }
+
+        const projOpts = {
+          size: 3 as const,
+          width: cssW,
+          height: cssH,
+          yaw: 0,
+          pitch: 0,
+          roll: 0,
+          rotationQuat: renderQuat,
+          zoom: zoom.value,
+          activeMove: activeMoveOpt
+        }
+
+        const isDark = settingStore.themeMode === 'dark'
+
+        drawMaglevCube3D(ctx, renderCubies, {
+          ...projOpts,
+          viewMode: maglevXray.value ? 'xray' : 'solid',
+          isDark
+        })
+
+        if (showArrows.value && activeMoveOpt) {
+          const arrows = projectMoveArrows3D(activeMoveOpt.token, projOpts)
+          for (const arrow of arrows) {
+            ctx.save()
+            ctx.beginPath()
+            arrow.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+            ctx.strokeStyle = isDark ? '#F8FAFC' : '#0F172A'
+            ctx.lineWidth = 5.5
+            ctx.lineCap = 'round'
+            ctx.stroke()
+            ctx.strokeStyle = '#F59E0B'
+            ctx.lineWidth = 3
+            ctx.stroke()
+
+            ctx.beginPath()
+            arrow.head.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+            ctx.closePath()
+            ctx.fillStyle = '#F59E0B'
+            ctx.fill()
+            ctx.restore()
+          }
+        }
+
         ctx.restore()
       }
     }
-
-    ctx.restore()
+  } catch {
+    // Isolate transient draw anomalies so the 60fps animation loop can NEVER freeze
+    activeAnim = null
+  } finally {
+    rafId = requestAnimationFrame(drawStageFrame)
   }
-
-  rafId = requestAnimationFrame(drawStageFrame)
 }
 
 function handlePointerDown(e: PointerEvent): void {
+  resetViewAnim = null
   isDragging.value = true
-  dragStartX = e.clientX
-  dragStartY = e.clientY
-  dragStartYaw = baseYaw.value
-  dragStartPitch = basePitch.value
+  lastDragX = e.clientX
+  lastDragY = e.clientY
   ;(e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId)
 }
 
 function handlePointerMove(e: PointerEvent): void {
   if (!isDragging.value) return
-  baseYaw.value = dragStartYaw + (e.clientX - dragStartX) * 0.009
-  basePitch.value = Math.max(-1.35, Math.min(1.35, dragStartPitch + (e.clientY - dragStartY) * 0.009))
+  const dx = e.clientX - lastDragX
+  const dy = e.clientY - lastDragY
+  lastDragX = e.clientX
+  lastDragY = e.clientY
+  viewQuat.value = quatApplyScreenTrackballDrag(viewQuat.value, dx, dy, 0.0095)
 }
 
 function handlePointerUp(): void {
@@ -304,8 +333,7 @@ function handleWheel(e: WheelEvent): void {
 
 function handleCalibrateCenter(): void {
   smartStore.calibrateGyro()
-  baseYaw.value = DEFAULT_YAW
-  basePitch.value = DEFAULT_PITCH
+  resetViewAnim = { from: viewQuat.value, startMs: performance.now(), durationMs: 220 }
   zoom.value = 1.04
 }
 
@@ -801,12 +829,14 @@ onUnmounted(() => {
             <div class="relative h-[425px] sm:h-[465px] bg-[var(--bg-canvas)] select-none">
               <canvas
                 ref="canvasRef"
+                data-testid="smartcube-3d-canvas"
                 class="w-full h-full block cursor-grab active:cursor-grabbing"
                 @pointerdown="handlePointerDown"
                 @pointermove="handlePointerMove"
                 @pointerup="handlePointerUp"
                 @pointercancel="handlePointerUp"
                 @wheel="handleWheel"
+                @dblclick="handleCalibrateCenter"
               />
 
               <!-- Top-Left Live Gyro & Latency HUD -->
@@ -852,8 +882,8 @@ onUnmounted(() => {
                 <span>
                   {{
                     isEn
-                      ? `Drag to orbit · Scroll to zoom (${Math.round(zoom * 100)}%) · WCA Colors (Yellow U / Green F / Orange R)`
-                      : `拖拽旋转视角 · 滚轮缩放（${Math.round(zoom * 100)}%）· 标准配色（黄顶 / 绿前 / 橙右）`
+                      ? `Drag for free 360° tumble · Double-click to recenter · Zoom ${Math.round(zoom * 100)}% · Physical WCA Colors`
+                      : `自由 360° 全向拖拽翻滚 · 双击回正 · 滚轮缩放（${Math.round(zoom * 100)}%）· 实体物理 WCA 配色`
                   }}
                 </span>
                 <span>{{ smartStore.recordedMoves.length }} {{ isEn ? 'moves synced' : '步已同步' }}</span>

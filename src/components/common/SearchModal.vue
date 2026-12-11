@@ -2,13 +2,16 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search, X, CheckCircle2 } from 'lucide-vue-next'
+import { remapColorTermsInText } from '@/core/cubeColorScheme'
 import { useLibraryStore } from '@/stores/libraryStore'
+import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 
 const route = useRoute()
 const router = useRouter()
 const library = useLibraryStore()
+const settings = useSettingStore()
 const ui = useUiStore()
 const query = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -104,7 +107,7 @@ function selectState(stateId: number) {
                 <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               </div>
               <p class="truncate font-mono text-xs" style="color: var(--text-muted)">
-                {{ library.getFormulasByState(st.id!)[0]?.formatted || st.desc || '暂无公式' }}
+                {{ library.getFormulasByState(st.id!)[0]?.formatted || remapColorTermsInText(st.desc, settings.formulaColorPalette, settings.locale) || '暂无公式' }}
               </p>
             </div>
           </button>

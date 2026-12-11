@@ -128,6 +128,8 @@ function toSignedInt16(u16: number): number {
   return u16 >= 0x8000 ? u16 - 0x10000 : u16
 }
 
+import { quatNormalize, quatToEulerYXZ, type Quat } from '@/core/quaternion3d'
+
 export interface EulerPosture {
   yaw: number
   pitch: number
@@ -135,27 +137,11 @@ export interface EulerPosture {
 }
 
 /**
- * Converts a normalized unit quaternion (w, x, y, z) to camera-compatible Euler angles (radians).
+ * Converts a normalized unit quaternion (w, x, y, z) to Y-X-Z Euler angles (radians)
+ * for telemetry display (full [-PI, +PI] yaw & roll, zero +/-90° yaw clamping).
  */
 export function quaternionToEuler(w: number, x: number, y: number, z: number): EulerPosture {
-  const norm = Math.hypot(w, x, y, z) || 1
-  const qw = w / norm
-  const qx = x / norm
-  const qy = y / norm
-  const qz = z / norm
-
-  const sinrCosp = 2 * (qw * qx + qy * qz)
-  const cosrCosp = 1 - 2 * (qx * qx + qy * qy)
-  const pitch = Math.atan2(sinrCosp, cosrCosp)
-
-  const sinp = Math.max(-1, Math.min(1, 2 * (qw * qy - qz * qx)))
-  const yaw = Math.asin(sinp)
-
-  const sinyCosp = 2 * (qw * qz + qx * qy)
-  const cosyCosp = 1 - 2 * (qy * qy + qz * qz)
-  const roll = Math.atan2(sinyCosp, cosyCosp)
-
-  return { yaw, pitch, roll }
+  return quatToEulerYXZ(quatNormalize([w, x, y, z] as Quat))
 }
 
 export type GanGen2ParsedFrame =
