@@ -20,14 +20,78 @@ import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
+import type { CaseCardScale } from '@/types/domain'
 
 const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
 
+const CARD_SCALE_OPTIONS: ReadonlyArray<{ id: CaseCardScale; label: string; labelEn: string }> = [
+  { id: 'compact', label: '紧凑', labelEn: 'Compact' },
+  { id: 'comfortable', label: '标准', labelEn: 'Standard' },
+  { id: 'large', label: '特大', labelEn: 'Large' }
+]
+
+const gridLayoutClass = computed(() => {
+  if (settings.caseCardScale === 'compact') return 'grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3'
+  if (settings.caseCardScale === 'large') return 'grid-cols-1 gap-4 2xl:grid-cols-2'
+  return 'grid-cols-1 gap-3.5 xl:grid-cols-2'
+})
+
+const cardStylePreset = computed(() => {
+  if (settings.caseCardScale === 'compact') {
+    return {
+      pad: 'p-3',
+      gap: 'gap-3',
+      iconBox: 'h-16 w-16 p-1',
+      title: 'text-[13px] font-semibold',
+      desc: 'text-[11.5px]',
+      formula: 'px-2 py-1 text-[12.5px]',
+      meta: 'text-[11px]',
+      listIcon: 'h-12 w-12 p-0.5',
+      listTitle: 'text-[13.5px] font-semibold',
+      listFormula: 'px-2 py-0.5 text-[13px]'
+    }
+  }
+  if (settings.caseCardScale === 'large') {
+    return {
+      pad: 'p-5',
+      gap: 'gap-4',
+      iconBox: 'h-[104px] w-[104px] p-1.5',
+      title: 'text-[16px] font-bold',
+      desc: 'text-[13.5px]',
+      formula: 'px-3 py-2 text-[15.5px]',
+      meta: 'text-[12px]',
+      listIcon: 'h-20 w-20 p-1',
+      listTitle: 'text-[16px] font-bold',
+      listFormula: 'px-3 py-1.5 text-[16px]'
+    }
+  }
+  // 'comfortable' (default generous readable desktop scale)
+  return {
+    pad: 'p-4',
+    gap: 'gap-3.5',
+    iconBox: 'h-[84px] w-[84px] p-1.5',
+    title: 'text-[14.5px] font-bold',
+    desc: 'text-[12.5px]',
+    formula: 'px-2.5 py-1.5 text-[14px]',
+    meta: 'text-[11.5px]',
+    listIcon: 'h-16 w-16 p-1',
+    listTitle: 'text-[15px] font-bold',
+    listFormula: 'px-2.5 py-1 text-[14.5px]'
+  }
+})
+
 function displayStateDesc(desc: string): string {
   return desc ? remapColorTermsInText(desc, settings.formulaColorPalette, settings.locale) : ''
+}
+
+function primaryFormulaText(stateId: number): string {
+  const list = library.getFormulasByState(stateId)
+  if (list.length === 0) return ''
+  const main = list.find((f) => !f.isScramble) ?? list[0]
+  return main?.formatted || ''
 }
 
 const filterMode = ref<'all' | 'mastered' | 'unmastered'>('all')
@@ -243,6 +307,21 @@ async function handleDrop(targetStateId: number) {
             />
           </div>
 
+          <div class="cb-segmented flex items-center gap-0.5" :title="isEn ? 'Case Card Display Size' : '调整公式卡片与图例大小'">
+            <button
+              v-for="opt in CARD_SCALE_OPTIONS"
+              :key="opt.id"
+              type="button"
+              :data-testid="`card-scale-${opt.id}`"
+              class="rounded-[6px] px-2 py-1 text-[11px] font-medium transition-colors"
+              :class="settings.caseCardScale === opt.id ? 'cb-glass-active-tab' : ''"
+              :style="settings.caseCardScale === opt.id ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
+              @click="settings.setCaseCardScale(opt.id)"
+            >
+              {{ isEn ? opt.labelEn : opt.label }}
+            </button>
+          </div>
+
           <div class="cb-segmented flex">
             <button
               type="button"
@@ -323,13 +402,17 @@ async function handleDrop(targetStateId: number) {
 
       <div
         v-else-if="viewMode === 'grid'"
-        class="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3"
+        data-testid="state-cards-grid"
+        class="grid"
+        :class="gridLayoutClass"
       >
         <div
           v-for="st in filteredStates"
           :key="st.id"
           draggable="true"
-          class="cb-surface cb-card-interactive group relative cursor-pointer rounded-2xl border p-3"
+          data-testid="state-card"
+          class="cb-surface cb-card-interactive group relative cursor-pointer rounded-2xl border"
+          :class="cardStylePreset.pad"
           :data-selected="
             (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
               ? 'true'
@@ -340,33 +423,65 @@ async function handleDrop(targetStateId: number) {
           @dragover.prevent
           @drop.prevent="handleDrop(st.id!)"
         >
-          <div class="flex items-start gap-3">
-            <div class="h-14 w-14 shrink-0 overflow-hidden rounded-lg p-1" style="background: var(--bg-surface-muted)">
+          <div class="flex items-start" :class="cardStylePreset.gap">
+            <div
+              data-testid="state-card-legend"
+              class="shrink-0 overflow-hidden rounded-xl border"
+              :class="cardStylePreset.iconBox"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+            >
               <SafeSvgViewer :image="st.image" :image-type="st.imageType" :alt="st.name" />
             </div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center justify-between gap-1">
-                <span class="truncate text-xs font-semibold" style="color: var(--text-primary)">{{ st.name }}</span>
-                <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate leading-snug" :class="cardStylePreset.title" style="color: var(--text-primary)">
+                  {{ st.name }}
+                </span>
+                <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-4 w-4 shrink-0 text-emerald-500" />
               </div>
-              <p class="mt-1 line-clamp-2 text-[11px] leading-snug" style="color: var(--text-muted)">
+
+              <!-- Highlighted Primary Formula Strip for Instant Recognition -->
+              <div
+                v-if="primaryFormulaText(st.id!)"
+                data-testid="state-card-formula"
+                class="mt-2 break-words rounded-lg border font-mono font-bold leading-snug tracking-wide"
+                :class="cardStylePreset.formula"
+                style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
+              >
+                {{ primaryFormulaText(st.id!) }}
+              </div>
+
+              <p
+                class="mt-1.5 line-clamp-2 leading-relaxed"
+                :class="cardStylePreset.desc"
+                style="color: var(--text-secondary)"
+              >
                 {{ displayStateDesc(st.desc) || '暂无描述' }}
               </p>
-              <div class="mt-2 flex items-center justify-between gap-1 text-[11px]" style="color: var(--text-muted)">
-                <span class="truncate whitespace-nowrap font-mono">{{ st.code }}</span>
-                <span class="shrink-0 whitespace-nowrap">{{ library.getFormulasByState(st.id!).length }} 条公式</span>
+
+              <div class="mt-2 flex items-center justify-between gap-2" :class="cardStylePreset.meta" style="color: var(--text-muted)">
+                <span
+                  class="truncate whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono font-semibold"
+                  style="background: var(--accent-soft); color: var(--accent)"
+                >
+                  {{ st.code }}
+                </span>
+                <span class="shrink-0 whitespace-nowrap font-medium">
+                  {{ library.getFormulasByState(st.id!).length }} {{ isEn ? 'algs' : '条公式' }}
+                </span>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div v-else class="space-y-1.5">
+      <div v-else class="space-y-2.5">
         <div
           v-for="st in filteredStates"
           :key="st.id"
           draggable="true"
-          class="cb-surface cb-card-interactive flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition-all"
+          data-testid="state-list-row"
+          class="cb-surface cb-card-interactive flex cursor-pointer items-center gap-3.5 rounded-2xl border px-3.5 py-3 transition-all"
           :data-selected="
             (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
               ? 'true'
@@ -377,20 +492,39 @@ async function handleDrop(targetStateId: number) {
           @dragover.prevent
           @drop.prevent="handleDrop(st.id!)"
         >
-          <div class="h-10 w-10 shrink-0 rounded p-0.5" style="background: var(--bg-surface-muted)">
+          <div
+            class="shrink-0 overflow-hidden rounded-xl border"
+            :class="cardStylePreset.listIcon"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+          >
             <SafeSvgViewer :image="st.image" :image-type="st.imageType" :alt="st.name" />
           </div>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="truncate text-sm font-medium">{{ st.name }}</span>
-              <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                class="rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold"
+                style="background: var(--accent-soft); color: var(--accent)"
+              >
+                {{ st.code }}
+              </span>
+              <span class="truncate" :class="cardStylePreset.listTitle" style="color: var(--text-primary)">{{ st.name }}</span>
+              <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-4 w-4 shrink-0 text-emerald-500" />
             </div>
-            <p class="truncate font-mono text-xs" style="color: var(--text-muted)">
-              {{ library.getFormulasByState(st.id!)[0]?.formatted || displayStateDesc(st.desc) || '暂无公式' }}
+            <div
+              v-if="primaryFormulaText(st.id!)"
+              data-testid="state-card-formula"
+              class="mt-1.5 inline-block max-w-full truncate rounded-lg border font-mono font-bold tracking-wide"
+              :class="cardStylePreset.listFormula"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
+            >
+              {{ primaryFormulaText(st.id!) }}
+            </div>
+            <p class="mt-1 truncate" :class="cardStylePreset.desc" style="color: var(--text-muted)">
+              {{ displayStateDesc(st.desc) || '暂无公式' }}
             </p>
           </div>
-          <span class="shrink-0 text-xs" style="color: var(--text-muted)">
-            {{ library.getFormulasByState(st.id!).length }} 条
+          <span class="shrink-0 text-xs font-medium" style="color: var(--text-muted)">
+            {{ library.getFormulasByState(st.id!).length }} {{ isEn ? 'algs' : '条' }}
           </span>
         </div>
       </div>

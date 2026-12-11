@@ -9,6 +9,7 @@ import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
+import StateWorkspace from '@/components/layout/StateWorkspace.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SmartCubeView from '@/views/SmartCubeView.vue'
@@ -941,7 +942,64 @@ describe('UI component smoke tests', () => {
     // Reset back to White bottom cleanly
     await barWrapper.find('button[data-testid="bottom-color-reset-btn"]').trigger('click')
     expect(settings.formulaColorPalette.isCanonical).toBe(true)
+    // Enlarged tactile pill buttons display readable color labels directly on bottom & front controls
+    expect(barWrapper.find('button[data-testid="bottom-color-white"]').text()).toContain('白')
+    expect(barWrapper.find('button[data-testid="front-color-green"]').text()).toContain('绿')
 
+    // StateWorkspace renders enlarged cards with inline primary formula strips & 3-tier scale switcher
+    const library = useLibraryStore()
+    library.modules = [
+      { id: 1, name: 'F2L', desc: 'F2L', type: 'builtIn', sort: 1, cubeMode: '3x3', color: '#2563EB', createTime: '' }
+    ]
+    library.sets = [
+      { id: 10, moduleId: 1, name: '全部状态', desc: '', type: 'builtIn', sort: 1, cubeMode: '3x3', createTime: '' }
+    ]
+    library.states = [
+      {
+        id: 100,
+        code: 'F2L-01',
+        name: 'F2L 01 标态右入',
+        desc: '角棱分离异色，顶层直接三步入右前槽',
+        image: '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#FACC15"/></svg>',
+        imageType: 'svg',
+        cubeMode: '3x3',
+        createTime: ''
+      }
+    ]
+    library.relations = [{ id: 1, stateId: 100, setId: 10, sort: 1, cubeMode: '3x3' }]
+    library.formulas = [
+      {
+        id: 1000,
+        stateId: 100,
+        content: "U R U' R'",
+        formatted: "U R U' R'",
+        hand: 'middle',
+        remark: '',
+        mastered: false,
+        isScramble: false,
+        sort: 1,
+        cubeMode: '3x3',
+        createTime: ''
+      }
+    ]
+    library.selectedModuleId = 1
+    library.selectedSetId = 10
+    library.selectedStateId = 100
+
+    const wsWrapper = mount(StateWorkspace, { global: { plugins: [pinia] } })
+    expect(settings.caseCardScale).toBe('comfortable')
+    expect(wsWrapper.find('[data-testid="state-card-formula"]').text()).toBe("U R U' R'")
+    expect(wsWrapper.find('[data-testid="state-card-legend"]').classes()).toContain('h-[84px]')
+
+    await wsWrapper.find('button[data-testid="card-scale-large"]').trigger('click')
+    expect(settings.caseCardScale).toBe('large')
+    expect(wsWrapper.find('[data-testid="state-card-legend"]').classes()).toContain('h-[104px]')
+
+    await wsWrapper.find('button[data-testid="card-scale-compact"]').trigger('click')
+    expect(settings.caseCardScale).toBe('compact')
+    expect(wsWrapper.find('[data-testid="state-card-legend"]').classes()).toContain('h-16')
+
+    wsWrapper.unmount()
     cardWrapper.unmount()
     cubeWrapper.unmount()
     svgWrapper.unmount()

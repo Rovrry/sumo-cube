@@ -10,6 +10,8 @@ export type AccentTheme = 'mono' | 'cobalt' | 'teal' | 'indigo' | 'amber'
 
 export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 
+export type CaseCardScale = 'compact' | 'comfortable' | 'large'
+
 export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
 export type FontFamilyPreset = 'system' | 'sans' | 'serif' | 'mono'

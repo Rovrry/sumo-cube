@@ -13,6 +13,7 @@ import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
 import type {
   AccentTheme,
   AppLocale,
+  CaseCardScale,
   Cube3dStageSize,
   CubeMode,
   FontFamilyPreset,
@@ -41,9 +42,11 @@ const SIDEBAR_COLLAPSED_KEY = 'cubebase-sidebar-collapsed'
 const FORMULA_BOTTOM_COLOR_KEY = 'cubebase-formula-bottom-color'
 const FORMULA_FRONT_COLOR_KEY = 'cubebase-formula-front-color'
 const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-focus-mask'
+const CASE_CARD_SCALE_KEY = 'cubebase-case-card-scale'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
+const VALID_CASE_CARD_SCALES: CaseCardScale[] = ['compact', 'comfortable', 'large']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
 const VALID_TIMER_START_MODES: TimerStartMode[] = ['instant', 'hold']
 const VALID_FONT_FAMILIES: FontFamilyPreset[] = ['system', 'sans', 'serif', 'mono']
@@ -132,6 +135,7 @@ export const useSettingStore = defineStore('setting', () => {
   const themeMode = ref<ThemeMode>(readStored(THEME_MODE_KEY, ['light', 'dark'] as const, 'light'))
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
+  const caseCardScale = ref<CaseCardScale>(readStored(CASE_CARD_SCALE_KEY, VALID_CASE_CARD_SCALES, 'comfortable'))
   const detailPaneWidth = ref<number>(readStoredWidth())
   const detailExpanded = ref<boolean>(false)
   const sidebarCollapsed = ref<boolean>(
@@ -224,6 +228,12 @@ export const useSettingStore = defineStore('setting', () => {
   function setGraphicScale(scale: GraphicScale) {
     graphicScale.value = scale
     if (typeof localStorage !== 'undefined') localStorage.setItem(GRAPHIC_SCALE_KEY, scale)
+  }
+
+  function setCaseCardScale(scale: CaseCardScale) {
+    if (!VALID_CASE_CARD_SCALES.includes(scale)) return
+    caseCardScale.value = scale
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CASE_CARD_SCALE_KEY, scale)
   }
 
   function setDetailPaneWidth(width: number, persist = true) {
@@ -412,6 +422,7 @@ export const useSettingStore = defineStore('setting', () => {
     themeMode,
     accentTheme,
     graphicScale,
+    caseCardScale,
     detailPaneWidth,
     detailExpanded,
     sidebarCollapsed,
@@ -436,6 +447,7 @@ export const useSettingStore = defineStore('setting', () => {
     setAccentTheme,
     applyMonochromePreset,
     setGraphicScale,
+    setCaseCardScale,
     setDetailPaneWidth,
     toggleDetailExpanded,
     toggleSidebarCollapsed,
