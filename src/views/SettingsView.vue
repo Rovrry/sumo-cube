@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { Download, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { Download, Languages, Moon, RefreshCw, RotateCcw, Save, Sparkles, Sun, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
@@ -22,7 +22,8 @@ import { useUiStore } from '@/stores/uiStore'
 import { createLocalSnapshot, exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
 import { processUploadedImage } from '@/utils/imageHandler'
 import { platformBridge } from '@/utils/platformBridge'
-import type { AccentTheme, AppLocale, BackupRecord, CubeMode } from '@/types/domain'
+import { ACCENT_SWEEP_PALETTES, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
+import type { AccentTheme, AppLocale, BackupRecord, CubeMode, ThemeTransitionStyle } from '@/types/domain'
 
 const { t, isEn } = useI18n()
 const mascot = useAiMascotStore()
@@ -56,6 +57,69 @@ const ACCENTS: Array<{ id: AccentTheme; label: string; labelEn: string; color: s
   { id: 'amber', label: '琥珀 Amber', labelEn: 'Amber', color: '#D97706' }
 ]
 
+const TRANSITION_STYLES: ReadonlyArray<{
+  id: ThemeTransitionStyle
+  label: string
+  labelEn: string
+  desc: string
+  descEn: string
+}> = [
+  {
+    id: 'wave',
+    label: '液态折射波',
+    labelEn: 'Distortion Wave',
+    desc: 'WebGL2 光学透镜扩散环 + 边缘色散微粒',
+    descEn: 'WebGL2 optical lens shockwave with chromatic sparkles'
+  },
+  {
+    id: 'band',
+    label: '液态光幕',
+    labelEn: 'Luminous Band',
+    desc: '页面向按钮内倾聚合，再由顶部扫落柔光带',
+    descEn: 'Page leans toward switch, then luminous band sweeps top-down'
+  },
+  {
+    id: 'classic',
+    label: '经典圆形',
+    labelEn: 'Classic Circle',
+    desc: '原有 CSS View Transitions 圆形擦除',
+    descEn: 'Original CSS View Transitions circular wipe'
+  }
+]
+
+function selectAccentTheme(accent: AccentTheme, event?: MouseEvent) {
+  if (settings.accentTheme === accent) return
+  const control = (event?.currentTarget as Element | null) ?? null
+  void runLiquidThemeSweep(
+    async () => {
+      settings.setAccentTheme(accent)
+      await nextTick()
+    },
+    {
+      control,
+      targetMode: settings.themeMode,
+      colors: ACCENT_SWEEP_PALETTES[accent],
+      style: settings.themeTransitionStyle
+    }
+  )
+}
+
+function previewThemeSweep(event?: MouseEvent) {
+  const nextMode = settings.themeMode === 'dark' ? 'light' : 'dark'
+  const control = (event?.currentTarget as Element | null) ?? null
+  void runLiquidThemeSweep(
+    async () => {
+      settings.setThemeMode(nextMode)
+      await nextTick()
+    },
+    {
+      control,
+      targetMode: nextMode,
+      style: settings.themeTransitionStyle
+    }
+  )
+}
+
 const UI_FONT_PRESETS = [
   { label: '偏小', labelEn: 'Small', size: 14 },
   { label: '标准', labelEn: 'Default', size: 16 },
@@ -88,7 +152,7 @@ async function handleExportJson() {
   try {
     const json = await exportAllDataJson()
     const dateTag = new Date().toISOString().slice(0, 10)
-    const res = await platformBridge.exportJsonFile(`cubebase-linux-backup-${dateTag}.json`, json)
+    const res = await platformBridge.exportJsonFile(`sumo-cube-backup-${dateTag}.json`, json)
     if (!res.canceled) {
       ui.notify('备份文件导出成功', 'success')
     }
@@ -318,10 +382,66 @@ async function handleResetLetterIcon(letter: string) {
                 borderColor: settings.accentTheme === item.id ? 'var(--accent)' : undefined,
                 background: settings.accentTheme === item.id ? 'var(--accent-soft)' : undefined
               }"
-              @click="settings.setAccentTheme(item.id)"
+              @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
+              @click="selectAccentTheme(item.id, $event)"
             >
               <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
               <span>{{ isEn ? item.labelEn : item.label }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Liquid Glass Theme Transition Style (Option A Prototype) -->
+        <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
+                <Waves class="h-3.5 w-3.5" style="color: var(--accent)" />
+                <span>{{ isEn ? 'Theme Switch Transition (Liquid Glass Sweep)' : '主题切换转场效果（Liquid Glass 液态波浪）' }}</span>
+              </div>
+              <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
+                {{
+                  isEn
+                    ? 'Applies to Light/Dark toggles and Accent Color switches. Zero GPU overhead at rest.'
+                    : '用于浅/深主题切换与主题强调色切换；静止状态下零 GPU 负担，其余界面保持原生清爽质感。'
+                }}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="settings-preview-theme-sweep"
+              class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+              @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
+              @click="previewThemeSweep"
+            >
+              <Sun v-if="settings.themeMode === 'dark'" class="h-3.5 w-3.5" />
+              <Moon v-else class="h-3.5 w-3.5" />
+              <span>{{ settings.themeMode === 'dark' ? (isEn ? 'Preview → Light' : '切换浅色试看') : (isEn ? 'Preview → Dark' : '切换深色试看') }}</span>
+            </button>
+          </div>
+          <div class="mt-2.5 grid gap-2 sm:grid-cols-3">
+            <button
+              v-for="opt in TRANSITION_STYLES"
+              :key="opt.id"
+              type="button"
+              :data-testid="`theme-transition-style-${opt.id}`"
+              class="rounded-xl border p-2.5 text-left transition-all"
+              :style="
+                settings.themeTransitionStyle === opt.id
+                  ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+              "
+              @click="settings.setThemeTransitionStyle(opt.id)"
+            >
+              <div
+                class="text-xs font-semibold"
+                :style="{ color: settings.themeTransitionStyle === opt.id ? 'var(--accent)' : 'var(--text-primary)' }"
+              >
+                {{ isEn ? opt.labelEn : opt.label }}
+              </div>
+              <div class="mt-0.5 text-[11px] leading-snug" style="color: var(--text-muted)">
+                {{ isEn ? opt.descEn : opt.desc }}
+              </div>
             </button>
           </div>
         </div>

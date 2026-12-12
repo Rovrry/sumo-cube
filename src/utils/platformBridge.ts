@@ -14,7 +14,7 @@ import type {
   PhoneGyroPacket
 } from '@/types/domain'
 
-const WEB_FALLBACK_VERSION = '1.10.0'
+const WEB_FALLBACK_VERSION = '1.11.0'
 
 const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
   enabled: false,
@@ -234,7 +234,7 @@ export const platformBridge: CubebaseElectronAPI = {
       return window.cubebaseAPI.getAppInfo()
     }
     return {
-      appName: 'CubeBase Linux',
+      appName: '素魔 (SuMo)',
       version: WEB_FALLBACK_VERSION,
       platform: 'web-preview',
       isElectron: false

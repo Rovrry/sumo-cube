@@ -14,6 +14,7 @@ const IGNORED_DIRS = new Set([
 const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.icns', '.deb', '.woff', '.woff2'])
 
 const ALLOWED_EMAIL_DOMAINS = new Set([
+  'sumo-cube.invalid',
   'cubebase-linux.invalid',
   'example.invalid',
   'example.com',

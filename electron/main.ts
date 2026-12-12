@@ -28,7 +28,7 @@ function createMainWindow(): BrowserWindow {
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    title: 'CubeBase Linux — 魔方公式库',
+    title: '素魔 — Linux 魔方公式库',
     icon: iconPath,
     backgroundColor: '#F8FAFC',
     show: false,

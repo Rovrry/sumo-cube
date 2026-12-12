@@ -1,8 +1,8 @@
-# CubeBase Linux Architecture Guide
+# 素魔 (SuMo) Architecture Guide
 
 ## 1. Layered Overview
 
-CubeBase Linux is structured into five clean layers with strict security and offline boundaries:
+素魔 (SuMo) is structured into five clean layers with strict security and offline boundaries:
 
 ```text
 electron/             -> Hardened Desktop Shell (Sandbox, Offline CSP, File Dialog IPC)
@@ -26,7 +26,7 @@ src/components/views/ -> Linux Wide-Screen 3-Pane Workbench UI (Vue 3 + Tailwind
 
 ## 3. Data Model (`src/db/index.ts`)
 
-Dexie database `CubeBaseLinuxDB` stores 8 tables locally inside the user's Electron profile directory (`$XDG_CONFIG_HOME/cubebase-linux`):
+Dexie database `CubeBaseLinuxDB` stores 8 tables locally inside the user's Electron profile directory (`$XDG_CONFIG_HOME/sumo-cube`):
 
 - `modules`: Cube-mode scoped modules (`F2L`/`OLL`/`PLL` built-in + custom).
 - `sets`: Per-module sets (each module owns one non-deletable `全部状态` built-in set + custom sets).

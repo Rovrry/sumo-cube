@@ -9,15 +9,15 @@ import type { AppRuntimeInfo } from '@/types/domain'
 const { t, isEn } = useI18n()
 const ui = useUiStore()
 const info = ref<AppRuntimeInfo>({
-  appName: 'CubeBase Linux',
-  version: '1.10.0',
+  appName: '素魔 (SuMo)',
+  version: '1.11.0',
   platform: 'linux',
   isElectron: false
 })
 const copiedUninstall = ref(false)
 
 const UNINSTALL_CMD =
-  'pkill -x cubebase-linux 2>/dev/null; sudo apt purge -y cubebase-linux && sudo apt autoremove -y && (sudo update-alternatives --remove-all cubebase-linux 2>/dev/null || true) && rm -rf ~/.config/cubebase-linux ~/.config/CubeBase-Linux ~/.cache/cubebase-linux ~/.cache/CubeBase-Linux ~/.local/share/cubebase-linux'
+  'pkill -x sumo-cube 2>/dev/null; sudo apt purge -y sumo-cube && sudo apt autoremove -y && (sudo update-alternatives --remove-all sumo-cube 2>/dev/null || true) && rm -rf ~/.config/sumo-cube ~/.config/SuMo-Cube ~/.cache/sumo-cube ~/.cache/SuMo-Cube ~/.local/share/sumo-cube'
 
 onMounted(async () => {
   info.value = await platformBridge.getAppInfo()

@@ -66,7 +66,7 @@ function renderMobileClientHtml(protocolLabel: string): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>CubeBase 手机陀螺仪与延迟测试端</title>
+<title>素魔 手机陀螺仪与延迟测试端</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #f8fafc; padding: 16px; }
@@ -89,7 +89,7 @@ function renderMobileClientHtml(protocolLabel: string): string {
 </head>
 <body>
   <div class="card">
-    <h1>CubeBase 手机陀螺仪实测端</h1>
+    <h1>素魔 手机陀螺仪实测端</h1>
     <p>通道：${protocolLabel} · 旋转手机实时驱动电脑 3D 魔方姿态，并同步测量毫秒级往返延迟（RTT）。</p>
     <div style="margin-top:12px;display:flex;gap:8px;">
       <button id="btnStart" class="primary">开启手机陀螺仪同步</button>

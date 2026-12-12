@@ -336,23 +336,25 @@
   border-radius: 9999px;
 }
 
-/* Native GPU View Transitions API: Directional Theme Wipe from Top-Left */
-::view-transition-old(root),
-::view-transition-new(root) {
+/* Native GPU View Transitions API: Legacy Circular Theme Wipe (scoped off while WebGL2 sweep owns the transition) */
+html:not([data-sweep])::view-transition-old(root),
+html:not([data-sweep])::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-::view-transition-old(root) {
+html:not([data-sweep])::view-transition-old(root) {
   z-index: 1;
 }
 
-::view-transition-new(root) {
+html:not([data-sweep])::view-transition-new(root) {
   z-index: 9999;
 }
 
 [data-theme-transitioning='true'],
-[data-theme-transitioning='true'] * {
+[data-theme-transitioning='true'] *,
+html[data-sweep],
+html[data-sweep] * {
   transition: none !important;
 }
 

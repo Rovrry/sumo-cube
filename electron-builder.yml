@@ -1,6 +1,6 @@
-appId: io.github.cubebase-linux.app
-productName: CubeBase-Linux
-copyright: Copyright (c) 2026 CubeBase Linux Contributors (MIT License)
+appId: io.github.rovrry.sumo-cube
+productName: SuMo-Cube
+copyright: Copyright (c) 2026 SuMo Contributors (MIT License)
 directories:
   output: release
   buildResources: build
@@ -14,28 +14,28 @@ extraResources:
   - from: build/icons/icon.png
     to: icon.png
 linux:
-  executableName: cubebase-linux
+  executableName: sumo-cube
   target:
     - target: deb
       arch:
         - x64
   icon: build/icons/icon.png
   category: Education;Utility
-  maintainer: CubeBase Linux Contributors <maintainers@cubebase-linux.invalid>
-  vendor: CubeBase Linux Contributors
-  synopsis: Offline Rubik's Cube algorithm library for Linux desktop
+  maintainer: SuMo Contributors <maintainers@sumo-cube.invalid>
+  vendor: SuMo Contributors
+  synopsis: 素魔 (SuMo) — Offline Rubik's Cube algorithm library for Linux desktop
   description: >-
-    Open-source offline Rubik's Cube algorithm library for Linux desktop,
-    preloaded with official Layer-by-Layer (21 LBL) and complete 3x3 CFOP (41 F2L, 57 OLL, 21 PLL) algorithms,
-    interactive 3D animated cube player, safe SVG legend editor, and graphic move notation. Inspired by Kidd-ing/CubeBase (MIT).
+    素魔 (SuMo) is an open-source offline Rubik's Cube algorithm library for Linux desktop,
+    preloaded with 2x2/3x3/4x4 (LBL, CFOP, Roux, ZB/COLL/WV) algorithms,
+    flagship MagLev 3D animated cube player, WCA timer, BLE smart cube studio, and AI coach. Inspired by Kidd-ing/CubeBase (MIT).
   desktop:
-    Name: CubeBase Linux
+    Name: 素魔
     GenericName: Rubik's Cube Algorithm Library
-    Comment: Offline Rubik's Cube algorithm library (CFOP & custom sets)
+    Comment: 素魔 — 离线魔方公式库、3D 磁悬浮演练、WCA 计时与智能魔方工作台
     Categories: Education;Utility;
-    StartupWMClass: cubebase-linux
+    StartupWMClass: sumo-cube
 deb:
-  packageName: cubebase-linux
+  packageName: sumo-cube
   priority: optional
   afterInstall: build/linux/postinst.sh
   afterRemove: build/linux/postrm.sh

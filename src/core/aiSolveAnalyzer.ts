@@ -1009,7 +1009,7 @@ export function mergeExternalLlmIntoReport(
  */
 export function formatAnalysisReportToMarkdown(report: AiSolveAnalysisReport): string {
   const lines: string[] = [
-    `# CubeBase AI 复原复盘报告（L1–L3）`,
+    `# 素魔 AI 复原复盘报告（L1–L3）`,
     ``,
     `- **复原标题**：${report.solveTitle}`,
     `- **总耗时 / 总步数**：${(report.totalDurationMs / 1000).toFixed(2)}s / ${report.totalMoves} STM`,

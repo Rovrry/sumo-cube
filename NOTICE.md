@@ -1,6 +1,6 @@
 # Third-Party Notices and Upstream Attribution
 
-CubeBase Linux is an independent, MIT-licensed Linux desktop application inspired by and acknowledging the following open-source project and community standards.
+素魔 (SuMo) is an independent, MIT-licensed Linux desktop application inspired by and acknowledging the following open-source project and community standards.
 
 ---
 

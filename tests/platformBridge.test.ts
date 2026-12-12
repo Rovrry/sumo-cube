@@ -18,7 +18,7 @@ describe('Electron IPC security and platformBridge', () => {
     delete window.cubebaseAPI
     const info = await platformBridge.getAppInfo()
     expect(info.isElectron).toBe(false)
-    expect(info.appName).toBe('CubeBase Linux')
+    expect(info.appName).toBe('素魔 (SuMo)')
   })
 
   it('delegates to window.cubebaseAPI when running inside Electron', async () => {
@@ -27,7 +27,7 @@ describe('Electron IPC security and platformBridge', () => {
       importJsonFile: async () => ({ canceled: false, content: '{}', fileName: 'backup.json' }),
       exportBinaryFile: async () => ({ canceled: false, filePath: 'solve.webm' }),
       getAppInfo: async () => ({
-        appName: 'CubeBase Linux',
+        appName: '素魔 (SuMo)',
         version: '0.1.0',
         platform: 'linux',
         electronVersion: '33.4.11',

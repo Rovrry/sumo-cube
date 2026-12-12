@@ -297,7 +297,7 @@ export function renderSolveVideoFrame(
   ctx.textAlign = 'right'
   ctx.fillStyle = '#2563EB'
   ctx.font = '700 13px "JetBrains Mono", ui-monospace, monospace'
-  ctx.fillText('CubeBase Linux · CubeBridge', headerBox.x + headerBox.width - 20, headerBox.y + headerBox.height * 0.5)
+  ctx.fillText('素魔 SuMo · CubeBridge', headerBox.x + headerBox.width - 20, headerBox.y + headerBox.height * 0.5)
 
   // 3. Main 3D Stage Card
   ctx.fillStyle = cardFill

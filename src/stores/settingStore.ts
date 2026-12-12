@@ -20,11 +20,13 @@ import type {
   GraphicScale,
   LetterImageRecord,
   ThemeMode,
+  ThemeTransitionStyle,
   TimerStartMode,
   WcaColorId
 } from '@/types/domain'
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
+const THEME_TRANSITION_STYLE_KEY = 'cubebase-theme-transition-style'
 const ACCENT_KEY = 'cubebase-accent-theme'
 const GRAPHIC_SCALE_KEY = 'cubebase-graphic-scale'
 const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
@@ -45,6 +47,7 @@ const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-stage-mask'
 const CASE_CARD_SCALE_KEY = 'cubebase-case-card-scale'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
+const VALID_THEME_TRANSITION_STYLES: ThemeTransitionStyle[] = ['wave', 'band', 'classic']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_CASE_CARD_SCALES: CaseCardScale[] = ['compact', 'comfortable', 'large']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
@@ -133,6 +136,9 @@ function readStoredNumber(key: string, min: number, max: number, fallback: numbe
 
 export const useSettingStore = defineStore('setting', () => {
   const themeMode = ref<ThemeMode>(readStored(THEME_MODE_KEY, ['light', 'dark'] as const, 'light'))
+  const themeTransitionStyle = ref<ThemeTransitionStyle>(
+    readStored(THEME_TRANSITION_STYLE_KEY, VALID_THEME_TRANSITION_STYLES, 'wave')
+  )
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
   const caseCardScale = ref<CaseCardScale>(readStored(CASE_CARD_SCALE_KEY, VALID_CASE_CARD_SCALES, 'comfortable'))
@@ -205,6 +211,12 @@ export const useSettingStore = defineStore('setting', () => {
     themeMode.value = mode
     if (typeof localStorage !== 'undefined') localStorage.setItem(THEME_MODE_KEY, mode)
     applyThemeToDocument()
+  }
+
+  function setThemeTransitionStyle(style: ThemeTransitionStyle) {
+    if (!VALID_THEME_TRANSITION_STYLES.includes(style)) return
+    themeTransitionStyle.value = style
+    if (typeof localStorage !== 'undefined') localStorage.setItem(THEME_TRANSITION_STYLE_KEY, style)
   }
 
   function setAccentTheme(accent: AccentTheme) {
@@ -421,6 +433,7 @@ export const useSettingStore = defineStore('setting', () => {
 
   return {
     themeMode,
+    themeTransitionStyle,
     accentTheme,
     graphicScale,
     caseCardScale,
@@ -445,6 +458,7 @@ export const useSettingStore = defineStore('setting', () => {
     customLetterImages,
     applyThemeToDocument,
     setThemeMode,
+    setThemeTransitionStyle,
     setAccentTheme,
     applyMonochromePreset,
     setGraphicScale,

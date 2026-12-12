@@ -36,7 +36,7 @@ export function registerIpcHandlers(
   app: App
 ): void {
   ipcMain.handle('cubebase:get-app-info', () => ({
-    appName: 'CubeBase Linux',
+    appName: '素魔 (SuMo)',
     version: app.getVersion(),
     platform: process.platform,
     electronVersion: process.versions.electron,
@@ -44,11 +44,11 @@ export function registerIpcHandlers(
   }))
 
   ipcMain.handle('cubebase:export-json', async (_event, suggestedName: string, content: string) => {
-    const safeName = path.basename(String(suggestedName || 'cubebase-backup.json')).replace(/[^a-zA-Z0-9._-]/g, '_')
+    const safeName = path.basename(String(suggestedName || 'sumo-cube-backup.json')).replace(/[^a-zA-Z0-9._-]/g, '_')
     const defaultPath = path.join(app.getPath('documents'), safeName.endsWith('.json') ? safeName : `${safeName}.json`)
 
     const res = await dialog.showSaveDialog({
-      title: '导出 CubeBase 备份文件',
+      title: '导出素魔备份文件',
       defaultPath,
       filters: [{ name: 'JSON Backup', extensions: ['json'] }]
     })
@@ -63,7 +63,7 @@ export function registerIpcHandlers(
 
   ipcMain.handle('cubebase:import-json', async () => {
     const res = await dialog.showOpenDialog({
-      title: '导入 CubeBase 备份文件',
+      title: '导入素魔备份文件',
       properties: ['openFile'],
       filters: [{ name: 'JSON Backup', extensions: ['json'] }]
     })
@@ -85,7 +85,7 @@ export function registerIpcHandlers(
     'cubebase:export-binary-file',
     async (_event, suggestedName: string, data: Uint8Array | ArrayBuffer, extension: string) => {
       const ext = extension === 'mp4' ? 'mp4' : 'webm'
-      const rawBase = path.basename(String(suggestedName || `cubebase-solve.${ext}`)).replace(/[^a-zA-Z0-9._-]/g, '_')
+      const rawBase = path.basename(String(suggestedName || `sumo-cube-solve.${ext}`)).replace(/[^a-zA-Z0-9._-]/g, '_')
       const fileName = rawBase.toLowerCase().endsWith(`.${ext}`) ? rawBase : `${rawBase}.${ext}`
       let baseDir = app.getPath('documents')
       try {

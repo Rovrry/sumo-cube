@@ -1,17 +1,17 @@
 #!/bin/bash
 set -e
 
-APP_DIR="/opt/CubeBase-Linux"
-BIN_PATH="${APP_DIR}/cubebase-linux"
+APP_DIR="/opt/SuMo-Cube"
+BIN_PATH="${APP_DIR}/sumo-cube"
 SANDBOX_PATH="${APP_DIR}/chrome-sandbox"
 
 if type update-alternatives >/dev/null 2>&1; then
-  if [ -L '/usr/bin/cubebase-linux' ] && [ -e '/usr/bin/cubebase-linux' ] && [ "$(readlink '/usr/bin/cubebase-linux')" != '/etc/alternatives/cubebase-linux' ]; then
-    rm -f '/usr/bin/cubebase-linux'
+  if [ -L '/usr/bin/sumo-cube' ] && [ -e '/usr/bin/sumo-cube' ] && [ "$(readlink '/usr/bin/sumo-cube')" != '/etc/alternatives/sumo-cube' ]; then
+    rm -f '/usr/bin/sumo-cube'
   fi
-  update-alternatives --install '/usr/bin/cubebase-linux' 'cubebase-linux' "${BIN_PATH}" 100 || ln -sf "${BIN_PATH}" '/usr/bin/cubebase-linux'
+  update-alternatives --install '/usr/bin/sumo-cube' 'sumo-cube' "${BIN_PATH}" 100 || ln -sf "${BIN_PATH}" '/usr/bin/sumo-cube'
 else
-  ln -sf "${BIN_PATH}" '/usr/bin/cubebase-linux'
+  ln -sf "${BIN_PATH}" '/usr/bin/sumo-cube'
 fi
 
 # Ensure SUID sandbox permissions so unprivileged users can launch safely

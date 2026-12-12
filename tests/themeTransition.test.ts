@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { computeRevealRadius, runThemeRevealTransition } from '@/utils/themeTransition'
+import {
+  ACCENT_SWEEP_PALETTES,
+  THEME_SWEEP_PALETTES,
+  computeRevealRadius,
+  runLiquidThemeSweep,
+  runThemeRevealTransition
+} from '@/utils/themeTransition'
 
 describe('themeTransition top-left reveal animation', () => {
   afterEach(() => {
@@ -64,5 +70,24 @@ describe('themeTransition top-left reveal animation', () => {
     resolveFinished()
     await runPromise
     expect(document.documentElement.hasAttribute('data-theme-transitioning')).toBe(false)
+  })
+
+  it('exposes 4-stop palettes for light/dark themes and all accent themes', () => {
+    expect(THEME_SWEEP_PALETTES.light).toHaveLength(4)
+    expect(THEME_SWEEP_PALETTES.dark).toHaveLength(4)
+    expect(Object.keys(ACCENT_SWEEP_PALETTES).sort()).toEqual(['amber', 'cobalt', 'indigo', 'mono', 'teal'])
+    for (const stops of Object.values(ACCENT_SWEEP_PALETTES)) {
+      expect(stops).toHaveLength(4)
+    }
+  })
+
+  it('falls back cleanly to applyThemeChange in jsdom when WebGL2 / View Transitions are unavailable', async () => {
+    const apply = vi.fn()
+    await runLiquidThemeSweep(apply, { targetMode: 'dark', style: 'wave' })
+    expect(apply).toHaveBeenCalledTimes(1)
+
+    const applyClassic = vi.fn()
+    await runLiquidThemeSweep(applyClassic, { targetMode: 'light', style: 'classic' })
+    expect(applyClassic).toHaveBeenCalledTimes(1)
   })
 })

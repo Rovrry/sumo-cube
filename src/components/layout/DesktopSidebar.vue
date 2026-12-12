@@ -27,7 +27,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
-import { runThemeRevealTransition } from '@/utils/themeTransition'
+import { runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
 
 const route = useRoute()
@@ -239,14 +239,19 @@ async function confirmDeleteSet(setItem: SetRecord) {
   }
 }
 
-function toggleThemeMode() {
+function toggleThemeMode(event?: MouseEvent) {
   const nextMode = settings.themeMode === 'dark' ? 'light' : 'dark'
-  void runThemeRevealTransition(
+  const control = (event?.currentTarget as Element | null) ?? null
+  void runLiquidThemeSweep(
     async () => {
       settings.setThemeMode(nextMode)
       await nextTick()
     },
-    { x: 0, y: 0, durationMs: 920 }
+    {
+      control,
+      targetMode: nextMode,
+      style: settings.themeTransitionStyle
+    }
   )
 }
 </script>
@@ -266,7 +271,7 @@ function toggleThemeMode() {
           <Layers class="h-3.5 w-3.5" />
         </div>
         <div class="min-w-0">
-          <div class="truncate text-[13.5px] font-semibold tracking-tight leading-tight" style="color: var(--text-primary)">CubeBase</div>
+          <div class="truncate text-[13.5px] font-semibold tracking-tight leading-tight" style="color: var(--text-primary)">{{ isEn ? 'SuMo' : '素魔' }}</div>
           <div class="truncate text-[10.5px] leading-tight" style="color: var(--text-muted)">{{ t('brand.subtitle') }}</div>
         </div>
       </div>
@@ -291,6 +296,7 @@ function toggleThemeMode() {
           class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           :title="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
           style="color: var(--text-secondary)"
+          @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
           @click="toggleThemeMode"
         >
           <Transition name="cb-icon-spin" mode="out-in">

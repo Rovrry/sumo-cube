@@ -346,7 +346,7 @@ describe('UI component smoke tests', () => {
           })
         }
       },
-      getAppInfo: async () => ({ appName: 'CubeBase Linux', version: '1.0.0', platform: 'linux', isElectron: true }),
+      getAppInfo: async () => ({ appName: '素魔 (SuMo)', version: '1.11.0', platform: 'linux', isElectron: true }),
       openExternalUrl: async () => ({ ok: true })
     }
 
@@ -431,7 +431,7 @@ describe('UI component smoke tests', () => {
         blocked: false,
         message: '电脑蓝牙未开启：请先在系统设置 / 顶部状态栏打开蓝牙开关，然后再点击连接。'
       }),
-      getAppInfo: async () => ({ appName: 'CubeBase Linux', version: '0.8.2', platform: 'linux', isElectron: true }),
+      getAppInfo: async () => ({ appName: '素魔 (SuMo)', version: '1.11.0', platform: 'linux', isElectron: true }),
       openExternalUrl: async () => ({ ok: true })
     }
     await smartWrapper.find('button[data-testid="connect-ble-cube-btn"]').trigger('click')
@@ -454,11 +454,11 @@ describe('UI component smoke tests', () => {
     const uninstallSection = aboutWrapper.find('[data-testid="uninstall-guide"]')
     expect(uninstallSection.exists()).toBe(true)
     const cmdText = aboutWrapper.find('[data-testid="uninstall-command"]').text()
-    expect(cmdText).toContain('pkill -x cubebase-linux')
-    expect(cmdText).toContain('sudo apt purge -y cubebase-linux')
-    expect(cmdText).toContain('update-alternatives --remove-all cubebase-linux')
-    expect(cmdText).toContain('~/.config/cubebase-linux')
-    expect(cmdText).toContain('~/.cache/cubebase-linux')
+    expect(cmdText).toContain('pkill -x sumo-cube')
+    expect(cmdText).toContain('sudo apt purge -y sumo-cube')
+    expect(cmdText).toContain('update-alternatives --remove-all sumo-cube')
+    expect(cmdText).toContain('~/.config/sumo-cube')
+    expect(cmdText).toContain('~/.cache/sumo-cube')
     expect(uninstallSection.text()).not.toContain('sudo apt remove')
     expect(uninstallSection.text()).not.toContain('不保留任何数据')
     expect(aboutWrapper.text()).not.toContain('liquid-glass-react')

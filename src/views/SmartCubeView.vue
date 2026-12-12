@@ -456,7 +456,7 @@ async function handleExportVideo(): Promise<void> {
 
   try {
     const result = await exportSolveToVideoBlob({
-      title: smartStore.draftTitle || 'CubeBase 魔方复原录像',
+      title: smartStore.draftTitle || '素魔 魔方复原录像',
       subtitle: smartStore.draftSubtitle || undefined,
       dateLabel: smartStore.draftDateLabel || new Date().toISOString().slice(0, 10),
       scramble: smartStore.draftScramble,
