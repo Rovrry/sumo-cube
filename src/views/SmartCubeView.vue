@@ -30,6 +30,7 @@ import {
 } from 'lucide-vue-next'
 import AiAnalysisReportModal from '@/components/ai/AiAnalysisReportModal.vue'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
+import GlassLens from '@/components/common/GlassLens.vue'
 import Cube2DNet from '@/components/smartcube/Cube2DNet.vue'
 import {
   applyMoveToCubies,
@@ -950,53 +951,93 @@ onUnmounted(() => {
         <div class="cb-pref-group overflow-hidden flex flex-col min-w-0">
           <!-- 4-Tab Segmented Header -->
           <div class="p-2.5 border-b border-[var(--border-subtle)]">
-            <div class="cb-segmented grid grid-cols-4 gap-0.5">
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="isEn ? 'Smart Cube Studio Panels' : '智能魔方工作台面板'"
+              data-glass-host=""
+              class="cb-segmented grid grid-cols-4 gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-secondary)"
+            >
+              <GlassLens
+                :value="activeRightTab"
+                orientation="horizontal"
+                :disabled="settingStore.themeTransitionStyle === 'classic'"
+              />
               <button
                 type="button"
+                role="radio"
+                :aria-checked="activeRightTab === 'records'"
                 data-testid="studio-tab-records"
-                class="h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="activeRightTab === 'records' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-                :style="activeRightTab === 'records' ? { color: 'var(--accent)' } : undefined"
+                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :style="activeRightTab === 'records' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="activeRightTab = 'records'"
               >
-                <Trophy class="w-3.5 h-3.5 shrink-0" />
-                <span>{{ t('smart.tabRecords') }}</span>
+                <span
+                  v-if="activeRightTab === 'records'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <Trophy class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <span class="relative z-20">{{ t('smart.tabRecords') }}</span>
               </button>
               <button
                 type="button"
+                role="radio"
+                :aria-checked="activeRightTab === 'ai'"
                 data-testid="studio-tab-ai"
-                class="h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="activeRightTab === 'ai' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-                :style="activeRightTab === 'ai' ? { color: 'var(--accent)' } : undefined"
+                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :style="activeRightTab === 'ai' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="openAiTab"
               >
-                <Sparkles class="w-3.5 h-3.5 shrink-0" />
-                <span>{{ t('smart.tabAi') }}</span>
+                <span
+                  v-if="activeRightTab === 'ai'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <Sparkles class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <span class="relative z-20">{{ t('smart.tabAi') }}</span>
               </button>
               <button
                 type="button"
+                role="radio"
+                :aria-checked="activeRightTab === 'export'"
                 data-testid="studio-tab-export"
-                class="h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="activeRightTab === 'export' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-                :style="activeRightTab === 'export' ? { color: 'var(--accent)' } : undefined"
+                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :style="activeRightTab === 'export' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="activeRightTab = 'export'"
               >
-                <Film class="w-3.5 h-3.5 shrink-0" />
-                <span>{{ t('smart.tabExport') }}</span>
+                <span
+                  v-if="activeRightTab === 'export'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <Film class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <span class="relative z-20">{{ t('smart.tabExport') }}</span>
               </button>
               <button
                 type="button"
+                role="radio"
+                :aria-checked="activeRightTab === 'phone'"
                 data-testid="studio-tab-phone"
-                class="relative h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :class="activeRightTab === 'phone' ? 'cb-glass-active-tab' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-                :style="activeRightTab === 'phone' ? { color: 'var(--accent)' } : undefined"
+                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :style="activeRightTab === 'phone' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="activeRightTab = 'phone'"
               >
-                <Smartphone class="w-3.5 h-3.5 shrink-0" />
-                <span>{{ t('smart.tabPhone') }}</span>
+                <span
+                  v-if="activeRightTab === 'phone'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <Smartphone class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <span class="relative z-20">{{ t('smart.tabPhone') }}</span>
                 <span
                   v-if="smartStore.phoneBridgeInfo.running"
-                  class="w-1.5 h-1.5 rounded-full bg-emerald-500"
+                  class="relative z-20 w-1.5 h-1.5 rounded-full bg-emerald-500"
                 />
               </button>
             </div>
@@ -1099,21 +1140,42 @@ onUnmounted(() => {
                   {{ smartStore.simulationSpeed }}×{{ smartStore.simulationSpeed === 1 ? (isEn ? ' (Normal)' : ' 正常倍速') : '' }}
                 </span>
               </div>
-              <div class="grid grid-cols-6 gap-1">
+              <div
+                role="radiogroup"
+                aria-orientation="horizontal"
+                :aria-label="isEn ? 'Simulation Playback Speed' : '模拟播放速度'"
+                data-glass-host=""
+                class="grid grid-cols-6 gap-1"
+                style="--cb-segmented-inactive-color: var(--text-secondary)"
+              >
+                <GlassLens
+                  :value="smartStore.simulationSpeed"
+                  orientation="horizontal"
+                  :disabled="settingStore.themeTransitionStyle === 'classic'"
+                />
                 <button
                   v-for="spd in SIM_SPEED_OPTIONS"
                   :key="spd"
                   type="button"
+                  role="radio"
+                  :aria-checked="smartStore.simulationSpeed === spd"
                   :data-testid="`sim-speed-${spd}`"
-                  class="h-7 rounded-lg border font-mono text-[11px] font-medium transition-colors"
-                  :class="
+                  class="relative cursor-pointer select-none h-7 rounded-lg border font-mono text-[11px] font-medium transition-colors"
+                  :style="
                     smartStore.simulationSpeed === spd
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
+                      ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 700 }
+                      : { background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
                   "
                   @click="smartStore.setSimulationSpeed(spd)"
                 >
-                  {{ spd }}×
+                  <span
+                    v-if="smartStore.simulationSpeed === spd"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                    style="background: var(--accent-soft)"
+                  />
+                  <span class="relative z-20">{{ spd }}×</span>
                 </button>
               </div>
             </div>
@@ -1356,30 +1418,60 @@ onUnmounted(() => {
             <!-- Aspect Ratio -->
             <div class="flex flex-col gap-1.5">
               <span class="text-[11.5px] font-medium text-[var(--text-muted)]">视频画幅（底部附带打乱 + 还原步骤）</span>
-              <div class="grid grid-cols-2 gap-1.5">
+              <div
+                role="radiogroup"
+                aria-orientation="horizontal"
+                aria-label="视频画幅"
+                data-glass-host=""
+                class="grid grid-cols-2 gap-1.5"
+                style="--cb-segmented-inactive-color: var(--text-secondary)"
+              >
+                <GlassLens
+                  :value="videoAspect"
+                  orientation="horizontal"
+                  :disabled="settingStore.themeTransitionStyle === 'classic'"
+                />
                 <button
                   type="button"
-                  class="h-9 rounded-lg border text-[12px] font-medium transition-colors"
-                  :class="
+                  role="radio"
+                  :aria-checked="videoAspect === 'landscape'"
+                  class="relative cursor-pointer select-none h-9 rounded-lg border text-[12px] font-medium transition-colors"
+                  :style="
                     videoAspect === 'landscape'
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                      ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                      : { background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
                   "
                   @click="videoAspect = 'landscape'"
                 >
-                  横屏 16:9（1280×720）
+                  <span
+                    v-if="videoAspect === 'landscape'"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                    style="background: var(--accent-soft)"
+                  />
+                  <span class="relative z-20">横屏 16:9（1280×720）</span>
                 </button>
                 <button
                   type="button"
-                  class="h-9 rounded-lg border text-[12px] font-medium transition-colors"
-                  :class="
+                  role="radio"
+                  :aria-checked="videoAspect === 'portrait'"
+                  class="relative cursor-pointer select-none h-9 rounded-lg border text-[12px] font-medium transition-colors"
+                  :style="
                     videoAspect === 'portrait'
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                      ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                      : { background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
                   "
                   @click="videoAspect = 'portrait'"
                 >
-                  竖屏 9:16（720×1280）
+                  <span
+                    v-if="videoAspect === 'portrait'"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                    style="background: var(--accent-soft)"
+                  />
+                  <span class="relative z-20">竖屏 9:16（720×1280）</span>
                 </button>
               </div>
             </div>
@@ -1388,20 +1480,41 @@ onUnmounted(() => {
             <div class="grid grid-cols-2 gap-2.5">
               <div class="flex flex-col gap-1.5">
                 <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Video Speed' : '播放倍速' }}</span>
-                <div class="grid grid-cols-4 gap-1">
+                <div
+                  role="radiogroup"
+                  aria-orientation="horizontal"
+                  :aria-label="isEn ? 'Video Speed' : '视频播放倍速'"
+                  data-glass-host=""
+                  class="grid grid-cols-4 gap-1"
+                  style="--cb-segmented-inactive-color: var(--text-secondary)"
+                >
+                  <GlassLens
+                    :value="videoSpeed"
+                    orientation="horizontal"
+                    :disabled="settingStore.themeTransitionStyle === 'classic'"
+                  />
                   <button
                     v-for="spd in [0.5, 1, 1.5, 2]"
                     :key="spd"
                     type="button"
-                    class="h-8 rounded-lg border text-[11.5px] font-mono font-medium transition-colors"
-                    :class="
+                    role="radio"
+                    :aria-checked="videoSpeed === spd"
+                    class="relative cursor-pointer select-none h-8 rounded-lg border text-[11.5px] font-mono font-medium transition-colors"
+                    :style="
                       videoSpeed === spd
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                        ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 700 }
+                        : { background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
                     "
                     @click="videoSpeed = spd"
                   >
-                    {{ spd }}×
+                    <span
+                      v-if="videoSpeed === spd"
+                      aria-hidden="true"
+                      data-glass-highlight=""
+                      class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                      style="background: var(--accent-soft)"
+                    />
+                    <span class="relative z-20">{{ spd }}×</span>
                   </button>
                 </div>
               </div>

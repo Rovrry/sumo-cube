@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check, RotateCcw } from 'lucide-vue-next'
+import GlassLens from '@/components/common/GlassLens.vue'
 import { ALL_WCA_COLORS, WCA_COLOR_DEFS } from '@/core/cubeColorScheme'
 import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
@@ -19,6 +20,7 @@ const settings = useSettingStore()
 const { isEn } = useI18n()
 
 const palette = computed(() => settings.formulaColorPalette)
+const glassLensEnabled = computed(() => settings.themeTransitionStyle !== 'classic')
 
 function isLightColor(id: WcaColorId): boolean {
   return id === 'white' || id === 'yellow'
@@ -41,22 +43,32 @@ function labelOf(id: WcaColorId): string {
       <span class="text-[13px] font-semibold whitespace-nowrap" style="color: var(--text-primary)">
         {{ isEn ? 'Bottom (D)' : '底色' }}
       </span>
-      <div class="flex flex-wrap items-center gap-1.5">
+      <div
+        role="radiogroup"
+        aria-orientation="horizontal"
+        :aria-label="isEn ? 'Bottom Color' : '底色选择'"
+        data-glass-host=""
+        data-testid="bottom-color-group"
+        class="flex flex-wrap items-center gap-1.5"
+        style="--cb-segmented-inactive-color: var(--text-secondary)"
+      >
+        <GlassLens :value="settings.formulaBottomColor" orientation="horizontal" :disabled="!glassLensEnabled" />
         <button
           v-for="colorId in ALL_WCA_COLORS"
           :key="`bottom-${colorId}`"
           type="button"
+          role="radio"
+          :aria-checked="settings.formulaBottomColor === colorId"
           :data-testid="`bottom-color-${colorId}`"
           :aria-label="`${isEn ? 'Set bottom color to' : '切换底色为'} ${labelOf(colorId)}`"
           :title="`${isEn ? 'Bottom' : '底面'}: ${labelOf(colorId)} → ${isEn ? 'Top' : '顶面'}: ${labelOf(WCA_COLOR_DEFS[colorId].opposite)}`"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-all hover:scale-[1.03]"
+          class="relative inline-flex h-8 select-none items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors"
           :style="
             settings.formulaBottomColor === colorId
               ? {
-                  background: 'var(--accent-soft)',
-                  borderColor: 'var(--accent)',
-                  color: 'var(--text-primary)',
-                  boxShadow: '0 0 0 1px var(--accent)'
+                  background: 'transparent',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)'
                 }
               : {
                   background: 'var(--bg-surface)',
@@ -67,7 +79,14 @@ function labelOf(id: WcaColorId): string {
           @click="settings.setFormulaBottomColor(colorId)"
         >
           <span
-            class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+            v-if="settings.formulaBottomColor === colorId"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+            style="background: var(--accent-soft)"
+          />
+          <span
+            class="relative z-20 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
             :style="{
               backgroundColor: WCA_COLOR_DEFS[colorId].hex,
               borderColor: isLightColor(colorId) ? 'rgba(100, 116, 139, 0.7)' : 'rgba(15, 23, 42, 0.25)'
@@ -79,7 +98,7 @@ function labelOf(id: WcaColorId): string {
               :style="{ color: isLightColor(colorId) ? '#0F172A' : '#FFFFFF' }"
             />
           </span>
-          <span>{{ labelOf(colorId) }}</span>
+          <span class="relative z-20">{{ labelOf(colorId) }}</span>
         </button>
       </div>
     </div>
@@ -91,22 +110,37 @@ function labelOf(id: WcaColorId): string {
       <span class="text-[13px] font-semibold whitespace-nowrap" style="color: var(--text-primary)">
         {{ isEn ? 'Front (F)' : '前面' }}
       </span>
-      <div class="flex flex-wrap items-center gap-1.5">
+      <div
+        role="radiogroup"
+        aria-orientation="horizontal"
+        :aria-label="isEn ? 'Front Color' : '前面选择'"
+        data-glass-host=""
+        data-testid="front-color-group"
+        class="flex flex-wrap items-center gap-1.5"
+        style="--cb-segmented-inactive-color: var(--text-secondary)"
+      >
+        <GlassLens
+          :key="settings.formulaBottomColor"
+          :value="settings.formulaFrontColor"
+          orientation="horizontal"
+          :disabled="!glassLensEnabled"
+        />
         <button
           v-for="frontId in settings.validFormulaFrontColors"
           :key="`front-${frontId}`"
           type="button"
+          role="radio"
+          :aria-checked="settings.formulaFrontColor === frontId"
           :data-testid="`front-color-${frontId}`"
           :aria-label="`${isEn ? 'Set front color to' : '切换前面为'} ${labelOf(frontId)}`"
           :title="`${isEn ? 'Front' : '正面'}: ${labelOf(frontId)}`"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-all hover:scale-[1.03]"
+          class="relative inline-flex h-8 select-none items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors"
           :style="
             settings.formulaFrontColor === frontId
               ? {
-                  background: 'var(--accent-soft)',
-                  borderColor: 'var(--accent)',
-                  color: 'var(--text-primary)',
-                  boxShadow: '0 0 0 1px var(--accent)'
+                  background: 'transparent',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)'
                 }
               : {
                   background: 'var(--bg-surface)',
@@ -117,13 +151,20 @@ function labelOf(id: WcaColorId): string {
           @click="settings.setFormulaFrontColor(frontId)"
         >
           <span
-            class="h-3.5 w-3.5 shrink-0 rounded-full border"
+            v-if="settings.formulaFrontColor === frontId"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+            style="background: var(--accent-soft)"
+          />
+          <span
+            class="relative z-20 h-3.5 w-3.5 shrink-0 rounded-full border"
             :style="{
               backgroundColor: WCA_COLOR_DEFS[frontId].hex,
               borderColor: isLightColor(frontId) ? 'rgba(100, 116, 139, 0.7)' : 'rgba(15, 23, 42, 0.25)'
             }"
           />
-          <span>{{ labelOf(frontId) }}</span>
+          <span class="relative z-20">{{ labelOf(frontId) }}</span>
         </button>
       </div>
     </div>

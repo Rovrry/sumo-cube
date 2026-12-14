@@ -735,6 +735,15 @@ export class WaveRenderer {
     this.screens[which] = null
   }
 
+  /** Swaps `content` and `revealed` GPU screen slots in O(1) without re-uploading or re-blurring. */
+  swapScreens(): boolean {
+    if (!this.ok || !this.screens.content || !this.screens.revealed) return false
+    const tmp = this.screens.content
+    this.screens.content = this.screens.revealed
+    this.screens.revealed = tmp
+    return true
+  }
+
   private dropScreen(s: Screen | null) {
     if (!s) return
     this.gl.deleteTexture(s.sharp)

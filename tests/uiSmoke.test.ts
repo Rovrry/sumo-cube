@@ -520,13 +520,16 @@ describe('UI component smoke tests', () => {
     await canvas.trigger('pointerup', { clientX: 240, clientY: 180, pointerId: 2 })
     expect(wrapper.find('button[data-testid="cube3d-reset-ref-banner"]').exists()).toBe(false)
 
-    // SettingsView must remove Light/Dark mode buttons and keep only Accent colors
+    // SettingsView keeps Light/Dark toggle in sidebar, omits legacy CSS material toggles, and exposes WebGL2 Liquid Glass edge optical presets
     const settingsWrapper = mount(SettingsView, { global: { plugins: [pinia] } })
     await flushPromises()
-    expect(settingsWrapper.text()).not.toContain('液态玻璃')
     expect(settingsWrapper.text()).not.toContain('界面明暗模式')
     expect(settingsWrapper.text()).not.toContain('Paper Light')
     expect(settingsWrapper.text()).not.toContain('Graphite Dark')
+    expect(settingsWrapper.find('[data-testid="glass-edge-effect-group"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="glass-edge-effect-clean"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="glass-edge-effect-accent"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="glass-edge-effect-wca"]').exists()).toBe(true)
     expect(settingsWrapper.text()).toContain('强调色')
     expect(settingsWrapper.text()).toContain('极简黑白 Mono')
     expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
@@ -614,6 +617,47 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
     expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(true)
 
+    // 0) Clicking date pill opens 3-column (Year/Month/Day only) 3D Liquid Glass Date Reel, and clicking a date does NOT leave drag stuck on hover
+    await wrapper.find('[data-testid="timer-date-header"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="date-reel-col-year"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="date-reel-col-month"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="date-reel-col-day"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="date-reel-col-hour"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="date-reel-col-minute"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="date-reel-col-meridiem"]').exists()).toBe(false)
+
+    // Click a neighbor day slot and verify moving mouse afterward with no button pressed does NOT spin the wheel
+    const dayCol = wrapper.find('[data-testid="date-reel-col-day"]')
+    const dayBtns = dayCol.findAll('button')
+    await dayCol.trigger('pointerdown', { button: 0, clientY: 200, pointerId: 1 })
+    window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientY: 200 }))
+    await dayBtns[0].trigger('click')
+    await flushPromises()
+    const summaryAfterClick = wrapper.find('[data-testid="date-reel-summary"]').text()
+    window.dispatchEvent(new MouseEvent('pointermove', { clientY: 500, buttons: 0 }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="date-reel-summary"]').text()).toBe(summaryAfterClick)
+
+    await wrapper.find('[data-testid="date-reel-preset-yesterday"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-date-filter"]').attributes('data-value')).not.toBe('all')
+    await wrapper.find('[data-testid="date-reel-preset-all"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-date-filter"]').attributes('data-value')).toBe('all')
+    await wrapper.find('[data-testid="timer-date-header"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
+
+    // History panel date filter button also opens the exact same 3D Liquid Glass Date Reel
+    await wrapper.find('[data-testid="timer-date-filter"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="timer-date-filter"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
+
     const pad = wrapper.find('[data-testid="timer-pad"]')
 
     // 1) In default 1.0s hold mode: short press (<1s) enters 'holding' with progress bar and cancels back to 'idle' on release
@@ -634,13 +678,13 @@ describe('UI component smoke tests', () => {
       expect(pad.attributes('data-state')).toBe('ready')
       await pad.trigger('pointerup', { button: 0 })
       expect(pad.attributes('data-state')).toBe('running')
-
-      // Stop by pressing again -> saves solve record
-      await pad.trigger('pointerdown', { button: 0 })
-      expect(pad.attributes('data-state')).toBe('idle')
     } finally {
       vi.useRealTimers()
     }
+
+    // Stop under real timers -> saves solve record & mounts Liquid Glass penalty bar with real timestamps
+    await pad.trigger('pointerdown', { button: 0 })
+    expect(pad.attributes('data-state')).toBe('idle')
     await flushPromises()
     const rows = wrapper.findAll('[data-testid="timer-solve-row"]')
     expect(rows.length).toBeGreaterThanOrEqual(1)
@@ -648,6 +692,15 @@ describe('UI component smoke tests', () => {
     // First solve sets a new PB and triggers inline PB badge + global record celebration banner
     expect(wrapper.find('[data-testid="timer-pb-badge"]').exists()).toBe(true)
     expect(useCelebrationStore().activeCelebration?.source).toBe('timer')
+
+    // Newly saved solve immediately supports +2 and DNF penalty toggles via Liquid Glass bar
+    await wrapper.find('button[data-testid="timer-penalty-plus2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('button[data-testid="timer-penalty-plus2"]').attributes('aria-checked')).toBe('true')
+    await wrapper.find('button[data-testid="timer-penalty-dnf"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('button[data-testid="timer-penalty-dnf"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('DNF')
 
     // 3) Switch to instant mode and verify single-tap start/stop + custom key rebinding
     await wrapper.find('button[data-testid="timer-mode-instant"]').trigger('click')

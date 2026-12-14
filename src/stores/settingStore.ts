@@ -17,6 +17,7 @@ import type {
   Cube3dStageSize,
   CubeMode,
   FontFamilyPreset,
+  GlassEdgeEffect,
   GraphicScale,
   LetterImageRecord,
   ThemeMode,
@@ -27,6 +28,7 @@ import type {
 
 const THEME_MODE_KEY = 'cubebase-theme-mode'
 const THEME_TRANSITION_STYLE_KEY = 'cubebase-theme-transition-style'
+const GLASS_EDGE_EFFECT_KEY = 'cubebase-glass-edge-effect'
 const ACCENT_KEY = 'cubebase-accent-theme'
 const GRAPHIC_SCALE_KEY = 'cubebase-graphic-scale'
 const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
@@ -48,6 +50,7 @@ const CASE_CARD_SCALE_KEY = 'cubebase-case-card-scale'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
 const VALID_THEME_TRANSITION_STYLES: ThemeTransitionStyle[] = ['wave', 'band', 'classic']
+const VALID_GLASS_EDGE_EFFECTS: GlassEdgeEffect[] = ['clean', 'accent', 'wca']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_CASE_CARD_SCALES: CaseCardScale[] = ['compact', 'comfortable', 'large']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
@@ -139,6 +142,9 @@ export const useSettingStore = defineStore('setting', () => {
   const themeTransitionStyle = ref<ThemeTransitionStyle>(
     readStored(THEME_TRANSITION_STYLE_KEY, VALID_THEME_TRANSITION_STYLES, 'wave')
   )
+  const glassEdgeEffect = ref<GlassEdgeEffect>(
+    readStored(GLASS_EDGE_EFFECT_KEY, VALID_GLASS_EDGE_EFFECTS, 'wca')
+  )
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
   const caseCardScale = ref<CaseCardScale>(readStored(CASE_CARD_SCALE_KEY, VALID_CASE_CARD_SCALES, 'comfortable'))
@@ -194,6 +200,8 @@ export const useSettingStore = defineStore('setting', () => {
     const root = document.documentElement
     root.setAttribute('data-theme-mode', themeMode.value)
     root.setAttribute('data-accent', accentTheme.value)
+    root.setAttribute('data-glass-style', themeTransitionStyle.value)
+    root.setAttribute('data-glass-edge', glassEdgeEffect.value)
     root.setAttribute('data-font-family', fontFamilyPreset.value)
     root.setAttribute('data-locale', locale.value)
     root.lang = locale.value
@@ -217,6 +225,18 @@ export const useSettingStore = defineStore('setting', () => {
     if (!VALID_THEME_TRANSITION_STYLES.includes(style)) return
     themeTransitionStyle.value = style
     if (typeof localStorage !== 'undefined') localStorage.setItem(THEME_TRANSITION_STYLE_KEY, style)
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-glass-style', style)
+    }
+  }
+
+  function setGlassEdgeEffect(effect: GlassEdgeEffect) {
+    if (!VALID_GLASS_EDGE_EFFECTS.includes(effect)) return
+    glassEdgeEffect.value = effect
+    if (typeof localStorage !== 'undefined') localStorage.setItem(GLASS_EDGE_EFFECT_KEY, effect)
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-glass-edge', effect)
+    }
   }
 
   function setAccentTheme(accent: AccentTheme) {
@@ -434,6 +454,7 @@ export const useSettingStore = defineStore('setting', () => {
   return {
     themeMode,
     themeTransitionStyle,
+    glassEdgeEffect,
     accentTheme,
     graphicScale,
     caseCardScale,
@@ -459,6 +480,7 @@ export const useSettingStore = defineStore('setting', () => {
     applyThemeToDocument,
     setThemeMode,
     setThemeTransitionStyle,
+    setGlassEdgeEffect,
     setAccentTheme,
     applyMonochromePreset,
     setGraphicScale,

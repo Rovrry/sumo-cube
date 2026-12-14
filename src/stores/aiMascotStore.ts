@@ -167,7 +167,7 @@ export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
     emoji: '😤',
     labelZh: '生气',
     labelEn: 'Angry',
-    lineZh: '哼！尾巴都炸毛啦！别一直戳我猫耳，再戳给你发四阶单翻棱！',
+    lineZh: '哼！虎尾都炸毛啦！别一直戳我小虎帽，再戳给你发四阶单翻棱！',
     lineEn: 'Hmph! My tail is all puffed up! Stop poking my ears or I summon 4×4 parity!'
   },
   {
@@ -240,7 +240,7 @@ const TIPS_EN = [
 ]
 
 const POKE_SHY_ZH = [
-  '喵呜… 别戳啦，我的猫耳和尾巴都要害羞卷起来啦 >_<',
+  '呜呜… 别戳啦，小虎帽和尾巴都要害羞卷起来啦 >_<',
   '呜哇！再戳我就要脸红成 OLL 特殊情况了 >///<'
 ]
 
@@ -251,12 +251,12 @@ const POKE_SHY_EN = [
 
 const POKE_ANGRY_ZH = [
   '哼！连续戳这么多次，尾巴都炸毛啦！快去练两把 F2L 赔罪！',
-  '猫耳都被你戳歪啦！再戳我就开启魔方小猫狂暴模式😤'
+  '小虎帽都被你戳歪啦！再戳我就开启虎帽少女狂暴模式😤'
 ]
 
 const POKE_ANGRY_EN = [
   'Hmph! So many pokes — my tail is totally puffed up! Go solve two F2L pairs!',
-  'Hey, my cat ears are bent! One more poke and I unleash 4×4 parity! 😤'
+  'Hey, my tiger hat is crooked! One more poke and I unleash 4×4 parity! 😤'
 ]
 
 const DRAG_LINES_ZH = [

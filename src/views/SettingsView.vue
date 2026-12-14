@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { Download, Languages, Moon, RefreshCw, RotateCcw, Save, Sparkles, Sun, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
+import GlassLens from '@/components/common/GlassLens.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
@@ -22,8 +23,8 @@ import { useUiStore } from '@/stores/uiStore'
 import { createLocalSnapshot, exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
 import { processUploadedImage } from '@/utils/imageHandler'
 import { platformBridge } from '@/utils/platformBridge'
-import { ACCENT_SWEEP_PALETTES, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
-import type { AccentTheme, AppLocale, BackupRecord, CubeMode, ThemeTransitionStyle } from '@/types/domain'
+import { ACCENT_SWEEP_PALETTES, resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
+import type { AccentTheme, AppLocale, BackupRecord, CubeMode, GlassEdgeEffect, ThemeTransitionStyle } from '@/types/domain'
 
 const { t, isEn } = useI18n()
 const mascot = useAiMascotStore()
@@ -87,6 +88,40 @@ const TRANSITION_STYLES: ReadonlyArray<{
   }
 ]
 
+const GLASS_EDGE_EFFECTS: ReadonlyArray<{
+  id: GlassEdgeEffect
+  label: string
+  labelEn: string
+  desc: string
+  descEn: string
+  previewGradient: string
+}> = [
+  {
+    id: 'clean',
+    label: '纯净玻璃',
+    labelEn: 'Clean Crystal',
+    desc: '仅保留晶莹冰白高光折射边，极简无彩光',
+    descEn: 'Pure specular crystal glass rim only without colored aura',
+    previewGradient: 'linear-gradient(90deg, rgba(148,163,184,0.35), rgba(255,255,255,0.95), rgba(148,163,184,0.35))'
+  },
+  {
+    id: 'accent',
+    label: '主题流光',
+    labelEn: 'Accent Glow',
+    desc: '跟随当前强调色的固定常亮玻璃边缘辉光（无跑马灯）',
+    descEn: 'Static luminous glass rim glow synced to your active accent',
+    previewGradient: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #ffffff), var(--accent), color-mix(in srgb, var(--accent) 65%, #ffffff))'
+  },
+  {
+    id: 'wca',
+    label: '魔方六色',
+    labelEn: 'WCA 6-Color',
+    desc: 'WCA 标准白黄绿蓝红橙六色环绕跑马灯与边缘辉光',
+    descEn: 'Authentic WCA White·Yellow·Green·Blue·Red·Orange flowing rim',
+    previewGradient: 'linear-gradient(90deg, #f8fafc 0%, #facc15 20%, #22c55e 40%, #2563eb 60%, #ef4444 80%, #f97316 100%)'
+  }
+]
+
 function selectAccentTheme(accent: AccentTheme, event?: MouseEvent) {
   if (settings.accentTheme === accent) return
   const control = (event?.currentTarget as Element | null) ?? null
@@ -98,6 +133,7 @@ function selectAccentTheme(accent: AccentTheme, event?: MouseEvent) {
     {
       control,
       targetMode: settings.themeMode,
+      targetAccent: accent,
       colors: ACCENT_SWEEP_PALETTES[accent],
       style: settings.themeTransitionStyle
     }
@@ -105,7 +141,7 @@ function selectAccentTheme(accent: AccentTheme, event?: MouseEvent) {
 }
 
 function previewThemeSweep(event?: MouseEvent) {
-  const nextMode = settings.themeMode === 'dark' ? 'light' : 'dark'
+  const nextMode = resolveNextThemeMode(settings.themeMode)
   const control = (event?.currentTarget as Element | null) ?? null
   void runLiquidThemeSweep(
     async () => {
@@ -299,21 +335,37 @@ async function handleResetLetterIcon(letter: string) {
         </div>
 
         <nav
+          role="radiogroup"
+          aria-orientation="horizontal"
           data-testid="settings-pane-nav"
+          data-glass-host=""
           :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
           class="cb-segmented flex flex-wrap items-center gap-0.5"
+          style="--cb-segmented-inactive-color: var(--text-secondary)"
         >
+          <GlassLens
+            :value="activePane"
+            orientation="horizontal"
+            :disabled="settings.themeTransitionStyle === 'classic'"
+          />
           <button
             v-for="pane in SETTINGS_PANES"
             :key="pane.id"
             type="button"
+            role="radio"
+            :aria-checked="activePane === pane.id"
             :data-testid="`settings-pane-${pane.id}`"
-            class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-all"
-            :class="activePane === pane.id ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
-            :style="activePane === pane.id ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-all"
+            :style="activePane === pane.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
             @click="activePane = pane.id"
           >
-            {{ isEn ? pane.labelEn : pane.label }}
+            <span
+              v-if="activePane === pane.id"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+            />
+            <span class="relative z-20">{{ isEn ? pane.labelEn : pane.label }}</span>
           </button>
         </nav>
       </div>
@@ -336,27 +388,48 @@ async function handleResetLetterIcon(letter: string) {
             {{ t('settings.languageHint') }}
           </span>
         </div>
-        <div class="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+        <div
+          role="radiogroup"
+          aria-orientation="horizontal"
+          :aria-label="t('settings.languageTitle')"
+          data-glass-host=""
+          class="mt-3.5 grid gap-2.5 sm:grid-cols-2"
+          style="--cb-segmented-inactive-color: var(--text-primary)"
+        >
+          <GlassLens
+            :value="settings.locale"
+            orientation="grid"
+            :disabled="settings.themeTransitionStyle === 'classic'"
+          />
           <button
             v-for="lang in LANGUAGE_OPTIONS"
             :key="lang.id"
             type="button"
+            role="radio"
+            :aria-checked="settings.locale === lang.id"
             :data-testid="`locale-${lang.id}`"
-            class="rounded-xl border p-3 text-left transition-all"
+            class="relative cursor-pointer select-none rounded-xl border p-3 text-left transition-all"
             :style="
               settings.locale === lang.id
-                ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
                 : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
             "
             @click="settings.setLocale(lang.id)"
           >
+            <span
+              v-if="settings.locale === lang.id"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+              style="background: var(--accent-soft)"
+            />
             <div
-              class="text-xs font-semibold"
+              class="relative z-20 text-xs font-semibold"
               :style="{ color: settings.locale === lang.id ? 'var(--accent)' : 'var(--text-primary)' }"
             >
               {{ lang.label }}
             </div>
-            <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ lang.desc }}</div>
+            <div class="relative z-20 mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ lang.desc }}</div>
           </button>
         </div>
       </section>
@@ -371,22 +444,44 @@ async function handleResetLetterIcon(letter: string) {
         </div>
         <div class="mt-4">
           <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.accentColor') }}</div>
-          <div class="mt-2 flex flex-wrap gap-2">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="t('settings.accentColor')"
+            data-glass-host=""
+            class="mt-2 inline-flex flex-wrap gap-2"
+            style="--cb-segmented-inactive-color: var(--text-secondary)"
+          >
+            <GlassLens
+              :value="settings.accentTheme"
+              orientation="horizontal"
+              :disabled="settings.themeTransitionStyle === 'classic'"
+            />
             <button
               v-for="item in ACCENTS"
               :key="item.id"
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
-              :class="settings.accentTheme === item.id ? '' : 'cb-btn-ghost'"
-              :style="{
-                borderColor: settings.accentTheme === item.id ? 'var(--accent)' : undefined,
-                background: settings.accentTheme === item.id ? 'var(--accent-soft)' : undefined
-              }"
+              role="radio"
+              :aria-checked="settings.accentTheme === item.id"
+              data-sweep-interrupt
+              class="relative inline-flex cursor-pointer select-none items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
+              :style="
+                settings.accentTheme === item.id
+                  ? { borderColor: 'var(--border-subtle)', background: 'transparent', color: 'var(--text-primary)', fontWeight: 600 }
+                  : { borderColor: 'var(--border-subtle)', background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }
+              "
               @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
               @click="selectAccentTheme(item.id, $event)"
             >
-              <span class="h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
-              <span>{{ isEn ? item.labelEn : item.label }}</span>
+              <span
+                v-if="settings.accentTheme === item.id"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                style="background: var(--accent-soft)"
+              />
+              <span class="relative z-20 h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
+              <span class="relative z-20">{{ isEn ? item.labelEn : item.label }}</span>
             </button>
           </div>
         </div>
@@ -402,47 +497,141 @@ async function handleResetLetterIcon(letter: string) {
               <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
                 {{
                   isEn
-                    ? 'Applies to Light/Dark toggles and Accent Color switches. Zero GPU overhead at rest.'
-                    : '用于浅/深主题切换与主题强调色切换；静止状态下零 GPU 负担，其余界面保持原生清爽质感。'
+                    ? 'Controls both Light/Dark wave transitions and sidebar segmented Liquid Glass lens (Classic disables both). Zero GPU overhead at rest.'
+                    : '同时控制主题/强调色波浪转场与侧边栏分段滑行光镜（选「经典圆形」将一并关闭光镜）；冷启动懒加载、静止零 GPU 负担。'
                 }}
               </div>
             </div>
             <button
               type="button"
               data-testid="settings-preview-theme-sweep"
+              data-sweep-interrupt
               class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
               @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
               @click="previewThemeSweep"
             >
-              <Sun v-if="settings.themeMode === 'dark'" class="h-3.5 w-3.5" />
-              <Moon v-else class="h-3.5 w-3.5" />
-              <span>{{ settings.themeMode === 'dark' ? (isEn ? 'Preview → Light' : '切换浅色试看') : (isEn ? 'Preview → Dark' : '切换深色试看') }}</span>
+              <Sun v-if="settings.themeMode === 'dark'" class="pointer-events-none h-3.5 w-3.5" />
+              <Moon v-else class="pointer-events-none h-3.5 w-3.5" />
+              <span class="pointer-events-none">{{ settings.themeMode === 'dark' ? (isEn ? 'Preview → Light' : '切换浅色试看') : (isEn ? 'Preview → Dark' : '切换深色试看') }}</span>
             </button>
           </div>
-          <div class="mt-2.5 grid gap-2 sm:grid-cols-3">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="isEn ? 'Theme Switch Transition' : '主题切换转场效果'"
+            data-glass-host=""
+            class="mt-2.5 grid gap-2 sm:grid-cols-3"
+            style="--cb-segmented-inactive-color: var(--text-primary)"
+          >
+            <GlassLens
+              :value="settings.themeTransitionStyle"
+              orientation="grid"
+              :disabled="settings.themeTransitionStyle === 'classic'"
+            />
             <button
               v-for="opt in TRANSITION_STYLES"
               :key="opt.id"
               type="button"
+              role="radio"
+              :aria-checked="settings.themeTransitionStyle === opt.id"
               :data-testid="`theme-transition-style-${opt.id}`"
-              class="rounded-xl border p-2.5 text-left transition-all"
+              class="relative cursor-pointer select-none rounded-xl border p-2.5 text-left transition-all"
               :style="
                 settings.themeTransitionStyle === opt.id
-                  ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                  ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
                   : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
               "
               @click="settings.setThemeTransitionStyle(opt.id)"
             >
+              <span
+                v-if="settings.themeTransitionStyle === opt.id"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                style="background: var(--accent-soft)"
+              />
               <div
-                class="text-xs font-semibold"
+                class="relative z-20 text-xs font-semibold"
                 :style="{ color: settings.themeTransitionStyle === opt.id ? 'var(--accent)' : 'var(--text-primary)' }"
               >
                 {{ isEn ? opt.labelEn : opt.label }}
               </div>
-              <div class="mt-0.5 text-[11px] leading-snug" style="color: var(--text-muted)">
+              <div class="relative z-20 mt-0.5 text-[11px] leading-snug" style="color: var(--text-muted)">
                 {{ isEn ? opt.descEn : opt.desc }}
               </div>
             </button>
+          </div>
+
+          <!-- Liquid Glass Edge Optical Effect Picker -->
+          <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
+                  <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" />
+                  <span>{{ isEn ? 'Liquid Glass Edge Optical Effect' : '液态玻璃边缘光效（跑马灯与多色辉光）' }}</span>
+                </div>
+                <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
+                  {{
+                    isEn
+                      ? 'Applies live to both resting highlights and gliding/dragging WebGL2 Liquid Glass lenses across the entire app.'
+                      : '实时同步至全站液态玻璃组件的静止边缘与滑动/拖拽光镜本体，提供纯净玻璃、固定主题流光与 WCA 魔方六色三种风格。'
+                  }}
+                </div>
+              </div>
+            </div>
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="isEn ? 'Liquid Glass Edge Optical Effect' : '液态玻璃边缘光效'"
+              data-glass-host=""
+              data-testid="glass-edge-effect-group"
+              class="mt-2.5 grid gap-2 sm:grid-cols-3"
+              style="--cb-segmented-inactive-color: var(--text-primary)"
+            >
+              <GlassLens
+                :value="settings.glassEdgeEffect"
+                orientation="grid"
+                :disabled="settings.themeTransitionStyle === 'classic'"
+              />
+              <button
+                v-for="fx in GLASS_EDGE_EFFECTS"
+                :key="fx.id"
+                type="button"
+                role="radio"
+                :aria-checked="settings.glassEdgeEffect === fx.id"
+                :data-testid="`glass-edge-effect-${fx.id}`"
+                class="relative cursor-pointer select-none rounded-xl border p-2.5 text-left transition-all"
+                :style="
+                  settings.glassEdgeEffect === fx.id
+                    ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
+                    : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+                "
+                @click="settings.setGlassEdgeEffect(fx.id)"
+              >
+                <span
+                  v-if="settings.glassEdgeEffect === fx.id"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                  style="background: var(--accent-soft)"
+                />
+                <div class="relative z-20 flex items-center justify-between gap-1.5">
+                  <span
+                    class="text-xs font-semibold"
+                    :style="{ color: settings.glassEdgeEffect === fx.id ? 'var(--accent)' : 'var(--text-primary)' }"
+                  >
+                    {{ isEn ? fx.labelEn : fx.label }}
+                  </span>
+                </div>
+                <div
+                  class="relative z-20 mt-1.5 h-1.5 w-full rounded-full"
+                  :style="{ background: fx.previewGradient }"
+                />
+                <div class="relative z-20 mt-1.5 text-[10.5px] leading-snug" style="color: var(--text-muted)">
+                  {{ isEn ? fx.descEn : fx.desc }}
+                </div>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -492,13 +681,13 @@ async function handleResetLetterIcon(letter: string) {
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-primary)">
-              {{ isEn ? 'Global AI Virtual Pet (CubeNeko)' : '全局悬浮 AI 魔方小猫（CubeNeko 拟人萌宠）' }}
+              {{ isEn ? 'Global AI Virtual Pet (SuMo Tiger-Hat Companion)' : '全局悬浮 AI 虎帽萌宠（素魔 AI 伴侣）' }}
             </div>
             <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
               {{
                 isEn
-                  ? 'Anthropomorphic cat mascot with animated tail, 14 moods, strong eye-tracking, free drag, wheel/panel resize, and right-click random mood'
-                  : '拟人化魔方小猫与动态萌尾，支持 14 种情绪、全身联动盯鼠、自由拖拽停驻、滚轮/面板缩放与右键随机表情'
+                  ? 'Chibi tiger-hat cuber companion with 3 live poses, animated tiger tail, 14 moods, cursor tracking, free drag, wheel/panel resize, and right-click random mood'
+                  : '老虎帽魔方少女三态立绘与动态虎尾挂件，支持 14 种情绪叠层、盯鼠联动、自由拖拽停驻、滚轮/面板缩放与右键随机表情'
               }}
             </div>
           </div>
@@ -576,20 +765,41 @@ async function handleResetLetterIcon(letter: string) {
               class="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
               @input="settings.setUiFontSize(Number(($event.target as HTMLInputElement).value))"
             />
-            <div class="mt-2.5 flex flex-wrap gap-1.5">
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="t('settings.uiFontSize')"
+              data-glass-host=""
+              class="mt-2.5 inline-flex flex-wrap gap-1.5"
+              style="--cb-segmented-inactive-color: var(--text-secondary)"
+            >
+              <GlassLens
+                :value="UI_FONT_PRESETS.some((p) => p.size === settings.uiFontSize) ? settings.uiFontSize : null"
+                orientation="horizontal"
+                :disabled="settings.themeTransitionStyle === 'classic'"
+              />
               <button
                 v-for="preset in UI_FONT_PRESETS"
                 :key="preset.size"
                 type="button"
-                class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+                role="radio"
+                :aria-checked="settings.uiFontSize === preset.size"
+                class="relative cursor-pointer select-none rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
                 :style="
                   settings.uiFontSize === preset.size
-                    ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
-                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                    ? { background: 'transparent', color: 'var(--accent)', borderColor: 'var(--border-subtle)', fontWeight: 600 }
+                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }
                 "
                 @click="settings.setUiFontSize(preset.size)"
               >
-                {{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px
+                <span
+                  v-if="settings.uiFontSize === preset.size"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-md"
+                  style="background: var(--accent-soft)"
+                />
+                <span class="relative z-20">{{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px</span>
               </button>
             </div>
           </div>
@@ -612,20 +822,41 @@ async function handleResetLetterIcon(letter: string) {
               class="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
               @input="settings.setFormulaFontSize(Number(($event.target as HTMLInputElement).value))"
             />
-            <div class="mt-2.5 flex flex-wrap gap-1.5">
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="t('settings.formulaFontSize')"
+              data-glass-host=""
+              class="mt-2.5 inline-flex flex-wrap gap-1.5"
+              style="--cb-segmented-inactive-color: var(--text-secondary)"
+            >
+              <GlassLens
+                :value="FORMULA_FONT_PRESETS.some((p) => p.size === settings.formulaFontSize) ? settings.formulaFontSize : null"
+                orientation="horizontal"
+                :disabled="settings.themeTransitionStyle === 'classic'"
+              />
               <button
                 v-for="preset in FORMULA_FONT_PRESETS"
                 :key="preset.size"
                 type="button"
-                class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+                role="radio"
+                :aria-checked="settings.formulaFontSize === preset.size"
+                class="relative cursor-pointer select-none rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
                 :style="
                   settings.formulaFontSize === preset.size
-                    ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
-                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                    ? { background: 'transparent', color: 'var(--accent)', borderColor: 'var(--border-subtle)', fontWeight: 600 }
+                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }
                 "
                 @click="settings.setFormulaFontSize(preset.size)"
               >
-                {{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px
+                <span
+                  v-if="settings.formulaFontSize === preset.size"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-md"
+                  style="background: var(--accent-soft)"
+                />
+                <span class="relative z-20">{{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px</span>
               </button>
             </div>
           </div>
@@ -634,24 +865,45 @@ async function handleResetLetterIcon(letter: string) {
         <!-- Font Family Selector -->
         <div class="mt-4">
           <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.fontFamily') }}</div>
-          <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="t('settings.fontFamily')"
+            data-glass-host=""
+            class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+            style="--cb-segmented-inactive-color: var(--text-primary)"
+          >
+            <GlassLens
+              :value="settings.fontFamilyPreset"
+              orientation="grid"
+              :disabled="settings.themeTransitionStyle === 'classic'"
+            />
             <button
               v-for="item in FONT_FAMILY_OPTIONS"
               :key="item.id"
               type="button"
+              role="radio"
+              :aria-checked="settings.fontFamilyPreset === item.id"
               :data-testid="`font-family-${item.id}`"
-              class="rounded-xl border p-3 text-left transition-all"
+              class="relative cursor-pointer select-none rounded-xl border p-3 text-left transition-all"
               :style="
                 settings.fontFamilyPreset === item.id
-                  ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                  ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
                   : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
               "
               @click="settings.setFontFamilyPreset(item.id)"
             >
-              <div class="text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
+              <span
+                v-if="settings.fontFamilyPreset === item.id"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                style="background: var(--accent-soft)"
+              />
+              <div class="relative z-20 text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
                 {{ isEn ? item.labelEn : item.label }}
               </div>
-              <div class="mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
+              <div class="relative z-20 mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
                 {{ isEn ? item.descEn : item.desc }}
               </div>
             </button>
@@ -753,17 +1005,36 @@ async function handleResetLetterIcon(letter: string) {
               {{ t('settings.letterMapDesc') }}
             </p>
           </div>
-          <div class="flex gap-1 rounded-lg p-1" style="background: var(--bg-surface-muted)">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="t('settings.letterMapTitle')"
+            data-glass-host=""
+            class="cb-segmented flex gap-0.5"
+            style="--cb-segmented-inactive-color: var(--text-muted)"
+          >
+            <GlassLens
+              :value="activeLetterMode"
+              orientation="horizontal"
+              :disabled="settings.themeTransitionStyle === 'classic'"
+            />
             <button
               v-for="m in ALL_MODES"
               :key="m"
               type="button"
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="activeLetterMode === m ? 'cb-glass-active-tab' : ''"
-              :style="activeLetterMode === m ? undefined : { color: 'var(--text-muted)' }"
+              role="radio"
+              :aria-checked="activeLetterMode === m"
+              class="relative cursor-pointer select-none rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+              :style="activeLetterMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
               @click="activeLetterMode = m"
             >
-              {{ modeDisplayLabel(m) }}
+              <span
+                v-if="activeLetterMode === m"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-md"
+              />
+              <span class="relative z-20">{{ modeDisplayLabel(m) }}</span>
             </button>
           </div>
         </div>

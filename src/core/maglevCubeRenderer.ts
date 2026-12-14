@@ -714,11 +714,11 @@ export function drawMaglevCube3D(ctx: CanvasRenderingContext2D, cubies: Cubie3D[
     item.draw(ctx)
   }
 
-  // Crisp subtle hardware legend badge in X-ray mode
+  // Crisp subtle hardware legend badge in X-ray mode (positioned cleanly above bottom-left HUD hint / reset banner)
   if (isXray) {
     ctx.save()
     const padX = 8
-    const badgeY = height - 22
+    const badgeY = Math.max(46, height - 48)
     const label = 'MagLev 球轴 · 双斥力磁环 · 轴磁定位'
     ctx.font = '600 10px "Noto Sans SC", "Inter", system-ui, sans-serif'
     const tw = ctx.measureText(label).width

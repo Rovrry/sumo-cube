@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { Check, Copy, ExternalLink, Heart, Layers, ShieldCheck, Trash2 } from 'lucide-vue-next'
+import { Check, Copy, ExternalLink, Heart, ShieldCheck, Trash2 } from 'lucide-vue-next'
+import appIconUrl from '@/assets/app-icon.png'
 import { platformBridge } from '@/utils/platformBridge'
 import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
@@ -66,10 +67,14 @@ async function copyUninstallCmd() {
     <div class="mx-auto max-w-3xl space-y-6">
       <div class="cb-pref-group flex items-center gap-4 p-6">
         <div
-          class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-md transition-colors"
-          style="background: var(--accent); color: var(--accent-fg, #ffffff)"
+          class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border shadow-md"
+          style="background: #ffffff; border-color: var(--border-subtle)"
         >
-          <Layers class="h-7 w-7" />
+          <img
+            :src="appIconUrl"
+            :alt="info.appName"
+            class="h-full w-full object-cover"
+          />
         </div>
         <div>
           <h1 class="text-xl font-bold">{{ info.appName }}</h1>
@@ -130,10 +135,10 @@ async function copyUninstallCmd() {
         </p>
         <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary)">
           <template v-if="isEn">
-            Built for Linux desktops with a flagship MagLev 3D interactive cube player (Florian rounding, ball-core, opposing dual MagLev rings & X-Ray view), complete 2×2 (24) + 3×3 (Beginner 7-step LBL 29 + CFOP + Roux + ZB/ZBLS/ZBLL + COLL 40 + WV, 302) + 4×4 (18) built-in presets (344 cases total), 1.0s hold-to-start WCA timer, CubeBridge multi-brand BLE smart cube studio with 360° quaternion tracking, streaming AI Solve Coach, and interactive CubeNeko AI pet.
+            Built for Linux desktops with a flagship MagLev 3D interactive cube player (Florian rounding, ball-core, opposing dual MagLev rings & X-Ray view), complete 2×2 (24) + 3×3 (Beginner 7-step LBL 29 + CFOP + Roux + ZB/ZBLS/ZBLL + COLL 40 + WV, 302) + 4×4 (18) built-in presets (344 cases total), 1.0s hold-to-start WCA timer, CubeBridge multi-brand BLE smart cube studio with 360° quaternion tracking, streaming AI Solve Coach, and interactive SuMo Tiger-Hat AI pet.
           </template>
           <template v-else>
-            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、真实旗舰磁悬浮（MagLev）结构 3D 魔方引擎（Florian 大圆角、原色球轴、双斥力磁环与透视内核模式）、覆盖二阶（24 态）、三阶（新手七步层先法 29 态 + CFOP + 桥式 + ZB 体系 ZBLS/ZBLL + COLL 40 全集 + WV 冬季变体共 302 态）与四阶（18 态）的 344 态完整公式库、1 秒长按起表 WCA 计时器、支持 360° 四元数追踪的 CubeBridge 多品牌智能魔方工作台、流式 AI 复盘教练以及可互动拟人 AI 魔方小猫 CubeNeko。
+            面向 Linux 桌面环境，我们打造了高帧率原生清爽界面、真实旗舰磁悬浮（MagLev）结构 3D 魔方引擎（Florian 大圆角、原色球轴、双斥力磁环与透视内核模式）、覆盖二阶（24 态）、三阶（新手七步层先法 29 态 + CFOP + 桥式 + ZB 体系 ZBLS/ZBLL + COLL 40 全集 + WV 冬季变体共 302 态）与四阶（18 态）的 344 态完整公式库、1 秒长按起表 WCA 计时器、支持 360° 四元数追踪的 CubeBridge 多品牌智能魔方工作台、流式 AI 复盘教练以及可互动老虎帽魔方少女 AI 萌宠。
           </template>
         </p>
         <div class="mt-4 flex flex-wrap gap-2.5">

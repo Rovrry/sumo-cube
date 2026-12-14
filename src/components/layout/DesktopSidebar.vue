@@ -10,7 +10,6 @@ import {
   FolderOpen,
   FolderPlus,
   Info,
-  Layers,
   Moon,
   PanelLeftClose,
   Plus,
@@ -21,14 +20,26 @@ import {
   Trash2
 } from 'lucide-vue-next'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
+import GlassLens from '@/components/common/GlassLens.vue'
+import GlassSegmented, { type GlassSegmentedOption } from '@/components/common/GlassSegmented.vue'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
-import { runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
+import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
+import appIconUrl from '@/assets/app-icon.png'
 import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
+
+const props = withDefaults(
+  defineProps<{
+    drawerStage?: 'open' | 'unfolding' | 'folding' | 'folded'
+  }>(),
+  {
+    drawerStage: 'open'
+  }
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -90,6 +101,59 @@ const activeModuleSets = computed(() =>
   library.selectedModuleId ? library.getSetsByModule(library.selectedModuleId) : []
 )
 
+// Layered drawer stagger indices: open cascades top -> bottom; close rolls up bottom -> top
+const MAX_STAGGER_STEP = 12
+const drawerLayerTiming = computed(() => {
+  const sysRowMap = new Map<string, number>()
+  let cursor = 0
+  const sysHeaderIdx = cursor++
+
+  for (const entry of sidebarEntries.value) {
+    if (entry.kind === 'folder') {
+      sysRowMap.set(`folder-${entry.name}`, cursor++)
+      if (expandedFolders.value[entry.name]) {
+        for (const mod of entry.modules) {
+          sysRowMap.set(`mod-${mod.id}`, cursor++)
+        }
+      }
+    } else {
+      sysRowMap.set(`mod-${entry.module.id}`, cursor++)
+    }
+  }
+
+  const setsHeaderIdx = cursor++
+  const setRowMap = new Map<number, number>()
+  for (const s of activeModuleSets.value) {
+    if (s.id != null) {
+      setRowMap.set(s.id, cursor++)
+    }
+  }
+  const footerIdx = cursor++
+  const total = Math.max(1, cursor - 1)
+
+  return {
+    sysHeaderIdx,
+    sysRowMap,
+    setsHeaderIdx,
+    setRowMap,
+    footerIdx,
+    total
+  }
+})
+
+function drawerItemStyle(openIdx: number): Record<string, string> {
+  const total = drawerLayerTiming.value.total
+  const clampedOpen = Math.min(openIdx, MAX_STAGGER_STEP)
+  const rawClose = Math.max(0, total - openIdx)
+  const clampedClose = Math.min(rawClose, MAX_STAGGER_STEP)
+  return {
+    '--cb-drawer-open-delay': `${clampedOpen * 24}ms`,
+    '--cb-drawer-close-delay': `${clampedClose * 14}ms`
+  }
+}
+
+const drawerSectionsOpen = computed(() => props.drawerStage === 'open' || props.drawerStage === 'unfolding')
+
 function getFolderProgress(folderModules: ModuleRecord[]): { mastered: number; total: number; percent: number } {
   let mastered = 0
   let total = 0
@@ -110,6 +174,62 @@ function toggleFolder(folderName: string) {
   expandedFolders.value = {
     ...expandedFolders.value,
     [folderName]: !expandedFolders.value[folderName]
+  }
+}
+
+const glassLensEnabled = computed(() => settings.themeTransitionStyle !== 'classic')
+
+const activeSidebarModuleKey = computed<string | null>(() => {
+  if (route.path !== '/' || library.selectedModuleId == null) return null
+  return `${modeStore.currentMode}:${library.selectedModuleId}`
+})
+
+const activeSidebarSetKey = computed<string | null>(() => {
+  if (route.path !== '/' || library.selectedSetId == null) return null
+  return `${library.selectedModuleId ?? 'none'}:${library.selectedSetId}`
+})
+
+const activePrimaryRoute = computed<string | null>(() => {
+  if (route.path === '/' || route.path === '/timer' || route.path === '/smart-cube') {
+    return route.path
+  }
+  return null
+})
+
+const primaryNavOptions = computed<GlassSegmentedOption[]>(() => [
+  {
+    value: '/',
+    label: t('nav.library'),
+    icon: BookOpen,
+    testId: 'primary-nav-library'
+  },
+  {
+    value: '/timer',
+    label: t('nav.timer'),
+    icon: Timer,
+    testId: 'primary-nav-timer'
+  },
+  {
+    value: '/smart-cube',
+    label: t('nav.smartCube'),
+    icon: Cpu,
+    testId: 'primary-nav-smart-cube',
+    badgeDot: smartCube.isConnected,
+    badgeTitle: isEn.value ? 'Smart Cube Connected' : '智能魔方已连接'
+  }
+])
+
+const cubeModeOptions = computed<GlassSegmentedOption[]>(() =>
+  ALL_MODES.map((m) => ({
+    value: m,
+    label: MODE_SHORT_LABELS[m],
+    testId: `cube-mode-${m}`
+  }))
+)
+
+function navigatePrimary(path: string) {
+  if (route.path !== path) {
+    void router.push(path)
   }
 }
 
@@ -240,7 +360,7 @@ async function confirmDeleteSet(setItem: SetRecord) {
 }
 
 function toggleThemeMode(event?: MouseEvent) {
-  const nextMode = settings.themeMode === 'dark' ? 'light' : 'dark'
+  const nextMode = resolveNextThemeMode(settings.themeMode)
   const control = (event?.currentTarget as Element | null) ?? null
   void runLiquidThemeSweep(
     async () => {
@@ -259,16 +379,21 @@ function toggleThemeMode(event?: MouseEvent) {
 <template>
   <aside
     class="cb-glass-sidebar flex h-full w-[252px] shrink-0 flex-col border-r"
+    :data-drawer-stage="drawerStage"
     style="border-color: var(--border-subtle)"
   >
     <!-- macOS 52px Sidebar Top Header Bar -->
     <div class="flex h-[52px] shrink-0 items-center justify-between border-b px-3.5" style="border-color: var(--border-subtle)">
       <div class="flex min-w-0 items-center gap-2.5">
         <div
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-sm transition-colors"
-          style="background: var(--accent); color: var(--accent-fg, #ffffff)"
+          class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border shadow-sm"
+          style="background: #ffffff; border-color: var(--border-subtle)"
         >
-          <Layers class="h-3.5 w-3.5" />
+          <img
+            :src="appIconUrl"
+            :alt="isEn ? 'SuMo' : '素魔'"
+            class="h-full w-full object-cover"
+          />
         </div>
         <div class="min-w-0">
           <div class="truncate text-[13.5px] font-semibold tracking-tight leading-tight" style="color: var(--text-primary)">{{ isEn ? 'SuMo' : '素魔' }}</div>
@@ -292,6 +417,7 @@ function toggleThemeMode(event?: MouseEvent) {
         <button
           type="button"
           data-testid="sidebar-theme-toggle"
+          data-sweep-interrupt
           :aria-label="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
           class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           :title="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
@@ -300,8 +426,8 @@ function toggleThemeMode(event?: MouseEvent) {
           @click="toggleThemeMode"
         >
           <Transition name="cb-icon-spin" mode="out-in">
-            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="h-3.5 w-3.5" />
-            <Moon v-else key="moon" class="h-3.5 w-3.5" />
+            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="pointer-events-none h-3.5 w-3.5" />
+            <Moon v-else key="moon" class="pointer-events-none h-3.5 w-3.5" />
           </Transition>
         </button>
 
@@ -319,65 +445,32 @@ function toggleThemeMode(event?: MouseEvent) {
       </div>
     </div>
 
-    <!-- Primary Workspace Segmented Switcher (Apple HIG: Calm Segmented Navigation) -->
+    <!-- Primary Workspace Segmented Switcher (Apple HIG + WebGL2 Liquid Glass Lens) -->
     <div class="px-3 pt-3">
-      <div class="cb-segmented grid grid-cols-3 gap-0.5">
-        <button
-          type="button"
-          data-testid="primary-nav-library"
-          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] py-1.5 text-[11px] font-medium transition-all"
-          :class="route.path === '/' ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
-          :style="route.path === '/' ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-          @click="router.push('/')"
-        >
-          <BookOpen class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ t('nav.library') }}</span>
-        </button>
-        <button
-          type="button"
-          data-testid="primary-nav-timer"
-          class="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] py-1.5 text-[11px] font-medium transition-all"
-          :class="route.path === '/timer' ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
-          :style="route.path === '/timer' ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-          @click="router.push('/timer')"
-        >
-          <Timer class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ t('nav.timer') }}</span>
-        </button>
-        <button
-          type="button"
-          data-testid="primary-nav-smart-cube"
-          class="relative inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[7px] py-1.5 text-[11px] font-medium transition-all"
-          :class="route.path === '/smart-cube' ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
-          :style="route.path === '/smart-cube' ? { color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-          @click="router.push('/smart-cube')"
-        >
-          <Cpu class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ t('nav.smartCube') }}</span>
-          <span
-            v-if="smartCube.isConnected"
-            class="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500"
-            :title="isEn ? 'Smart Cube Connected' : '智能魔方已连接'"
-          />
-        </button>
-      </div>
+      <GlassSegmented
+        :model-value="activePrimaryRoute"
+        :options="primaryNavOptions"
+        :group-label="isEn ? 'Primary Workspace Navigation' : '主工作区切换'"
+        :glass-enabled="glassLensEnabled"
+        variant="stacked"
+        active-tone="accent"
+        inactive-tone="secondary"
+        @select="navigatePrimary"
+      />
     </div>
 
     <!-- Cube Mode Segmented Control -->
     <div class="px-3 pt-2">
-      <div class="cb-segmented grid grid-cols-3 gap-0.5">
-        <button
-          v-for="m in ALL_MODES"
-          :key="m"
-          type="button"
-          class="rounded-[7px] py-1 text-[11.5px] font-medium transition-all"
-          :class="modeStore.currentMode === m ? 'cb-glass-active-tab' : 'hover:text-[var(--text-primary)]'"
-          :style="modeStore.currentMode === m ? undefined : { color: 'var(--text-muted)' }"
-          @click="switchMode(m)"
-        >
-          {{ MODE_SHORT_LABELS[m] }}
-        </button>
-      </div>
+      <GlassSegmented
+        :model-value="modeStore.currentMode"
+        :options="cubeModeOptions"
+        :group-label="isEn ? 'Cube Puzzle Mode' : '魔方阶数切换'"
+        :glass-enabled="glassLensEnabled"
+        variant="compact"
+        active-tone="primary"
+        inactive-tone="muted"
+        @select="(val) => switchMode(val as CubeMode)"
+      />
     </div>
 
     <!-- Spotlight-style Search Field Trigger -->
@@ -393,228 +486,311 @@ function toggleThemeMode(event?: MouseEvent) {
       </button>
     </div>
 
-    <!-- Scrollable macOS Finder-style Sidebar Tree -->
+    <!-- Scrollable macOS Finder-style Sidebar Tree (Coordinated Layered Vertical Drawers) -->
     <div class="cb-scroll mt-3.5 flex-1 space-y-5 overflow-y-auto px-2.5 pb-4">
-      <!-- Modules & Folders -->
-      <div>
-        <div class="mb-1 flex items-center justify-between px-2">
-          <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-muted)">{{ t('nav.systems') }}</span>
-          <button
-            type="button"
-            :aria-label="t('nav.newModule')"
-            class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
-            :title="t('nav.newModule')"
-            style="color: var(--text-muted)"
-            @click="openCreateModule"
+      <!-- Layer Drawer 1: Algorithm Systems -->
+      <div
+        data-testid="sidebar-systems-drawer"
+        class="cb-drawer-section cb-drawer-section--systems"
+        :data-open="drawerSectionsOpen ? 'true' : 'false'"
+      >
+        <div class="cb-drawer-section-inner">
+          <div
+            class="cb-drawer-item mb-1 flex items-center justify-between px-2"
+            :style="drawerItemStyle(drawerLayerTiming.sysHeaderIdx)"
           >
-            <Plus class="h-3.5 w-3.5" />
-          </button>
-        </div>
+            <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-muted)">{{ t('nav.systems') }}</span>
+            <button
+              type="button"
+              :aria-label="t('nav.newModule')"
+              class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+              :title="t('nav.newModule')"
+              style="color: var(--text-muted)"
+              @click="openCreateModule"
+            >
+              <Plus class="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-        <div v-if="sidebarEntries.length === 0" class="mx-1 rounded-lg border border-dashed p-3 text-center text-xs" style="color: var(--text-muted)">
-          {{ t('nav.emptyModules') }}
-        </div>
+          <div
+            v-if="sidebarEntries.length === 0"
+            class="cb-drawer-item mx-1 rounded-lg border border-dashed p-3 text-center text-xs"
+            :style="[{ color: 'var(--text-muted)' }, drawerItemStyle(drawerLayerTiming.sysHeaderIdx + 1)]"
+          >
+            {{ t('nav.emptyModules') }}
+          </div>
 
-        <div class="space-y-0.5">
-          <template v-for="entry in sidebarEntries" :key="entry.kind === 'folder' ? `folder-${entry.name}` : `mod-${entry.module.id}`">
-            <!-- Collapsible Folder (macOS Clean Disclosure Group) -->
-            <div v-if="entry.kind === 'folder'" data-testid="sidebar-folder" class="py-0.5">
-              <button
-                type="button"
-                class="cb-sidebar-row flex w-full items-center justify-between px-2 py-1.5 text-left"
-                @click="toggleFolder(entry.name)"
-              >
-                <div class="flex min-w-0 items-center gap-2">
-                  <ChevronRight
-                    class="h-3.5 w-3.5 shrink-0 transition-transform duration-200"
-                    :class="expandedFolders[entry.name] ? 'rotate-90' : ''"
-                    style="color: var(--text-muted)"
-                  />
-                  <FolderOpen v-if="expandedFolders[entry.name]" class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
-                  <Folder v-else class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
-                  <span class="truncate text-[13px] font-semibold" style="color: var(--text-primary)">{{ entry.name }}</span>
-                </div>
-                <span class="text-[11px] font-medium tabular-nums" style="color: var(--text-muted)">
-                  {{ getFolderProgress(entry.modules).mastered }}/{{ getFolderProgress(entry.modules).total }}
-                </span>
-              </button>
+          <div
+            role="radiogroup"
+            aria-orientation="vertical"
+            :aria-label="t('nav.systems')"
+            data-glass-host=""
+            data-testid="sidebar-modules-group"
+            class="space-y-0.5"
+            style="--cb-segmented-inactive-color: var(--text-primary)"
+          >
+            <GlassLens :value="activeSidebarModuleKey" orientation="vertical" :disabled="!glassLensEnabled" />
+            <template v-for="entry in sidebarEntries" :key="entry.kind === 'folder' ? `folder-${entry.name}` : `mod-${entry.module.id}`">
+              <!-- Collapsible Folder (macOS Clean Disclosure Group) -->
+              <div v-if="entry.kind === 'folder'" data-testid="sidebar-folder" class="py-0.5">
+                <button
+                  type="button"
+                  class="cb-sidebar-row cb-drawer-item flex w-full items-center justify-between px-2 py-1.5 text-left"
+                  :style="drawerItemStyle(drawerLayerTiming.sysRowMap.get(`folder-${entry.name}`) ?? 1)"
+                  @click="toggleFolder(entry.name)"
+                >
+                  <div class="flex min-w-0 items-center gap-2">
+                    <ChevronRight
+                      class="h-3.5 w-3.5 shrink-0 transition-transform duration-200"
+                      :class="expandedFolders[entry.name] ? 'rotate-90' : ''"
+                      style="color: var(--text-muted)"
+                    />
+                    <FolderOpen v-if="expandedFolders[entry.name]" class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
+                    <Folder v-else class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
+                    <span class="truncate text-[13px] font-semibold" style="color: var(--text-primary)">{{ entry.name }}</span>
+                  </div>
+                  <span class="text-[11px] font-medium tabular-nums" style="color: var(--text-muted)">
+                    {{ getFolderProgress(entry.modules).mastered }}/{{ getFolderProgress(entry.modules).total }}
+                  </span>
+                </button>
 
-              <!-- Nested Sub-Modules (F2L, OLL, PLL) -->
-              <div class="cb-accordion-grid" :data-open="expandedFolders[entry.name] ? 'true' : 'false'">
-                <div class="cb-accordion-inner">
-                  <div class="mt-0.5 space-y-0.5 pl-4">
-                    <div
-                      v-for="mod in entry.modules"
-                      :key="mod.id"
-                      class="cb-sidebar-row group px-2.5 py-1.5"
-                      :style="
-                        route.path === '/' && library.selectedModuleId === mod.id
-                          ? { background: 'var(--accent-soft)' }
-                          : undefined
-                      "
-                    >
-                      <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(mod.id!)">
-                        <div class="flex min-w-0 items-center gap-2">
-                          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
-                          <span
-                            class="truncate text-[12.5px] font-medium"
-                            :style="{
-                              color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)',
-                              fontWeight: route.path === '/' && library.selectedModuleId === mod.id ? 600 : 500
-                            }"
-                          >
-                            {{ entityName(mod.name) }}
-                          </span>
-                        </div>
-                        <div class="flex items-center gap-1">
-                          <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
-                            {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
-                          </span>
-                          <button
-                            type="button"
-                            class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
-                            title="编辑子模块"
-                            @click.stop="openEditModule(mod)"
-                          >
-                            <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
-                          </button>
-                        </div>
-                      </div>
-                      <div class="mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
-                        <div
-                          class="h-full rounded-full transition-all duration-300"
-                          :style="{
-                            width: `${library.getModuleProgress(mod.id!).percent}%`,
-                            backgroundColor: mod.color
-                          }"
+                <!-- Nested Sub-Modules (F2L, OLL, PLL) -->
+                <div class="cb-accordion-grid" :data-open="expandedFolders[entry.name] ? 'true' : 'false'">
+                  <div class="cb-accordion-inner">
+                    <div class="mt-0.5 space-y-0.5 pl-4">
+                      <div
+                        v-for="mod in entry.modules"
+                        :key="mod.id"
+                        role="radio"
+                        :aria-checked="route.path === '/' && library.selectedModuleId === mod.id"
+                        :data-testid="`sidebar-module-${mod.id}`"
+                        class="cb-sidebar-row cb-drawer-item group relative cursor-pointer select-none px-2.5 py-1.5"
+                        :style="[
+                          {
+                            color: route.path === '/' && library.selectedModuleId === mod.id ? 'var(--accent)' : 'var(--text-primary)'
+                          },
+                          drawerItemStyle(drawerLayerTiming.sysRowMap.get(`mod-${mod.id}`) ?? 2)
+                        ]"
+                        @click="selectModule(mod.id!)"
+                      >
+                        <span
+                          v-if="route.path === '/' && library.selectedModuleId === mod.id"
+                          aria-hidden="true"
+                          data-glass-highlight=""
+                          class="pointer-events-none absolute inset-0 rounded-[8px]"
+                          style="background: var(--accent-soft)"
                         />
+                        <div class="relative z-20 flex items-center justify-between gap-2">
+                          <div class="flex min-w-0 items-center gap-2">
+                            <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
+                            <span
+                              class="truncate text-[12.5px] font-medium"
+                              :style="{
+                                fontWeight: route.path === '/' && library.selectedModuleId === mod.id ? 600 : 500
+                              }"
+                            >
+                              {{ entityName(mod.name) }}
+                            </span>
+                          </div>
+                          <div class="flex items-center gap-1">
+                            <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
+                              {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
+                            </span>
+                            <button
+                              type="button"
+                              data-glass-no-drag=""
+                              class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                              title="编辑子模块"
+                              @click.stop="openEditModule(mod)"
+                            >
+                              <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
+                            </button>
+                          </div>
+                        </div>
+                        <div class="relative z-20 mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                          <div
+                            class="h-full rounded-full transition-all duration-300"
+                            :style="{
+                              width: `${library.getModuleProgress(mod.id!).percent}%`,
+                              backgroundColor: mod.color
+                            }"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Standalone Top-Level Module (macOS Clean Row) -->
-            <div
-              v-else
-              class="cb-sidebar-row group px-2.5 py-1.5"
-              :style="
-                route.path === '/' && library.selectedModuleId === entry.module.id
-                  ? { background: 'var(--accent-soft)' }
-                  : undefined
-              "
-            >
-              <div class="flex cursor-pointer items-center justify-between gap-2" @click="selectModule(entry.module.id!)">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: entry.module.color }" />
-                  <span
-                    class="truncate text-[13px]"
-                    :style="{
-                      color: route.path === '/' && library.selectedModuleId === entry.module.id ? 'var(--accent)' : 'var(--text-primary)',
-                      fontWeight: route.path === '/' && library.selectedModuleId === entry.module.id ? 600 : 500
-                    }"
-                  >
-                    {{ entityName(entry.module.name) }}
-                  </span>
-                </div>
-                <div class="flex items-center gap-1">
-                  <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
-                    {{ library.getModuleProgress(entry.module.id!).mastered }}/{{ library.getModuleProgress(entry.module.id!).total }}
-                  </span>
-                  <button
-                    type="button"
-                    class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
-                    title="编辑模块"
-                    @click.stop="openEditModule(entry.module)"
-                  >
-                    <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
-                  </button>
-                  <button
-                    v-if="entry.module.type === 'custom'"
-                    type="button"
-                    class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
-                    title="删除模块"
-                    @click.stop="confirmDeleteModule(entry.module)"
-                  >
-                    <Trash2 class="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-
-              <div class="mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
-                <div
-                  class="h-full rounded-full transition-all duration-300"
-                  :style="{
-                    width: `${library.getModuleProgress(entry.module.id!).percent}%`,
-                    backgroundColor: entry.module.color
-                  }"
+              <!-- Standalone Top-Level Module (macOS Clean Row) -->
+              <div
+                v-else
+                role="radio"
+                :aria-checked="route.path === '/' && library.selectedModuleId === entry.module.id"
+                :data-testid="`sidebar-module-${entry.module.id}`"
+                class="cb-sidebar-row cb-drawer-item group relative cursor-pointer select-none px-2.5 py-1.5"
+                :style="[
+                  {
+                    color: route.path === '/' && library.selectedModuleId === entry.module.id ? 'var(--accent)' : 'var(--text-primary)'
+                  },
+                  drawerItemStyle(drawerLayerTiming.sysRowMap.get(`mod-${entry.module.id}`) ?? 1)
+                ]"
+                @click="selectModule(entry.module.id!)"
+              >
+                <span
+                  v-if="route.path === '/' && library.selectedModuleId === entry.module.id"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="pointer-events-none absolute inset-0 rounded-[8px]"
+                  style="background: var(--accent-soft)"
                 />
+                <div class="relative z-20 flex items-center justify-between gap-2">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: entry.module.color }" />
+                    <span
+                      class="truncate text-[13px]"
+                      :style="{
+                        fontWeight: route.path === '/' && library.selectedModuleId === entry.module.id ? 600 : 500
+                      }"
+                    >
+                      {{ entityName(entry.module.name) }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <span class="text-[11px] tabular-nums" style="color: var(--text-muted)">
+                      {{ library.getModuleProgress(entry.module.id!).mastered }}/{{ library.getModuleProgress(entry.module.id!).total }}
+                    </span>
+                    <button
+                      type="button"
+                      data-glass-no-drag=""
+                      class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                      title="编辑模块"
+                      @click.stop="openEditModule(entry.module)"
+                    >
+                      <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
+                    </button>
+                    <button
+                      v-if="entry.module.type === 'custom'"
+                      type="button"
+                      data-glass-no-drag=""
+                      class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
+                      title="删除模块"
+                      @click.stop="confirmDeleteModule(entry.module)"
+                    >
+                      <Trash2 class="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="relative z-20 mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
+                  <div
+                    class="h-full rounded-full transition-all duration-300"
+                    :style="{
+                      width: `${library.getModuleProgress(entry.module.id!).percent}%`,
+                      backgroundColor: entry.module.color
+                    }"
+                  />
+                </div>
               </div>
-            </div>
-          </template>
+            </template>
+          </div>
         </div>
       </div>
 
-      <!-- State Sets for Active Module -->
-      <div v-if="library.selectedModuleId">
-        <div class="mb-1 flex items-center justify-between px-2">
-          <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-muted)">{{ t('nav.sets') }}</span>
-          <button
-            type="button"
-            :aria-label="t('nav.newSet')"
-            class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
-            :title="t('nav.newSet')"
-            style="color: var(--text-muted)"
-            @click="openCreateSet"
-          >
-            <FolderPlus class="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div class="space-y-0.5">
+      <!-- Layer Drawer 2: State Sets for Active Module -->
+      <div
+        v-if="library.selectedModuleId"
+        data-testid="sidebar-sets-drawer"
+        class="cb-drawer-section cb-drawer-section--sets"
+        :data-open="drawerSectionsOpen ? 'true' : 'false'"
+      >
+        <div class="cb-drawer-section-inner">
           <div
-            v-for="setItem in activeModuleSets"
-            :key="setItem.id"
-            class="cb-sidebar-row group flex cursor-pointer items-center justify-between px-2.5 py-1.5 text-[12.5px]"
-            :style="
-              route.path === '/' && library.selectedSetId === setItem.id
-                ? { background: 'var(--bg-hover)', color: 'var(--text-primary)', fontWeight: 600 }
-                : { color: 'var(--text-secondary)' }
-            "
-            @click="selectSet(setItem.id!)"
+            class="cb-drawer-item mb-1 flex items-center justify-between px-2"
+            :style="drawerItemStyle(drawerLayerTiming.setsHeaderIdx)"
           >
-            <span class="truncate">{{ entityName(setItem.name) }}</span>
-            <div class="flex items-center gap-1">
-              <span class="tabular-nums text-[11px]" style="color: var(--text-muted)">
-                {{ library.getStatesBySet(setItem.id!).length }}
-              </span>
-              <button
-                v-if="setItem.type === 'custom'"
-                type="button"
-                class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
-                title="编辑状态集"
-                @click.stop="openEditSet(setItem)"
-              >
-                <Edit3 class="h-3 w-3" />
-              </button>
-              <button
-                v-if="setItem.type === 'custom'"
-                type="button"
-                class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
-                title="删除状态集"
-                @click.stop="confirmDeleteSet(setItem)"
-              >
-                <Trash2 class="h-3 w-3" />
-              </button>
+            <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-muted)">{{ t('nav.sets') }}</span>
+            <button
+              type="button"
+              :aria-label="t('nav.newSet')"
+              class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+              :title="t('nav.newSet')"
+              style="color: var(--text-muted)"
+              @click="openCreateSet"
+            >
+              <FolderPlus class="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-orientation="vertical"
+            :aria-label="t('nav.sets')"
+            data-glass-host=""
+            data-testid="sidebar-sets-group"
+            class="space-y-0.5"
+            style="--cb-segmented-inactive-color: var(--text-secondary)"
+          >
+            <GlassLens :value="activeSidebarSetKey" orientation="vertical" :disabled="!glassLensEnabled" />
+            <div
+              v-for="setItem in activeModuleSets"
+              :key="setItem.id"
+              role="radio"
+              :aria-checked="route.path === '/' && library.selectedSetId === setItem.id"
+              :data-testid="`sidebar-set-${setItem.id}`"
+              class="cb-sidebar-row cb-drawer-item group relative flex cursor-pointer select-none items-center justify-between px-2.5 py-1.5 text-[12.5px]"
+              :style="[
+                route.path === '/' && library.selectedSetId === setItem.id
+                  ? { color: 'var(--text-primary)', fontWeight: 600 }
+                  : { color: 'var(--text-secondary)' },
+                drawerItemStyle(drawerLayerTiming.setRowMap.get(setItem.id!) ?? drawerLayerTiming.setsHeaderIdx + 1)
+              ]"
+              @click="selectSet(setItem.id!)"
+            >
+              <span
+                v-if="route.path === '/' && library.selectedSetId === setItem.id"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="pointer-events-none absolute inset-0 rounded-[8px]"
+                style="background: var(--bg-hover)"
+              />
+              <span class="relative z-20 truncate">{{ entityName(setItem.name) }}</span>
+              <div class="relative z-20 flex items-center gap-1">
+                <span class="tabular-nums text-[11px]" style="color: var(--text-muted)">
+                  {{ library.getStatesBySet(setItem.id!).length }}
+                </span>
+                <button
+                  v-if="setItem.type === 'custom'"
+                  type="button"
+                  data-glass-no-drag=""
+                  class="hidden rounded p-0.5 hover:bg-black/10 group-hover:inline-flex"
+                  title="编辑状态集"
+                  @click.stop="openEditSet(setItem)"
+                >
+                  <Edit3 class="h-3 w-3" />
+                </button>
+                <button
+                  v-if="setItem.type === 'custom'"
+                  type="button"
+                  data-glass-no-drag=""
+                  class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
+                  title="删除状态集"
+                  @click.stop="confirmDeleteSet(setItem)"
+                >
+                  <Trash2 class="h-3 w-3" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Bottom Utility Footer -->
-    <div class="space-y-0.5 border-t px-2.5 py-2" style="border-color: var(--border-subtle)">
+    <!-- Bottom Utility Footer (folds up first on collapse, settles in last on expand) -->
+    <div
+      class="cb-drawer-item space-y-0.5 border-t px-2.5 py-2"
+      :style="[{ borderColor: 'var(--border-subtle)' }, drawerItemStyle(drawerLayerTiming.footerIdx)]"
+    >
       <button
         type="button"
         class="cb-sidebar-row flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium"

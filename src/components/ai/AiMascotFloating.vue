@@ -30,6 +30,9 @@ import {
 } from '@/stores/aiMascotStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
+import mascotPlayImg from '@/assets/mascot/girl-play.png'
+import mascotTadaImg from '@/assets/mascot/girl-tada.png'
+import mascotYayImg from '@/assets/mascot/girl-yay.png'
 
 const router = useRouter()
 const { isEn } = useI18n()
@@ -37,8 +40,8 @@ const mascot = useAiMascotStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
 
-const BASE_W = 86
-const BASE_H = 95
+const BASE_W = 108
+const BASE_H = 110
 const EDGE_MARGIN = 14
 const IDLE_SLEEP_MS = 45_000
 const AUTO_IDLE_ACTIONS: readonly Exclude<MascotIdleAction, 'none'>[] = ['spin', 'meditate', 'stretch', 'playCube', 'nap']
@@ -235,67 +238,81 @@ const tailGlowColor = computed(() => {
   }
 })
 
-const earPoseMode = computed<'perk' | 'droop' | 'flat' | 'normal'>(() => {
-  if (mascot.mood === 'angry') return 'flat'
-  if (mascot.mood === 'sad' || mascot.mood === 'sleepy' || mascot.mood === 'shy') return 'droop'
-  if (mascot.mood === 'surprised' || mascot.mood === 'excited' || mascot.mood === 'celebrate') return 'perk'
-  return 'normal'
-})
-
-const leftEarTransform = computed(() => {
-  if (earPoseMode.value === 'flat') return 'rotate(-24 26 22)'
-  if (earPoseMode.value === 'droop') return 'rotate(-16 26 22)'
-  if (earPoseMode.value === 'perk') return 'rotate(7 26 22) translate(0 -1.5)'
-  return `rotate(${Number((headTiltDeg.value * 0.45).toFixed(2))} 26 22)`
-})
-
-const rightEarTransform = computed(() => {
-  if (earPoseMode.value === 'flat') return 'rotate(24 62 22)'
-  if (earPoseMode.value === 'droop') return 'rotate(16 62 22)'
-  if (earPoseMode.value === 'perk') return 'rotate(-7 62 22) translate(0 -1.5)'
-  return `rotate(${Number((headTiltDeg.value * 0.45).toFixed(2))} 62 22)`
-})
-
-const armPose = computed<'cheer' | 'shy' | 'think' | 'angry' | 'cozy' | 'cool' | 'flail' | 'meditate' | 'playCube' | 'idle'>(() => {
-  if (isDragging.value || mascot.mood === 'dizzy' || mascot.mood === 'surprised') return 'flail'
-  if (mascot.idleAction === 'meditate') return 'meditate'
-  if (mascot.idleAction === 'playCube') return 'playCube'
-  if (mascot.idleAction === 'stretch' || mascot.idleAction === 'spin') return 'cheer'
-  if (mascot.idleAction === 'nap') return 'cozy'
+const activePose = computed<'play' | 'tada' | 'yay'>(() => {
+  if (mascot.idleAction === 'spin') return 'yay'
+  if (mascot.idleAction === 'stretch') return 'tada'
+  if (mascot.idleAction === 'playCube' || mascot.idleAction === 'meditate' || mascot.idleAction === 'nap') return 'play'
   switch (mascot.mood) {
-    case 'happy':
     case 'celebrate':
     case 'excited':
     case 'love':
-      return 'cheer'
-    case 'shy':
-      return 'shy'
-    case 'thinking':
-    case 'confused':
-      return 'think'
-    case 'angry':
-      return 'angry'
-    case 'sleepy':
-    case 'sad':
-      return 'cozy'
     case 'cool':
-      return 'cool'
+      return 'yay'
+    case 'happy':
+    case 'surprised':
+    case 'shy':
+      return 'tada'
     default:
-      return 'idle'
+      return 'play'
   }
 })
 
-const eyeTrackTransform = computed(() => `translate(${eyeOffsetX.value} ${eyeOffsetY.value})`)
-const innerPupilTransform = computed(
-  () => `translate(${Number((eyeOffsetX.value * 1.25).toFixed(2))} ${Number((eyeOffsetY.value * 1.25).toFixed(2))})`
-)
-const headGroupTransform = computed(() =>
-  headTiltDeg.value !== 0 || headShiftX.value !== 0
-    ? `translate(${headShiftX.value} 0) rotate(${Number((headTiltDeg.value * 0.65).toFixed(2))} 44 40)`
-    : undefined
+const activePoseImg = computed(() => {
+  if (activePose.value === 'yay') return mascotYayImg
+  if (activePose.value === 'tada') return mascotTadaImg
+  return mascotPlayImg
+})
+
+const portraitFilterStyle = computed(() => {
+  if (mascot.idleAction === 'meditate') {
+    return 'drop-shadow(0 6px 14px rgba(56, 189, 248, 0.42)) saturate(1.04)'
+  }
+  if (mascot.idleAction === 'nap' || mascot.mood === 'sleepy') {
+    return 'drop-shadow(0 5px 12px rgba(15, 23, 42, 0.26)) brightness(0.93) saturate(0.88)'
+  }
+  switch (mascot.mood) {
+    case 'celebrate':
+    case 'excited':
+      return 'drop-shadow(0 6px 14px rgba(250, 204, 21, 0.48)) saturate(1.08)'
+    case 'love':
+    case 'shy':
+      return 'drop-shadow(0 6px 14px rgba(244, 114, 182, 0.44)) saturate(1.06)'
+    case 'angry':
+      return 'drop-shadow(0 6px 14px rgba(239, 68, 68, 0.48)) saturate(1.14) contrast(1.04)'
+    case 'sad':
+      return 'drop-shadow(0 5px 12px rgba(96, 165, 250, 0.36)) saturate(0.76) brightness(0.94)'
+    case 'cool':
+      return 'drop-shadow(0 6px 14px rgba(139, 92, 246, 0.48)) contrast(1.04)'
+    default:
+      return 'drop-shadow(0 6px 14px rgba(15, 23, 42, 0.28))'
+  }
+})
+
+const portraitTransformStyle = computed(() => {
+  const shiftX = Number((headShiftX.value * 0.85).toFixed(2))
+  const shiftY = Number((eyeOffsetY.value * 0.35).toFixed(2))
+  const scaleY = isBlinking.value ? 0.985 : 1
+  if (shiftX === 0 && shiftY === 0 && scaleY === 1) return undefined
+  return `translate3d(${shiftX}px, ${shiftY}px, 0) scaleY(${scaleY})`
+})
+
+const eyeTrackTransform = computed(() => {
+  const gx = Number((eyeOffsetX.value * 0.42).toFixed(2))
+  const gy = Number((eyeOffsetY.value * 0.38).toFixed(2))
+  return `translate(${gx} ${gy})`
+})
+
+const showEyeGlints = computed(
+  () =>
+    !isBlinking.value &&
+    activePose.value !== 'yay' &&
+    mascot.mood !== 'cool' &&
+    mascot.mood !== 'sleepy' &&
+    mascot.idleAction !== 'meditate' &&
+    mascot.idleAction !== 'nap'
 )
 
-// Sync CubeNeko thinking state automatically with streaming AI Solve Coach
+// Sync AI mascot thinking state automatically with streaming AI Solve Coach
 watch(
   () => smartStore.aiAnalyzing,
   (active) => {
@@ -471,8 +488,8 @@ function handleQuickHide(): void {
   mascot.setVisible(false)
   ui.notify(
     isEn.value
-      ? 'CubeNeko hidden — re-enable anytime in Settings → Appearance'
-      : '已暂时隐藏魔方小猫 CubeNeko，可随时在「设置 → 语言与外观」重新开启',
+      ? 'SuMo AI pet hidden — re-enable anytime in Settings → Appearance'
+      : '已暂时隐藏素魔虎帽萌宠，可随时在「设置 → 语言与外观」重新开启',
     'info',
     3000
   )
@@ -549,7 +566,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 font-semibold" style="color: var(--accent)">
             <Sparkles class="h-3.5 w-3.5 shrink-0" />
-            <span>CubeNeko AI</span>
+            <span>{{ isEn ? 'SuMo Pet AI' : '素魔萌宠 AI' }}</span>
             <span
               class="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
               style="background: var(--bg-surface-muted); color: var(--text-secondary)"
@@ -758,18 +775,19 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
 
-    <!-- Draggable, Resizable & Anthropomorphic CubeNeko Chibi Cat Avatar -->
+    <!-- Draggable, Resizable Chibi Tiger-Hat Rubik's Cube Girl Mascot -->
     <button
       ref="avatarBtnRef"
       type="button"
       data-testid="ai-mascot-avatar"
       :data-mood="mascot.mood"
+      :data-pose="activePose"
       :data-idle-action="mascot.idleAction"
       :data-scale="mascot.scale.toFixed(1)"
       :aria-label="
         isEn
-          ? 'CubeNeko AI Pet (Click for tips & expressions, drag freely, scroll wheel to resize, right-click for random expression)'
-          : 'CubeNeko AI 魔方小猫（左键互动与表情剧场、自由拖拽停驻、滚轮放大缩小、右键随机表情）'
+          ? 'SuMo AI Pet (Click for tips & expressions, drag freely, scroll wheel to resize, right-click for random expression)'
+          : '素魔 AI 虎帽萌宠（左键互动与表情剧场、自由拖拽停驻、滚轮放大缩小、右键随机表情）'
       "
       :title="
         isEn
@@ -795,549 +813,252 @@ onBeforeUnmount(() => {
       @keyup.space.prevent
       @contextmenu.prevent="handleContextMenu"
     >
+      <!-- Back Interactive SVG Layer: Ground Shadow, Zen Aura & Cute Animated Tiger Tail + Mini WCA Charm -->
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 96 106"
+        viewBox="0 0 112 114"
         :width="scaledW"
         :height="scaledH"
-        class="overflow-visible drop-shadow-md"
+        class="pointer-events-none absolute inset-0 overflow-visible"
       >
-        <!-- Soft Ground Shadow (shrinks gently when levitating in meditation) -->
+        <!-- Soft Ground Shadow -->
         <ellipse
-          cx="44"
-          cy="99"
-          :rx="mascot.idleAction === 'meditate' ? 16 : 22"
-          :ry="mascot.idleAction === 'meditate' ? 2.6 : 3.8"
+          cx="60"
+          cy="110"
+          :rx="mascot.idleAction === 'meditate' ? 20 : 28"
+          :ry="mascot.idleAction === 'meditate' ? 3 : 4.4"
           fill="rgba(0,0,0,0.22)"
         />
 
         <!-- Zen Meditation Levitating Aura Rings -->
         <g v-if="mascot.idleAction === 'meditate'" data-testid="mascot-zen-aura">
-          <ellipse cx="44" cy="92" rx="26" ry="5.5" fill="none" stroke="#FACC15" stroke-width="1.8" class="cb-zen-ring" />
-          <ellipse cx="44" cy="92" rx="18" ry="3.6" fill="none" stroke="#38BDF8" stroke-width="1.4" opacity="0.85" />
-          <circle cx="44" cy="40" r="30" fill="none" stroke="#FACC15" stroke-width="1.4" stroke-dasharray="5 5" class="cb-zen-ring" />
-          <circle cx="12" cy="46" r="2.2" fill="#38BDF8" class="cb-zen-ring" />
-          <circle cx="76" cy="46" r="2.2" fill="#FACC15" class="cb-zen-ring" />
+          <ellipse cx="60" cy="105" rx="34" ry="6.2" fill="none" stroke="#FACC15" stroke-width="1.9" class="cb-zen-ring" />
+          <ellipse cx="60" cy="105" rx="23" ry="4" fill="none" stroke="#38BDF8" stroke-width="1.5" opacity="0.85" />
+          <circle cx="60" cy="54" r="46" fill="none" stroke="#FACC15" stroke-width="1.4" stroke-dasharray="6 6" class="cb-zen-ring" />
+          <circle cx="13" cy="54" r="2.5" fill="#38BDF8" class="cb-zen-ring" />
+          <circle cx="107" cy="54" r="2.5" fill="#FACC15" class="cb-zen-ring" />
         </g>
 
         <!-- Spin Twirl Sparkles -->
-        <g v-else-if="mascot.idleAction === 'spin'" stroke="#38BDF8" stroke-width="1.8" fill="none" stroke-linecap="round">
-          <path d="M12 68 Q44 76 76 68" stroke-dasharray="4 4" />
-          <circle cx="14" cy="24" r="2.2" fill="#FACC15" stroke="none" />
-          <circle cx="74" cy="28" r="2.2" fill="#22C55E" stroke="none" />
+        <g v-else-if="mascot.idleAction === 'spin'" stroke="#38BDF8" stroke-width="1.9" fill="none" stroke-linecap="round">
+          <path d="M12 88 Q60 100 106 84" stroke-dasharray="5 5" />
+          <circle cx="14" cy="28" r="2.6" fill="#FACC15" stroke="none" />
+          <circle cx="102" cy="30" r="2.6" fill="#22C55E" stroke="none" />
         </g>
 
-        <!-- ===================== CUTE ANIMATED CAT TAIL + MINI CUBE CHARM ===================== -->
+        <!-- Cute Matching Plush Tiger Tail + Mini WCA Cube Charm peeking behind right cardigan hip -->
         <g data-testid="mascot-tail" class="cb-tail-root" :class="tailMotionClass">
-          <!-- Angry Puffed Fur Aura -->
+          <!-- Angry Puffed Glow -->
           <path
             v-if="mascot.mood === 'angry'"
-            d="M57 76 C70 74, 83 62, 82 47 C81 39, 74 37, 72 42"
+            d="M70 95 C88 94, 105 84, 106 68 C106 60, 100 57, 97 62"
             fill="none"
             stroke="#FCA5A5"
             stroke-width="11"
             stroke-linecap="round"
             opacity="0.45"
           />
-          <!-- Main Cream Plush Tail Outline -->
+          <!-- Warm Brown Anime Lineart Tail Outline -->
           <path
-            d="M57 76 C71 76, 84 65, 83 51 C82.5 44, 77 41, 74 45"
+            d="M70 95 C88 95, 105 84, 106 69 C106 61, 101 58, 98 63"
             fill="none"
-            stroke="#2D3342"
-            stroke-width="10.2"
+            stroke="#6B4423"
+            stroke-width="9.6"
             stroke-linecap="round"
           />
-          <!-- Main Cream Plush Tail Fill -->
+          <!-- Tiger-Hat Warm Golden-Amber Plush Tail Fill -->
           <path
-            d="M57 76 C71 76, 84 65, 83 51 C82.5 44, 77 41, 74 45"
+            d="M70 95 C88 95, 105 84, 106 69 C106 61, 101 58, 98 63"
             fill="none"
-            stroke="#FFFDF9"
-            stroke-width="6.8"
+            stroke="#F6A942"
+            stroke-width="6.4"
             stroke-linecap="round"
           />
-          <!-- Cute Tail Stripes (Soft Slate Accent) -->
-          <path d="M74 68 L79.5 70.5" stroke="#475569" stroke-width="2.6" stroke-linecap="round" />
-          <path d="M79.5 59.5 L85 60.5" stroke="#475569" stroke-width="2.6" stroke-linecap="round" />
-          <!-- Fluffy Tip Highlight -->
-          <circle cx="74" cy="45" r="3.4" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.4" />
-          <!-- Glowing Mini WCA Cube Charm on Tail Tip -->
-          <circle cx="85" cy="48" r="6.4" :fill="tailGlowColor" opacity="0.22" />
-          <line x1="77" y1="46" x2="82" y2="47.5" stroke="#64748B" stroke-width="1.3" stroke-linecap="round" />
-          <g transform="translate(80.5 43.5) rotate(12 4.5 4.5)">
-            <rect x="0" y="0" width="9" height="9" rx="2" fill="#1E293B" stroke="#0F172A" stroke-width="0.9" />
-            <rect x="1.1" y="1.1" width="3.1" height="3.1" rx="0.6" fill="#FACC15" />
-            <rect x="4.8" y="1.1" width="3.1" height="3.1" rx="0.6" fill="#22C55E" />
-            <rect x="1.1" y="4.8" width="3.1" height="3.1" rx="0.6" fill="#F97316" />
-            <rect x="4.8" y="4.8" width="3.1" height="3.1" rx="0.6" fill="#3B82F6" />
+          <!-- Cute Tiger Stripes -->
+          <path d="M94 87 L100 89.5" stroke="#5A371E" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M101 78 L107.5 79.2" stroke="#5A371E" stroke-width="2.4" stroke-linecap="round" />
+          <!-- Fluffy Cream Tip -->
+          <circle cx="98.5" cy="63" r="3.2" fill="#FFF7EB" stroke="#6B4423" stroke-width="1.3" />
+          <!-- Glowing Mini WCA Cube Charm -->
+          <circle cx="108.5" cy="65" r="6" :fill="tailGlowColor" opacity="0.24" />
+          <line x1="101.5" y1="63.5" x2="105.5" y2="64.8" stroke="#6B4423" stroke-width="1.2" stroke-linecap="round" />
+          <g transform="translate(104 60.5) rotate(12 4.2 4.2)">
+            <rect x="0" y="0" width="8.5" height="8.5" rx="2" fill="#1E293B" stroke="#0F172A" stroke-width="0.9" />
+            <rect x="1.0" y="1.0" width="2.9" height="2.9" rx="0.6" fill="#FACC15" />
+            <rect x="4.5" y="1.0" width="2.9" height="2.9" rx="0.6" fill="#22C55E" />
+            <rect x="1.0" y="4.5" width="2.9" height="2.9" rx="0.6" fill="#F97316" />
+            <rect x="4.5" y="4.5" width="2.9" height="2.9" rx="0.6" fill="#3B82F6" />
           </g>
         </g>
+      </svg>
 
-        <!-- ===================== ANTHROPOMORPHIC LEGS & LITTLE PAWS ===================== -->
-        <g data-testid="mascot-body">
-          <!-- Crossed Lotus Legs during Zen Meditation -->
-          <template v-if="mascot.idleAction === 'meditate'">
-            <ellipse cx="36" cy="87" rx="10" ry="4.8" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" transform="rotate(-14 36 87)" />
-            <ellipse cx="52" cy="87" rx="10" ry="4.8" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" transform="rotate(14 52 87)" />
-            <circle cx="33" cy="87.5" r="2.2" fill="#3B82F6" />
-            <circle cx="55" cy="87.5" r="2.2" fill="#F97316" />
-          </template>
-          <template v-else>
-            <!-- Left Leg / Sneaker Paw -->
-            <g :class="isDragging ? 'cb-foot-left-dangle' : ''">
-              <rect x="31" y="83" width="10.5" height="12.5" rx="5.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-              <path d="M31.5 90.5 Q36.2 95.5 41 90.5 L41 93 Q36.2 97 31.5 93 Z" fill="#3B82F6" />
-              <ellipse cx="36.2" cy="91.8" rx="3" ry="1.4" fill="#2D3342" opacity="0.2" />
-            </g>
-            <!-- Right Leg / Sneaker Paw -->
-            <g :class="isDragging ? 'cb-foot-right-dangle' : ''">
-              <rect x="46.5" y="83" width="10.5" height="12.5" rx="5.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-              <path d="M47 90.5 Q51.8 95.5 56.5 90.5 L56.5 93 Q51.8 97 47 93 Z" fill="#F97316" />
-              <ellipse cx="51.8" cy="91.8" rx="3" ry="1.4" fill="#2D3342" opacity="0.2" />
-            </g>
-          </template>
+      <!-- Middle Layer: High-Resolution Transparent Tiger-Hat Rubik's Cube Girl Illustration -->
+      <div
+        data-testid="mascot-body"
+        class="cb-mascot-portrait pointer-events-none relative h-full w-full"
+        :style="{ transform: portraitTransformStyle }"
+      >
+        <img
+          :src="activePoseImg"
+          alt="SuMo AI Pet"
+          draggable="false"
+          decoding="async"
+          class="h-full w-full object-contain select-none"
+          :style="{ filter: portraitFilterStyle }"
+        />
+      </div>
 
-          <!-- ===================== CHIBI TORSO & WCA HOODIE ===================== -->
-          <!-- Main Dark Graphite Hoodie Body -->
-          <path
-            d="M27 63 C27 57, 61 57, 61 63 L63 81 C63 85.5, 58 87.5, 44 87.5 C30 87.5, 25 85.5, 25 81 Z"
-            fill="#252A36"
-            stroke="#1E293B"
-            stroke-width="2"
-          />
-          <!-- Cozy Hoodie Collar & Cream Inner Front -->
-          <path d="M35 61.5 Q44 67.5 53 61.5" fill="none" stroke="#475569" stroke-width="2.2" stroke-linecap="round" />
-          <rect x="35" y="66.5" width="18" height="16.5" rx="6" fill="#334155" opacity="0.55" />
-          <!-- Hoodie Drawstrings -->
-          <line x1="39.5" y1="64.5" x2="38.5" y2="71.5" stroke="#F8FAFC" stroke-width="1.3" stroke-linecap="round" />
-          <circle cx="38.5" cy="72" r="1.4" fill="#38BDF8" />
-          <line x1="48.5" y1="64.5" x2="49.5" y2="71.5" stroke="#F8FAFC" stroke-width="1.3" stroke-linecap="round" />
-          <circle cx="49.5" cy="72" r="1.4" fill="#FACC15" />
+      <!-- Front Interactive SVG Overlay: Cursor-Tracking Eye Glints & 14-Mood Expressive Anime Props -->
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 112 114"
+        :width="scaledW"
+        :height="scaledH"
+        class="pointer-events-none absolute inset-0 overflow-visible"
+      >
+        <!-- Cursor-Tracking Specular Anime Eye Catchlights (stays cleanly aligned over girl's eyes) -->
+        <g
+          class="cb-mascot-eye-track"
+          :transform="eyeTrackTransform"
+          :opacity="showEyeGlints ? 0.85 : 0"
+        >
+          <circle cx="49.8" cy="46.8" :r="1.45 * pupilScale" fill="#FFFFFF" />
+          <circle cx="71.2" cy="44.8" :r="1.45 * pupilScale" fill="#FFFFFF" />
+          <circle cx="51.6" cy="49.4" r="0.7" fill="#FEF08A" />
+          <circle cx="73.0" cy="47.4" r="0.7" fill="#FEF08A" />
+        </g>
 
-          <!-- Authentic WCA 4-Tile Chest Emblem (Yellow / Green / Orange / Red) -->
-          <g transform="translate(38.5 72.5)">
-            <rect x="-0.5" y="-0.5" width="12" height="10" rx="2.4" fill="#0F172A" />
-            <rect x="0.8" y="0.8" width="4.4" height="3.8" rx="0.8" fill="#FACC15" />
-            <rect x="5.8" y="0.8" width="4.4" height="3.8" rx="0.8" fill="#22C55E" />
-            <rect x="0.8" y="5.1" width="4.4" height="3.8" rx="0.8" fill="#EF4444" />
-            <rect x="5.8" y="5.1" width="4.4" height="3.8" rx="0.8" fill="#F97316" />
+        <!-- Play Mini-Cube Autonomous Action Trail -->
+        <g v-if="mascot.idleAction === 'playCube'" data-testid="mascot-play-cube">
+          <g class="cb-idle-cube-toss" transform="translate(10 56)">
+            <rect x="0" y="0" width="13" height="13" rx="2.6" fill="#1E293B" stroke="#0F172A" stroke-width="1" />
+            <rect x="1.5" y="1.5" width="4.5" height="4.5" rx="0.8" fill="#FACC15" />
+            <rect x="7.0" y="1.5" width="4.5" height="4.5" rx="0.8" fill="#22C55E" />
+            <rect x="1.5" y="7.0" width="4.5" height="4.5" rx="0.8" fill="#EF4444" />
+            <rect x="7.0" y="7.0" width="4.5" height="4.5" rx="0.8" fill="#F97316" />
           </g>
+          <path d="M26 54 L31 49 M28 60 L33 58" stroke="#FACC15" stroke-width="2" stroke-linecap="round" />
         </g>
 
-        <!-- ===================== MOOD-REACTIVE ARMS & LITTLE CAT PAWS ===================== -->
-        <!-- Cheer Pose (Happy / Celebrate / Excited / Love): both arms raised high! -->
-        <g v-if="armPose === 'cheer'" class="cb-paw-cheer">
-          <path d="M27 66 C18 62, 14 55, 16 49" fill="none" stroke="#252A36" stroke-width="7.5" stroke-linecap="round" />
-          <circle cx="15.5" cy="48.5" r="4.6" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <circle cx="15.5" cy="48.5" r="1.6" fill="#FBCFE8" />
-          <path d="M61 66 C70 62, 74 55, 72 49" fill="none" stroke="#252A36" stroke-width="7.5" stroke-linecap="round" />
-          <circle cx="72.5" cy="48.5" r="4.6" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <circle cx="72.5" cy="48.5" r="1.6" fill="#FBCFE8" />
+        <!-- 1. CELEBRATE: Vibrant WCA Confetti & Golden Sparkles -->
+        <g v-if="mascot.mood === 'celebrate'">
+          <circle cx="14" cy="14" r="3.2" fill="#FACC15" />
+          <circle cx="98" cy="12" r="3" fill="#22C55E" />
+          <rect x="94" y="30" width="5" height="5" rx="1.2" fill="#F97316" transform="rotate(24 96 32)" />
+          <rect x="10" y="32" width="4.8" height="4.8" rx="1.2" fill="#3B82F6" transform="rotate(-18 12 34)" />
+          <path d="M26 5 L27.6 9 L31.6 10.6 L27.6 12.2 L26 16.2 L24.4 12.2 L20.4 10.6 L24.4 9 Z" fill="#FACC15" />
+          <path d="M88 3 L89.4 6.5 L92.9 7.9 L89.4 9.3 L88 12.8 L86.6 9.3 L83.1 7.9 L86.6 6.5 Z" fill="#F472B6" />
         </g>
 
-        <!-- Flail Pose (Dragging / Dizzy / Surprised): arms spread wide! -->
-        <g v-else-if="armPose === 'flail'">
-          <path d="M27 66 C18 66, 12 63, 10 58" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="9.5" cy="57.5" r="4.5" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <path d="M61 66 C70 66, 76 63, 78 58" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="78.5" cy="57.5" r="4.5" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-        </g>
-
-        <!-- Angry Pose: fists clenched & raised -->
-        <g v-else-if="armPose === 'angry'">
-          <path d="M27 67 C18 69, 17 61, 21 57" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="21" cy="56.5" r="4.5" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-          <path d="M61 67 C70 69, 71 61, 67 57" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="67" cy="56.5" r="4.5" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-        </g>
-
-        <!-- Think / Confused Pose: right paw to chin, left paw relaxed -->
-        <g v-else-if="armPose === 'think'">
-          <path d="M27 66 C21 70, 21 76, 25 78" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="25.5" cy="78.5" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <path d="M60 66 C65 61, 59 56, 54 57" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="53.5" cy="56.8" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-        </g>
-
-        <!-- Cool Pose: left arm on hip, right paw adjusting shades -->
-        <g v-else-if="armPose === 'cool'">
-          <path d="M27 67 C19 71, 20 77, 26 78" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="26" cy="78" r="4.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <path d="M60 65 C68 58, 66 47, 59 43" fill="none" stroke="#252A36" stroke-width="6.8" stroke-linecap="round" />
-          <circle cx="58.5" cy="42.5" r="4.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-        </g>
-
-        <!-- Meditate Zen Mudra Pose: paws resting calmly on knees with glowing orbs -->
-        <g v-else-if="armPose === 'meditate'">
-          <path d="M27 66 C22 73, 24 81, 31 82" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="31.5" cy="82" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <circle cx="31.5" cy="80" r="2.2" fill="#38BDF8" opacity="0.7" class="cb-zen-ring" />
-          <path d="M61 66 C66 73, 64 81, 57 82" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="56.5" cy="82" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <circle cx="56.5" cy="80" r="2.2" fill="#FACC15" opacity="0.7" class="cb-zen-ring" />
-        </g>
-
-        <!-- Play Mini-Cube Pose: paws tossing a spinning miniature WCA Rubik's Cube! -->
-        <g v-else-if="armPose === 'playCube'" data-testid="mascot-play-cube">
-          <path d="M27 66 C20 68, 22 75, 29 74" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="29.5" cy="74" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <path d="M61 66 C68 68, 66 75, 59 74" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="58.5" cy="74" r="4.3" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <g class="cb-idle-cube-toss" transform="translate(38 64)">
-            <rect x="0" y="0" width="12" height="12" rx="2.4" fill="#1E293B" stroke="#0F172A" stroke-width="1" />
-            <rect x="1.4" y="1.4" width="4.2" height="4.2" rx="0.8" fill="#FACC15" />
-            <rect x="6.4" y="1.4" width="4.2" height="4.2" rx="0.8" fill="#22C55E" />
-            <rect x="1.4" y="6.4" width="4.2" height="4.2" rx="0.8" fill="#EF4444" />
-            <rect x="6.4" y="6.4" width="4.2" height="4.2" rx="0.8" fill="#F97316" />
+        <!-- 2. EXCITED: Golden Anime Energy Sparks -->
+        <g v-else-if="mascot.mood === 'excited'">
+          <g stroke="#FACC15" stroke-width="2.4" stroke-linecap="round">
+            <line x1="8" y1="22" x2="16" y2="26" />
+            <line x1="9" y1="33" x2="17" y2="33" />
+            <line x1="104" y1="22" x2="96" y2="26" />
+            <line x1="103" y1="33" x2="95" y2="33" />
           </g>
+          <path d="M96 9 L97.8 13.5 L102.3 15.3 L97.8 17.1 L96 21.6 L94.2 17.1 L89.7 15.3 L94.2 13.5 Z" fill="#FACC15" />
         </g>
 
-        <!-- Cozy Pose (Sleepy / Sad / Nap): paws tucked softly in front -->
-        <g v-else-if="armPose === 'cozy'">
-          <path d="M27 66 C23 73, 28 78, 35 77" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="35.5" cy="77" r="4.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.6" />
-          <path d="M61 66 C65 73, 60 78, 53 77" fill="none" stroke="#252A36" stroke-width="7" stroke-linecap="round" />
-          <circle cx="52.5" cy="77" r="4.2" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.6" />
-        </g>
-
-        <!-- Idle Relaxed Cute Paws (Shy paws render on top of head below!) -->
-        <g v-else-if="armPose === 'idle'">
-          <path d="M27 66 C20 70, 19 77, 23 80" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="23.5" cy="80.5" r="4.4" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <circle cx="23.5" cy="80.5" r="1.4" fill="#FBCFE8" />
-          <path d="M61 66 C68 70, 69 77, 65 80" fill="none" stroke="#252A36" stroke-width="7.2" stroke-linecap="round" />
-          <circle cx="64.5" cy="80.5" r="4.4" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.7" />
-          <circle cx="64.5" cy="80.5" r="1.4" fill="#FBCFE8" />
-        </g>
-
-        <!-- ===================== BIG CHIBI CAT HEAD + EARS + 14 EXPRESSIVE FACES ===================== -->
-        <g :transform="headGroupTransform">
-          <!-- Mood Side Props / Floating Badges -->
-          <!-- Celebrate Confetti -->
-          <g v-if="mascot.mood === 'celebrate'">
-            <circle cx="8" cy="14" r="3" fill="#FACC15" />
-            <circle cx="80" cy="12" r="2.8" fill="#22C55E" />
-            <rect x="77" y="29" width="4.6" height="4.6" rx="1" fill="#F97316" transform="rotate(22 79 31)" />
-            <rect x="6" y="29" width="4.4" height="4.4" rx="1" fill="#3B82F6" transform="rotate(-18 8 31)" />
-            <circle cx="17" cy="4" r="2.2" fill="#EF4444" />
-            <circle cx="71" cy="5" r="2.2" fill="#F472B6" />
-          </g>
-
-          <!-- Excited Side Energy Sparks -->
-          <g v-else-if="mascot.mood === 'excited'" stroke="#FACC15" stroke-width="2.2" stroke-linecap="round">
-            <line x1="6" y1="22" x2="12" y2="25" />
-            <line x1="7" y1="31" x2="13" y2="31" />
-            <line x1="82" y1="22" x2="76" y2="25" />
-            <line x1="81" y1="31" x2="75" y2="31" />
-          </g>
-
-          <!-- Love Floating Heart -->
-          <g v-else-if="mascot.mood === 'love'" class="cb-mascot-heartbeat">
+        <!-- 3. LOVE: Pulsing Pink Hearts + Extra Rosy Cheek Glow -->
+        <g v-else-if="mascot.mood === 'love'">
+          <ellipse cx="44" cy="54" rx="5.5" ry="2.8" fill="#FB7185" opacity="0.45" />
+          <ellipse cx="77" cy="52" rx="5.5" ry="2.8" fill="#FB7185" opacity="0.45" />
+          <g class="cb-mascot-heartbeat">
             <path
-              d="M78 13 C78 10.5 74.5 10.1 73.5 12.2 C72.5 10.1 69 10.5 69 13 C69 15.8 73.5 18.8 73.5 18.8 C73.5 18.8 78 15.8 78 13 Z"
+              d="M99 17 C99 13.8 94.8 13.2 93.5 15.8 C92.2 13.2 88 13.8 88 17 C88 20.6 93.5 24.4 93.5 24.4 C93.5 24.4 99 20.6 99 17 Z"
               fill="#F43F5E"
             />
-          </g>
-
-          <!-- Surprised Exclamation Mark -->
-          <g v-else-if="mascot.mood === 'surprised'">
-            <rect x="75" y="7" width="3.5" height="10" rx="1.7" fill="#FACC15" stroke="#1E293B" stroke-width="0.6" />
-            <circle cx="76.75" cy="20.5" r="2" fill="#FACC15" stroke="#1E293B" stroke-width="0.6" />
-          </g>
-
-          <!-- Confused Floating Question Mark -->
-          <g v-else-if="mascot.mood === 'confused'">
-            <text x="72" y="21" fill="#38BDF8" font-size="16" font-weight="900" font-family="sans-serif">?</text>
-          </g>
-
-          <!-- Sleepy Animated Zzz -->
-          <g v-else-if="mascot.mood === 'sleepy'" class="cb-mascot-zzz">
-            <text x="68" y="18" fill="#94A3B8" font-size="11" font-weight="800" font-family="sans-serif">Z</text>
-            <text x="76" y="11" fill="#CBD5E1" font-size="8.2" font-weight="800" font-family="sans-serif">z</text>
-          </g>
-
-          <!-- Angry Red Vein Mark -->
-          <g v-else-if="mascot.mood === 'angry'" stroke="#EF4444" stroke-width="2.2" fill="none" stroke-linecap="round">
-            <path d="M70 11 L73.5 14.5 L70 18" />
-            <path d="M79 11 L75.5 14.5 L79 18" />
-          </g>
-
-          <!-- Dizzy Orbiting Stars -->
-          <g v-else-if="mascot.mood === 'dizzy'">
-            <circle cx="12" cy="14" r="2.4" fill="#FACC15" />
-            <circle cx="76" cy="13" r="2.4" fill="#F59E0B" />
-            <path d="M18 9 Q44 1 70 9" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="3.2 3.2" fill="none" />
-          </g>
-
-          <!-- Left Plush Cat Ear -->
-          <g :transform="leftEarTransform">
             <path
-              d="M21 28 C17 16, 19 8, 25 9 C30 10, 35 16, 36 22 Z"
-              fill="#FFFDF9"
-              stroke="#2D3342"
-              stroke-width="2"
-              stroke-linejoin="round"
-            />
-            <path d="M23.5 23 C21.5 16, 23 12.5, 25.8 13 C28.5 13.5, 31 17, 32 21 Z" fill="#FBCFE8" />
-          </g>
-
-          <!-- Right Plush Cat Ear -->
-          <g :transform="rightEarTransform">
-            <path
-              d="M67 28 C71 16, 69 8, 63 9 C58 10, 53 16, 52 22 Z"
-              fill="#FFFDF9"
-              stroke="#2D3342"
-              stroke-width="2"
-              stroke-linejoin="round"
-            />
-            <path d="M64.5 23 C66.5 16, 65 12.5, 62.2 13 C59.5 13.5, 57 17, 56 21 Z" fill="#FBCFE8" />
-          </g>
-
-          <!-- Round Cream-White Anthropomorphic Chibi Head -->
-          <ellipse cx="44" cy="40" rx="25.5" ry="22.5" fill="#FFFDF9" stroke="#2D3342" stroke-width="2.1" />
-
-          <!-- Soft Forehead Cat Stripes -->
-          <path d="M40.5 18.8 L40.5 23" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round" />
-          <path d="M44 18.2 L44 24" stroke="#94A3B8" stroke-width="2.2" stroke-linecap="round" />
-          <path d="M47.5 18.8 L47.5 23" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round" />
-
-          <!-- WCA Six-Color Mini Cube Hairpin Clip (perched cutely by right ear) -->
-          <g transform="translate(53.5 17) rotate(14 6 4)">
-            <rect x="0" y="0" width="13.5" height="8.6" rx="2.4" fill="#1E293B" stroke="#0F172A" stroke-width="0.9" />
-            <rect x="1.2" y="1.2" width="3.4" height="2.8" rx="0.6" fill="#FACC15" />
-            <rect x="5.1" y="1.2" width="3.4" height="2.8" rx="0.6" fill="#22C55E" />
-            <rect x="9.0" y="1.2" width="3.3" height="2.8" rx="0.6" fill="#F97316" />
-            <rect x="1.2" y="4.6" width="3.4" height="2.8" rx="0.6" fill="#EF4444" />
-            <rect x="5.1" y="4.6" width="3.4" height="2.8" rx="0.6" fill="#3B82F6" />
-            <rect x="9.0" y="4.6" width="3.3" height="2.8" rx="0.6" fill="#F8FAFC" />
-          </g>
-
-          <!-- Subtle Cute Cat Whiskers -->
-          <g stroke="#94A3B8" stroke-width="1.2" stroke-linecap="round" opacity="0.75">
-            <line x1="16" y1="43" x2="21.5" y2="43.8" />
-            <line x1="16.5" y1="46.8" x2="21.5" y2="46.2" />
-            <line x1="72" y1="43" x2="66.5" y2="43.8" />
-            <line x1="71.5" y1="46.8" x2="66.5" y2="46.2" />
-          </g>
-
-          <!-- Soft Rosy Blush Base -->
-          <ellipse cx="26.5" cy="46.2" rx="3.8" ry="2" fill="#FDA4AF" opacity="0.52" />
-          <ellipse cx="61.5" cy="46.2" rx="3.8" ry="2" fill="#FDA4AF" opacity="0.52" />
-
-          <!-- ===================== 14 HIGH-CONTRAST EXPRESSIVE FACES ===================== -->
-
-          <!-- 0. ZEN MEDITATION FACE (Serene closed eyes + peaceful smile) -->
-          <g v-if="mascot.idleAction === 'meditate'" fill="none" stroke-linecap="round">
-            <path d="M28 40 Q33.5 43.2 39 40" stroke="#1E293B" stroke-width="2.3" />
-            <path d="M49 40 Q54.5 43.2 60 40" stroke="#1E293B" stroke-width="2.3" />
-            <path d="M39.5 49.5 Q44 52.5 48.5 49.5" stroke="#2D3342" stroke-width="1.8" />
-          </g>
-
-          <!-- 0b. STRETCHING COMFY YAWN FACE -->
-          <g v-else-if="mascot.idleAction === 'stretch'" fill="none" stroke-linecap="round">
-            <path d="M28 40.5 Q33.5 35.5 39 40.5" stroke="#1E293B" stroke-width="2.4" />
-            <path d="M49 40.5 Q54.5 35.5 60 40.5" stroke="#1E293B" stroke-width="2.4" />
-            <ellipse cx="44" cy="50.5" rx="3.5" ry="4" fill="#FB7185" stroke="#2D3342" stroke-width="1.6" />
-          </g>
-
-          <!-- 1. DIZZY (@ @ spinning spirals) -->
-          <g v-else-if="mascot.mood === 'dizzy'" stroke="#D97706" stroke-width="2.1" fill="none" stroke-linecap="round">
-            <g class="cb-mascot-spin">
-              <path d="M33.5 39.5 m-4.6 0 a4.6 4.6 0 1 0 9.2 0 a3.1 3.1 0 1 0 -6.2 0 a1.6 1.6 0 1 0 3.2 0" />
-            </g>
-            <g class="cb-mascot-spin">
-              <path d="M54.5 39.5 m-4.6 0 a4.6 4.6 0 1 0 9.2 0 a3.1 3.1 0 1 0 -6.2 0 a1.6 1.6 0 1 0 3.2 0" />
-            </g>
-            <path d="M37 51.5 Q40.5 48.2 44 51.5 Q47.5 54.8 51 51.5" stroke="#2D3342" stroke-width="1.9" />
-          </g>
-
-          <!-- 2. SHY (> < + glowing blush + paws covering cheeks!) -->
-          <g v-else-if="mascot.mood === 'shy'">
-            <path d="M28.5 35.5 L35.5 39.5 L28.5 43.5" stroke="#EC4899" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M59.5 35.5 L52.5 39.5 L59.5 43.5" stroke="#EC4899" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-            <ellipse cx="27" cy="46.2" rx="4.8" ry="2.5" fill="#FB7185" opacity="0.82" />
-            <ellipse cx="61" cy="46.2" rx="4.8" ry="2.5" fill="#FB7185" opacity="0.82" />
-            <path d="M40.5 49.5 Q44 52 47.5 49.5" stroke="#2D3342" stroke-width="1.8" fill="none" stroke-linecap="round" />
-            <!-- Cute shy paws tucked up to cheeks -->
-            <circle cx="25" cy="54" r="5" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-            <circle cx="25" cy="54" r="1.7" fill="#FBCFE8" />
-            <circle cx="63" cy="54" r="5" fill="#FFFDF9" stroke="#2D3342" stroke-width="1.8" />
-            <circle cx="63" cy="54" r="1.7" fill="#FBCFE8" />
-          </g>
-
-          <!-- 3. LOVE (Heart eyes tracking cursor + bright blush) -->
-          <g v-else-if="mascot.mood === 'love'">
-            <g class="cb-mascot-eye-track" :transform="eyeTrackTransform">
-              <path
-                d="M38.2 37.5 C38.2 34.8 34.7 34.4 33.5 36.6 C32.3 34.4 28.8 34.8 28.8 37.5 C28.8 40.8 33.5 44.2 33.5 44.2 C33.5 44.2 38.2 40.8 38.2 37.5 Z"
-                fill="#F43F5E"
-              />
-              <path
-                d="M59.2 37.5 C59.2 34.8 55.7 34.4 54.5 36.6 C53.3 34.4 49.8 34.8 49.8 37.5 C49.8 40.8 54.5 44.2 54.5 44.2 C54.5 44.2 59.2 40.8 59.2 37.5 Z"
-                fill="#F43F5E"
-              />
-            </g>
-            <ellipse cx="26.5" cy="46.5" rx="4.5" ry="2.3" fill="#FB7185" opacity="0.78" />
-            <ellipse cx="61.5" cy="46.5" rx="4.5" ry="2.3" fill="#FB7185" opacity="0.78" />
-            <path d="M38.5 49.5 Q41.2 52.8 44 50 Q46.8 52.8 49.5 49.5" stroke="#2D3342" stroke-width="1.9" fill="none" stroke-linecap="round" />
-          </g>
-
-          <!-- 4. EXCITED (Golden 4-point star eyes + open joyful laugh) -->
-          <g v-else-if="mascot.mood === 'excited'">
-            <path d="M33.5 33 L35.2 37.6 L39.8 39.3 L35.2 41 L33.5 45.6 L31.8 41 L27.2 39.3 L31.8 37.6 Z" fill="#F59E0B" />
-            <path d="M54.5 33 L56.2 37.6 L60.8 39.3 L56.2 41 L54.5 45.6 L52.8 41 L48.2 39.3 L52.8 37.6 Z" fill="#F59E0B" />
-            <path d="M38 48.5 Q44 56 50 48.5 Z" fill="#FB7185" stroke="#2D3342" stroke-width="1.5" stroke-linejoin="round" />
-          </g>
-
-          <!-- 5. SURPRISED (Wide eyes + cursor-tracking pupils + O mouth) -->
-          <g v-else-if="mascot.mood === 'surprised'">
-            <circle cx="33.5" cy="39.5" r="6" fill="#FFFFFF" stroke="#2D3342" stroke-width="2" />
-            <circle cx="54.5" cy="39.5" r="6" fill="#FFFFFF" stroke="#2D3342" stroke-width="2" />
-            <g class="cb-mascot-eye-track" :transform="eyeTrackTransform">
-              <circle cx="33.5" cy="39.5" r="2.7" fill="#0F172A" />
-              <circle cx="54.5" cy="39.5" r="2.7" fill="#0F172A" />
-              <circle cx="32.4" cy="38.2" r="1.1" fill="#FFFFFF" />
-              <circle cx="53.4" cy="38.2" r="1.1" fill="#FFFFFF" />
-            </g>
-            <ellipse cx="44" cy="51.2" rx="3.2" ry="3.8" fill="#FB7185" stroke="#2D3342" stroke-width="1.8" />
-          </g>
-
-          <!-- 6. THINKING (Focused eyes + subtle brow + thinking dots) -->
-          <g v-else-if="mascot.mood === 'thinking'">
-            <line x1="28" y1="33.5" x2="38.5" y2="34.5" stroke="#334155" stroke-width="1.9" stroke-linecap="round" />
-            <line x1="49.5" y1="34.5" x2="60" y2="33.5" stroke="#334155" stroke-width="1.9" stroke-linecap="round" />
-            <rect x="28.5" y="37.5" width="10" height="4.8" rx="2.4" fill="#0EA5E9" />
-            <rect x="49.5" y="37.5" width="10" height="4.8" rx="2.4" fill="#0EA5E9" />
-            <circle cx="31.5" cy="39" r="1.1" fill="#FFFFFF" />
-            <circle cx="52.5" cy="39" r="1.1" fill="#FFFFFF" />
-            <path d="M40.5 50.5 L47.5 49.5" stroke="#2D3342" stroke-width="1.9" stroke-linecap="round" />
-          </g>
-
-          <!-- 7. CONFUSED (Asymmetric brows + mismatched cursor-tracking eyes + squiggle mouth) -->
-          <g v-else-if="mascot.mood === 'confused'">
-            <line x1="27.5" y1="33.5" x2="38" y2="35.5" stroke="#334155" stroke-width="2" stroke-linecap="round" />
-            <path d="M49.5 34 Q54.5 30 59.5 33.5" stroke="#334155" stroke-width="2" fill="none" stroke-linecap="round" />
-            <g class="cb-mascot-eye-track" :transform="eyeTrackTransform">
-              <circle cx="33.5" cy="40.5" r="3.4" fill="#1E293B" />
-              <circle cx="54.5" cy="40.2" r="4.8" fill="#1E293B" />
-              <circle cx="32.4" cy="39.3" r="1.2" fill="#FFFFFF" />
-              <circle cx="53.1" cy="38.6" r="1.5" fill="#FFFFFF" />
-            </g>
-            <path d="M38.5 50.5 Q41.5 48.2 44.2 50.5 Q47 52.8 49.8 50" stroke="#2D3342" stroke-width="1.9" fill="none" stroke-linecap="round" />
-          </g>
-
-          <!-- 8. SLEEPY (Droopy peaceful arcs + tiny breathing mouth) -->
-          <g v-else-if="mascot.mood === 'sleepy'" fill="none" stroke-linecap="round">
-            <path d="M28 40 Q33.5 44.2 39 40" stroke="#334155" stroke-width="2.4" />
-            <path d="M49 40 Q54.5 44.2 60 40" stroke="#334155" stroke-width="2.4" />
-            <ellipse cx="44" cy="50.5" rx="2.5" ry="2" fill="#FDA4AF" stroke="#2D3342" stroke-width="1.5" />
-          </g>
-
-          <!-- 9. ANGRY (Fierce V-brows + fiery cursor-tracking eyes + grumble mouth) -->
-          <g v-else-if="mascot.mood === 'angry'">
-            <g class="cb-mascot-eye-track" :transform="eyeTrackTransform">
-              <circle cx="33.5" cy="41.2" r="4.4" fill="#DC2626" />
-              <circle cx="54.5" cy="41.2" r="4.4" fill="#DC2626" />
-              <circle cx="33.5" cy="41.2" r="1.8" fill="#FEF08A" />
-              <circle cx="54.5" cy="41.2" r="1.8" fill="#FEF08A" />
-            </g>
-            <line x1="27" y1="33.8" x2="39" y2="38" stroke="#1E293B" stroke-width="2.6" stroke-linecap="round" />
-            <line x1="61" y1="33.8" x2="49" y2="38" stroke="#1E293B" stroke-width="2.6" stroke-linecap="round" />
-            <path d="M38.5 52.2 Q44 48 49.5 52.2" stroke="#2D3342" stroke-width="2.1" fill="none" stroke-linecap="round" />
-          </g>
-
-          <!-- 10. SAD (Worried brows + watery cursor-tracking eyes + animated tear) -->
-          <g v-else-if="mascot.mood === 'sad'">
-            <line x1="27.5" y1="36.2" x2="37.5" y2="33" stroke="#334155" stroke-width="2" stroke-linecap="round" />
-            <line x1="60.5" y1="36.2" x2="50.5" y2="33" stroke="#334155" stroke-width="2" stroke-linecap="round" />
-            <g class="cb-mascot-eye-track" :transform="eyeTrackTransform">
-              <circle cx="33.5" cy="40.8" r="4.8" fill="#2563EB" />
-              <circle cx="54.5" cy="40.8" r="4.8" fill="#2563EB" />
-              <circle cx="32.2" cy="39" r="1.7" fill="#FFFFFF" />
-              <circle cx="53.2" cy="39" r="1.7" fill="#FFFFFF" />
-              <circle cx="35.3" cy="42.6" r="0.9" fill="#DBEAFE" />
-              <circle cx="56.3" cy="42.6" r="0.9" fill="#DBEAFE" />
-            </g>
-            <path d="M30.5 46 Q28.8 49.2 30.5 50.8 Q32.2 49.2 30.5 46 Z" fill="#38BDF8" class="cb-mascot-tear" />
-            <path d="M39 51.8 Q44 48.5 49 51.8" stroke="#2D3342" stroke-width="1.9" fill="none" stroke-linecap="round" />
-          </g>
-
-          <!-- 11. COOL (Sleek dark-violet shades + confident smirk) -->
-          <g v-else-if="mascot.mood === 'cool'">
-            <rect x="25.5" y="34.5" width="16" height="9.8" rx="3" fill="#0F172A" stroke="#7C3AED" stroke-width="1.6" />
-            <rect x="46.5" y="34.5" width="16" height="9.8" rx="3" fill="#0F172A" stroke="#7C3AED" stroke-width="1.6" />
-            <line x1="41.5" y1="38.5" x2="46.5" y2="38.5" stroke="#7C3AED" stroke-width="2" />
-            <line x1="28.5" y1="42" x2="34.5" y2="36.2" stroke="#38BDF8" stroke-width="1.8" opacity="0.9" />
-            <line x1="49.5" y1="42" x2="55.5" y2="36.2" stroke="#38BDF8" stroke-width="1.8" opacity="0.9" />
-            <path d="M39.5 50.2 Q45 52.5 50.5 48.5" stroke="#2D3342" stroke-width="2" fill="none" stroke-linecap="round" />
-          </g>
-
-          <!-- 12 & 13. HAPPY / CELEBRATE (^ ^ joyful arcs + cute cat smile / open laugh) -->
-          <g v-else-if="mascot.mood === 'happy' || mascot.mood === 'celebrate'" fill="none" stroke-linecap="round">
-            <path
-              d="M28 41 Q33.5 34 39 41"
-              :stroke="mascot.mood === 'celebrate' ? '#D97706' : '#0F172A'"
-              stroke-width="2.7"
-            />
-            <path
-              d="M49 41 Q54.5 34 60 41"
-              :stroke="mascot.mood === 'celebrate' ? '#D97706' : '#0F172A'"
-              stroke-width="2.7"
-            />
-            <path
-              v-if="mascot.mood === 'celebrate'"
-              d="M38 48 Q44 55.5 50 48 Z"
+              d="M23 22 C23 19.8 20.2 19.4 19.3 21.2 C18.4 19.4 15.6 19.8 15.6 22 C15.6 24.4 19.3 27 19.3 27 C19.3 27 23 24.4 23 22 Z"
               fill="#FB7185"
-              stroke="#2D3342"
-              stroke-width="1.5"
             />
-            <path v-else d="M38.5 48.8 Q41.3 52 44 49.4 Q46.7 52 49.5 48.8" stroke="#2D3342" stroke-width="2" />
           </g>
+        </g>
 
-          <!-- 14. IDLE (Vivid Anime Cat Eyes with 1.25x Parallax Pupil + Dual Catchlights + Natural Blink + Cute ω Smile) -->
-          <g v-else>
-            <template v-if="isBlinking">
-              <path d="M28 40 Q33.5 42.5 39 40" stroke="#1E293B" stroke-width="2.4" fill="none" stroke-linecap="round" />
-              <path d="M49 40 Q54.5 42.5 60 40" stroke="#1E293B" stroke-width="2.4" fill="none" stroke-linecap="round" />
-            </template>
-            <template v-else>
-              <!-- Crisp White Sclera Socket -->
-              <ellipse cx="33.5" cy="40" rx="6.6" ry="6.8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-              <ellipse cx="54.5" cy="40" rx="6.6" ry="6.8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+        <!-- 4. HAPPY: Cheerful Floating Note & Sparkle -->
+        <g v-else-if="mascot.mood === 'happy'">
+          <path d="M92 22 L92 12 L100 10 L100 19" fill="none" stroke="#F472B6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="90" cy="22.5" r="2.4" fill="#F472B6" />
+          <circle cx="98" cy="19.5" r="2.4" fill="#F472B6" />
+          <path d="M19 16 L20.4 19.5 L23.9 20.9 L20.4 22.3 L19 25.8 L17.6 22.3 L14.1 20.9 L17.6 19.5 Z" fill="#FACC15" />
+        </g>
 
-              <!-- Outer Deep-Navy + Sky-Blue Anime Iris (tracks cursor up to ±5px) -->
-              <g class="cb-mascot-eye-track" :transform="eyeTrackTransform">
-                <circle cx="33.5" cy="40" :r="4.7 * pupilScale" fill="#1E293B" />
-                <circle cx="54.5" cy="40" :r="4.7 * pupilScale" fill="#1E293B" />
-                <path
-                  d="M30.1 41.8 A3.8 3.8 0 0 0 36.9 41.8"
-                  fill="none"
-                  stroke="#38BDF8"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                />
-                <path
-                  d="M51.1 41.8 A3.8 3.8 0 0 0 57.9 41.8"
-                  fill="none"
-                  stroke="#38BDF8"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                />
-              </g>
+        <!-- 5. SURPRISED: Crisp Exclamation Pop -->
+        <g v-else-if="mascot.mood === 'surprised'">
+          <rect x="92" y="8" width="4.4" height="12.5" rx="2.2" fill="#FACC15" stroke="#5A371E" stroke-width="0.9" />
+          <circle cx="94.2" cy="24.8" r="2.4" fill="#FACC15" stroke="#5A371E" stroke-width="0.9" />
+        </g>
 
-              <!-- Inner Core Pupil + Dual Anime Specular Catchlights (1.25x parallax!) -->
-              <g class="cb-mascot-eye-track" :transform="innerPupilTransform">
-                <circle cx="33.5" cy="40" :r="2.1 * pupilScale" fill="#020617" />
-                <circle cx="54.5" cy="40" :r="2.1 * pupilScale" fill="#020617" />
-                <circle cx="31.8" cy="38.1" r="1.65" fill="#FFFFFF" />
-                <circle cx="52.8" cy="38.1" r="1.65" fill="#FFFFFF" />
-                <circle cx="35.1" cy="41.8" r="0.75" fill="#E0F2FE" />
-                <circle cx="56.1" cy="41.8" r="0.75" fill="#E0F2FE" />
-              </g>
-            </template>
-            <!-- Cute Pink Cat Nose + :3 (ω) Smile -->
-            <polygon points="44,47.5 42.3,45.8 45.7,45.8" fill="#FB7185" />
-            <path d="M39.2 49.4 Q41.6 51.8 44 49.2 Q46.4 51.8 48.8 49.4" stroke="#2D3342" stroke-width="1.7" fill="none" stroke-linecap="round" />
+        <!-- 6. CONFUSED: Tilted Sky-Blue Question Mark -->
+        <g v-else-if="mascot.mood === 'confused'">
+          <text x="89" y="25" fill="#38BDF8" stroke="#0F172A" stroke-width="0.7" font-size="20" font-weight="900" font-family="sans-serif">?</text>
+        </g>
+
+        <!-- 7. THINKING: Floating Thought Bubble Dots -->
+        <g v-else-if="mascot.mood === 'thinking'">
+          <circle cx="88" cy="26" r="2.1" fill="#38BDF8" opacity="0.75" />
+          <circle cx="94" cy="19" r="3" fill="#38BDF8" opacity="0.88" />
+          <rect x="92" y="4" width="19" height="12" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="1.4" />
+          <circle cx="97.5" cy="10" r="1.4" fill="#38BDF8" />
+          <circle cx="101.5" cy="10" r="1.4" fill="#FACC15" />
+          <circle cx="105.5" cy="10" r="1.4" fill="#22C55E" />
+        </g>
+
+        <!-- 8. SLEEPY / NAP: Floating Animated Zzz Bubbles -->
+        <g v-else-if="mascot.mood === 'sleepy' || mascot.idleAction === 'nap'" class="cb-mascot-zzz">
+          <text x="85" y="24" fill="#94A3B8" font-size="13" font-weight="900" font-family="sans-serif">Z</text>
+          <text x="95" y="15" fill="#CBD5E1" font-size="9.5" font-weight="800" font-family="sans-serif">z</text>
+        </g>
+
+        <!-- 9. ANGRY: Classic Red Anime Anger Mark + Steam -->
+        <g v-else-if="mascot.mood === 'angry'">
+          <g stroke="#EF4444" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M87 12 L91.5 16.5 L87 21" />
+            <path d="M98 12 L93.5 16.5 L98 21" />
           </g>
+          <circle cx="18" cy="24" r="3.4" fill="#FCA5A5" opacity="0.72" />
+          <circle cx="13" cy="18" r="2.2" fill="#FECACA" opacity="0.78" />
+        </g>
+
+        <!-- 10. SAD: Shimmering Animated Teardrop beneath Eye -->
+        <g v-else-if="mascot.mood === 'sad'">
+          <path d="M47 52 Q44.8 56.5 47 58.6 Q49.2 56.5 47 52 Z" fill="#38BDF8" class="cb-mascot-tear" />
+          <path d="M93 13 Q90.6 17.6 93 19.8 Q95.4 17.6 93 13 Z" fill="#60A5FA" opacity="0.85" />
+        </g>
+
+        <!-- 11. COOL: Sleek Dark-Violet Sunglasses centered cleanly over her eyes -->
+        <g v-else-if="mascot.mood === 'cool'" transform="rotate(1 59 44)">
+          <rect x="42.4" y="40.0" width="14.6" height="8.8" rx="2.8" fill="#0F172A" stroke="#8B5CF6" stroke-width="1.5" />
+          <rect x="61.2" y="40.0" width="14.6" height="8.8" rx="2.8" fill="#0F172A" stroke="#8B5CF6" stroke-width="1.5" />
+          <line x1="57.0" y1="43.8" x2="61.2" y2="43.8" stroke="#8B5CF6" stroke-width="1.9" />
+          <line x1="45.2" y1="47.0" x2="50.8" y2="41.8" stroke="#38BDF8" stroke-width="1.7" opacity="0.92" stroke-linecap="round" />
+          <line x1="64.0" y1="47.0" x2="69.6" y2="41.8" stroke="#38BDF8" stroke-width="1.7" opacity="0.92" stroke-linecap="round" />
+        </g>
+
+        <!-- 12. DIZZY: Orbiting Golden Stars & Halo above Tiger Hat -->
+        <g v-else-if="mascot.mood === 'dizzy'">
+          <ellipse cx="61" cy="7" rx="28" ry="5.5" fill="none" stroke="#F59E0B" stroke-width="1.6" stroke-dasharray="4 4" />
+          <g class="cb-mascot-spin">
+            <path d="M35 3 L36.4 6.2 L39.6 7.6 L36.4 9 L35 12.2 L33.6 9 L30.4 7.6 L33.6 6.2 Z" fill="#FACC15" />
+          </g>
+          <g class="cb-mascot-spin">
+            <path d="M88 3 L89.4 6.2 L92.6 7.6 L89.4 9 L88 12.2 L86.6 9 L83.4 7.6 L86.6 6.2 Z" fill="#F59E0B" />
+          </g>
+        </g>
+
+        <!-- 13. SHY: Extra Rosy Blush Stripes + Cute Sweat Drop -->
+        <g v-else-if="mascot.mood === 'shy'">
+          <ellipse cx="44" cy="54" rx="6" ry="3" fill="#FB7185" opacity="0.52" />
+          <ellipse cx="77" cy="52" rx="6" ry="3" fill="#FB7185" opacity="0.52" />
+          <g stroke="#F43F5E" stroke-width="1.2" stroke-linecap="round" opacity="0.72">
+            <line x1="41" y1="55.5" x2="43" y2="52.5" />
+            <line x1="44.5" y1="55.5" x2="46.5" y2="52.5" />
+            <line x1="74" y1="53.5" x2="76" y2="50.5" />
+            <line x1="77.5" y1="53.5" x2="79.5" y2="50.5" />
+          </g>
+          <path d="M89 27 Q87 30.8 89 32.8 Q91 30.8 89 27 Z" fill="#38BDF8" opacity="0.85" />
         </g>
       </svg>
     </button>

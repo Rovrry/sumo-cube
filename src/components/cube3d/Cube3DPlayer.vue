@@ -29,6 +29,7 @@ import {
   type ProjectedReferenceBadge3D
 } from '@/core/cube3dEngine'
 import { drawMaglevCube3D, type MaglevFocusKind } from '@/core/maglevCubeRenderer'
+import GlassLens from '@/components/common/GlassLens.vue'
 import { getStageGoalMeta, type CubeStageMask } from '@/core/cubeStageMask'
 import {
   quatApplyScreenTrackballDrag,
@@ -854,7 +855,19 @@ defineExpose({
           {{ startFromSolved ? '还原态起步' : '待复原起步' }}
         </button>
 
-        <div class="flex items-center gap-0.5 rounded-md border p-0.5" style="border-color: var(--border-subtle)">
+        <div
+          role="radiogroup"
+          aria-orientation="horizontal"
+          aria-label="3D 舞台尺寸"
+          data-glass-host=""
+          class="flex items-center gap-0.5 rounded-md border p-0.5"
+          style="border-color: var(--border-subtle); background: var(--bg-surface-muted); --cb-segmented-inactive-color: var(--text-muted)"
+        >
+          <GlassLens
+            :value="settings.cube3dStageSize"
+            orientation="horizontal"
+            :disabled="settings.themeTransitionStyle === 'classic'"
+          />
           <button
             v-for="sz in [
               { id: 'sm', label: '小' },
@@ -864,15 +877,23 @@ defineExpose({
             :key="sz.id"
             :data-testid="`cube3d-stage-${sz.id}`"
             type="button"
-            class="rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+            role="radio"
+            :aria-checked="settings.cube3dStageSize === sz.id"
+            class="relative cursor-pointer select-none rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors"
             :style="
               settings.cube3dStageSize === sz.id
-                ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)' }
+                ? { color: 'var(--accent)', fontWeight: 600 }
                 : { color: 'var(--text-muted)' }
             "
             @click="settings.setCube3dStageSize(sz.id as Cube3dStageSize)"
           >
-            {{ sz.label }}
+            <span
+              v-if="settings.cube3dStageSize === sz.id"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded"
+            />
+            <span class="relative z-20">{{ sz.label }}</span>
           </button>
         </div>
       </div>
@@ -1107,21 +1128,41 @@ defineExpose({
         <!-- Speed Controls -->
         <div class="flex items-center gap-1.5">
           <span class="text-[11px]" style="color: var(--text-muted)">速度</span>
-          <div class="flex items-center gap-0.5 rounded-lg border p-0.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            aria-label="3D 播放速度"
+            data-glass-host=""
+            class="flex items-center gap-0.5 rounded-lg border p-0.5"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
+          >
+            <GlassLens
+              :value="SPEED_PRESETS.find((sp) => Math.abs(settings.cube3dSpeed - sp) < 0.05) ?? null"
+              orientation="horizontal"
+              :disabled="settings.themeTransitionStyle === 'classic'"
+            />
             <button
               v-for="sp in SPEED_PRESETS"
               :key="sp"
               :data-testid="`cube3d-speed-${sp}`"
               type="button"
-              class="rounded px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors"
+              role="radio"
+              :aria-checked="Math.abs(settings.cube3dSpeed - sp) < 0.05"
+              class="relative cursor-pointer select-none rounded px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors"
               :style="
                 Math.abs(settings.cube3dSpeed - sp) < 0.05
-                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)' }
+                  ? { color: 'var(--accent)', fontWeight: 600 }
                   : { color: 'var(--text-secondary)' }
               "
               @click="settings.setCube3dSpeed(sp)"
             >
-              {{ sp }}x
+              <span
+                v-if="Math.abs(settings.cube3dSpeed - sp) < 0.05"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded"
+              />
+              <span class="relative z-20">{{ sp }}x</span>
             </button>
           </div>
         </div>

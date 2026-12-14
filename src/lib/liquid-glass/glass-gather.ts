@@ -337,7 +337,7 @@ function play(
   const w = right - left
   const h = bottom - top
   if (w < 8 || h < 8) return null
-  const dpr = Math.min(2, devicePixelRatio || 1)
+  const dpr = Math.min(1, devicePixelRatio || 1, Math.sqrt(1_150_000 / Math.max(1, w * h)))
 
   // The page takes over from where the last gather had it.
   const from = running?.gather ?? 0

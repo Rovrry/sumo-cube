@@ -10,8 +10,9 @@ release/
 *.AppImage
 *.tar.gz
 
-# Superpowers scratch ledger
+# Superpowers scratch ledger & internal development docs
 .superpowers/
+docs/
 
 # Logs & OS junk
 *.log

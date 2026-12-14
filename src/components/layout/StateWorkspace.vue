@@ -17,6 +17,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
+import GlassLens from '@/components/common/GlassLens.vue'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
@@ -106,7 +107,6 @@ const newStateDesc = ref('')
 
 const showBatchSetModal = ref(false)
 const targetBatchSetId = ref<number | null>(null)
-const dragStateId = ref<number | null>(null)
 
 const currentModule = computed(() =>
   library.modules.find((m) => m.id === library.selectedModuleId) ?? null
@@ -135,7 +135,7 @@ const rawStates = computed(() =>
 
 const filteredStates = computed(() => {
   const q = keyword.value.trim().toLowerCase()
-  return rawStates.value.filter((st) => {
+  const matched = rawStates.value.filter((st) => {
     const mastered = st.id !== undefined && library.isStateMastered(st.id)
     if (filterMode.value === 'mastered' && !mastered) return false
     if (filterMode.value === 'unmastered' && mastered) return false
@@ -146,7 +146,20 @@ const filteredStates = computed(() => {
     const forms = library.getFormulasByState(st.id!)
     return forms.some((f) => f.formatted.toLowerCase().includes(q))
   })
+  // Automatically place mastered cases after unmastered cases while preserving relative order inside each group
+  const unmasteredList: typeof matched = []
+  const masteredList: typeof matched = []
+  for (const st of matched) {
+    if (st.id !== undefined && library.isStateMastered(st.id)) {
+      masteredList.push(st)
+    } else {
+      unmasteredList.push(st)
+    }
+  }
+  return [...unmasteredList, ...masteredList]
 })
+
+const filteredOrderKey = computed(() => filteredStates.value.map((s) => s.id ?? '').join(','))
 
 function handleCardClick(stateId: number) {
   if (multiSelect.value) {
@@ -212,23 +225,6 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
   selectedIds.value = []
   ui.notify(permanent ? '已批量删除状态' : '已批量移出当前状态集', 'success')
 }
-
-function handleDragStart(stateId: number) {
-  if (filterMode.value !== 'all' || keyword.value.trim()) return
-  dragStateId.value = stateId
-}
-
-async function handleDrop(targetStateId: number) {
-  if (!library.selectedSetId || dragStateId.value === null || dragStateId.value === targetStateId) return
-  const ids = rawStates.value.map((s) => s.id!).filter(Boolean)
-  const fromIdx = ids.indexOf(dragStateId.value)
-  const toIdx = ids.indexOf(targetStateId)
-  if (fromIdx < 0 || toIdx < 0) return
-  ids.splice(fromIdx, 1)
-  ids.splice(toIdx, 0, dragStateId.value)
-  dragStateId.value = null
-  await library.reorderStatesInSet(library.selectedSetId, ids)
-}
 </script>
 
 <template>
@@ -277,7 +273,15 @@ async function handleDrop(targetStateId: number) {
 
       <!-- Filter & View Row -->
       <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div class="cb-segmented flex items-center gap-0.5">
+        <div
+          role="radiogroup"
+          aria-orientation="horizontal"
+          :aria-label="isEn ? 'Filter Status' : '公式掌握状态筛选'"
+          data-glass-host=""
+          class="cb-segmented flex items-center gap-0.5"
+          style="--cb-segmented-inactive-color: var(--text-muted)"
+        >
+          <GlassLens :value="filterMode" orientation="horizontal" :disabled="settings.themeTransitionStyle === 'classic'" />
           <button
             v-for="tab in [
               { id: 'all', label: t('common.all') },
@@ -286,12 +290,19 @@ async function handleDrop(targetStateId: number) {
             ]"
             :key="tab.id"
             type="button"
-            class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="filterMode === tab.id ? 'cb-glass-active-tab' : ''"
-            :style="filterMode === tab.id ? undefined : { color: 'var(--text-muted)' }"
+            role="radio"
+            :aria-checked="filterMode === tab.id"
+            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+            :style="filterMode === tab.id ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
             @click="filterMode = tab.id as 'all' | 'mastered' | 'unmastered'"
           >
-            {{ tab.label }}
+            <span
+              v-if="filterMode === tab.id"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+            />
+            <span class="relative z-20">{{ tab.label }}</span>
           </button>
         </div>
 
@@ -307,43 +318,85 @@ async function handleDrop(targetStateId: number) {
             />
           </div>
 
-          <div class="cb-segmented flex items-center gap-0.5" :title="isEn ? 'Case Card Display Size' : '调整公式卡片与图例大小'">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="isEn ? 'Case Card Display Size' : '调整公式卡片与图例大小'"
+            data-glass-host=""
+            class="cb-segmented flex items-center gap-0.5"
+            style="--cb-segmented-inactive-color: var(--text-muted)"
+            :title="isEn ? 'Case Card Display Size' : '调整公式卡片与图例大小'"
+          >
+            <GlassLens
+              :value="settings.caseCardScale"
+              orientation="horizontal"
+              :disabled="settings.themeTransitionStyle === 'classic'"
+            />
             <button
               v-for="opt in CARD_SCALE_OPTIONS"
               :key="opt.id"
               type="button"
+              role="radio"
+              :aria-checked="settings.caseCardScale === opt.id"
               :data-testid="`card-scale-${opt.id}`"
-              class="rounded-[6px] px-2 py-1 text-[11px] font-medium transition-colors"
-              :class="settings.caseCardScale === opt.id ? 'cb-glass-active-tab' : ''"
-              :style="settings.caseCardScale === opt.id ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
+              class="relative cursor-pointer select-none rounded-[6px] px-2 py-1 text-[11px] font-medium transition-colors"
+              :style="settings.caseCardScale === opt.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
               @click="settings.setCaseCardScale(opt.id)"
             >
-              {{ isEn ? opt.labelEn : opt.label }}
+              <span
+                v-if="settings.caseCardScale === opt.id"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[6px]"
+              />
+              <span class="relative z-20">{{ isEn ? opt.labelEn : opt.label }}</span>
             </button>
           </div>
 
-          <div class="cb-segmented flex">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="isEn ? 'Layout View Mode' : '公式列表视图模式'"
+            data-glass-host=""
+            class="cb-segmented flex"
+            style="--cb-segmented-inactive-color: var(--text-muted)"
+          >
+            <GlassLens :value="viewMode" orientation="horizontal" :disabled="settings.themeTransitionStyle === 'classic'" />
             <button
               type="button"
+              role="radio"
+              :aria-checked="viewMode === 'grid'"
               :aria-label="isEn ? 'Grid View' : '网格卡片视图'"
-              class="flex h-6 w-6 items-center justify-center rounded-[6px]"
-              :class="viewMode === 'grid' ? 'cb-glass-active-tab' : ''"
+              class="relative flex h-6 w-6 cursor-pointer select-none items-center justify-center rounded-[6px]"
               :style="viewMode === 'grid' ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
               :title="isEn ? 'Grid View' : '网格卡片视图'"
               @click="viewMode = 'grid'"
             >
-              <Grid class="h-3.5 w-3.5" />
+              <span
+                v-if="viewMode === 'grid'"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[6px]"
+              />
+              <Grid class="relative z-20 h-3.5 w-3.5" />
             </button>
             <button
               type="button"
+              role="radio"
+              :aria-checked="viewMode === 'list'"
               :aria-label="isEn ? 'List View' : '列表视图'"
-              class="flex h-6 w-6 items-center justify-center rounded-[6px]"
-              :class="viewMode === 'list' ? 'cb-glass-active-tab' : ''"
+              class="relative flex h-6 w-6 cursor-pointer select-none items-center justify-center rounded-[6px]"
               :style="viewMode === 'list' ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }"
               :title="isEn ? 'List View' : '列表视图'"
               @click="viewMode = 'list'"
             >
-              <List class="h-3.5 w-3.5" />
+              <span
+                v-if="viewMode === 'list'"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[6px]"
+              />
+              <List class="relative z-20 h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -402,28 +455,45 @@ async function handleDrop(targetStateId: number) {
 
       <div
         v-else-if="viewMode === 'grid'"
+        role="radiogroup"
+        :aria-label="isEn ? 'Formula Cases' : '公式状态卡片'"
+        data-glass-host=""
         data-testid="state-cards-grid"
         class="grid"
         :class="gridLayoutClass"
+        style="--cb-segmented-inactive-color: var(--text-primary)"
       >
+        <GlassLens
+          :value="multiSelect ? null : library.selectedStateId"
+          orientation="grid"
+          :drag-select="true"
+          :layout-key="filteredOrderKey"
+          :disabled="settings.themeTransitionStyle === 'classic' || multiSelect"
+        />
         <div
           v-for="st in filteredStates"
           :key="st.id"
-          draggable="true"
+          role="radio"
+          :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-card"
-          class="cb-surface cb-card-interactive group relative cursor-pointer rounded-2xl border"
+          class="cb-surface cb-card-interactive group relative cursor-pointer select-none rounded-2xl border"
           :class="cardStylePreset.pad"
           :data-selected="
             (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
               ? 'true'
               : 'false'
           "
+          :data-mastered="library.isStateMastered(st.id!) ? 'true' : 'false'"
           @click="handleCardClick(st.id!)"
-          @dragstart="handleDragStart(st.id!)"
-          @dragover.prevent
-          @drop.prevent="handleDrop(st.id!)"
         >
-          <div class="flex items-start" :class="cardStylePreset.gap">
+          <span
+            v-if="!multiSelect && library.selectedStateId === st.id"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="pointer-events-none absolute inset-0 rounded-2xl"
+            style="background: var(--bg-surface)"
+          />
+          <div class="relative z-10 flex items-start" :class="cardStylePreset.gap">
             <div
               data-testid="state-card-legend"
               class="shrink-0 overflow-hidden rounded-xl border"
@@ -475,31 +545,53 @@ async function handleDrop(targetStateId: number) {
         </div>
       </div>
 
-      <div v-else class="space-y-2.5">
+      <div
+        v-else
+        role="radiogroup"
+        aria-orientation="vertical"
+        :aria-label="isEn ? 'Formula Cases' : '公式状态列表'"
+        data-glass-host=""
+        data-testid="state-cards-list"
+        class="space-y-2.5"
+        style="--cb-segmented-inactive-color: var(--text-primary)"
+      >
+        <GlassLens
+          :value="multiSelect ? null : library.selectedStateId"
+          orientation="grid"
+          :drag-select="true"
+          :layout-key="filteredOrderKey"
+          :disabled="settings.themeTransitionStyle === 'classic' || multiSelect"
+        />
         <div
           v-for="st in filteredStates"
           :key="st.id"
-          draggable="true"
+          role="radio"
+          :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-list-row"
-          class="cb-surface cb-card-interactive flex cursor-pointer items-center gap-3.5 rounded-2xl border px-3.5 py-3 transition-all"
+          class="cb-surface cb-card-interactive relative flex cursor-pointer select-none items-center gap-3.5 rounded-2xl border px-3.5 py-3 transition-all"
           :data-selected="
             (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
               ? 'true'
               : 'false'
           "
+          :data-mastered="library.isStateMastered(st.id!) ? 'true' : 'false'"
           @click="handleCardClick(st.id!)"
-          @dragstart="handleDragStart(st.id!)"
-          @dragover.prevent
-          @drop.prevent="handleDrop(st.id!)"
         >
+          <span
+            v-if="!multiSelect && library.selectedStateId === st.id"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="pointer-events-none absolute inset-0 rounded-2xl"
+            style="background: var(--bg-surface)"
+          />
           <div
-            class="shrink-0 overflow-hidden rounded-xl border"
+            class="relative z-10 shrink-0 overflow-hidden rounded-xl border"
             :class="cardStylePreset.listIcon"
             style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
           >
             <SafeSvgViewer :image="st.image" :image-type="st.imageType" :alt="st.name" />
           </div>
-          <div class="min-w-0 flex-1">
+          <div class="relative z-10 min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <span
                 class="rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold"

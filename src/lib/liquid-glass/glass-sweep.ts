@@ -216,7 +216,11 @@ html[data-sweep] [data-glass-gather] { view-transition-name: sweep-lean !importa
 html[data-sweep] [data-sweep-band] { view-transition-name: sweep-band !important; }
 html[data-sweep] [data-sweep-kept] { view-transition-name: sweep-keep !important; }
 @keyframes sweep-hold { from { opacity: 1; } to { opacity: 1; } }
-html[data-sweep]::view-transition { pointer-events: none; }
+html[data-sweep]::view-transition,
+html[data-sweep]::view-transition-group(*),
+html[data-sweep]::view-transition-image-pair(*),
+html[data-sweep]::view-transition-old(*),
+html[data-sweep]::view-transition-new(*) { pointer-events: none !important; }
 html[data-sweep]::view-transition-group(*) { animation: sweep-hold 86400s linear both; }
 html[data-sweep]::view-transition-image-pair(*) { isolation: auto; }
 html[data-sweep]::view-transition-old(*),
@@ -518,6 +522,35 @@ function past(walk: TreeWalker) {
   } while (walk.parentNode())
   return null
 }
+function fastUnname(marked: Set<Element>) {
+  for (const el of document.querySelectorAll('[style*="view-transition-name"]')) {
+    if (!marked.has(el) && !el.hasAttribute('data-glass-gather') && !el.hasAttribute('data-sweep-band')) {
+      el.setAttribute('data-sweep-unnamed', '')
+      marked.add(el)
+    }
+  }
+}
+function hitInsideRect(el: Element, x: number, y: number): boolean {
+  const r = el.getBoundingClientRect()
+  return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+}
+function findInterruptTarget(event: Event, keep?: Element): HTMLElement | null {
+  if (!(event instanceof PointerEvent) || event.type !== 'pointerdown') return null
+  const target = event.target
+  if (target instanceof Node) {
+    if (keep instanceof HTMLElement && keep.contains(target)) return keep
+    const viaAncestor = target instanceof Element ? target.closest<HTMLElement>('[data-sweep-interrupt]') : null
+    if (viaAncestor) return viaAncestor
+  }
+  // During an active ViewTransition, Chromium reports event.target as documentElement; hit-test by coordinates.
+  if (keep instanceof HTMLElement && keep.isConnected && hitInsideRect(keep, event.clientX, event.clientY)) {
+    return keep
+  }
+  for (const candidate of document.querySelectorAll<HTMLElement>('[data-sweep-interrupt]')) {
+    if (hitInsideRect(candidate, event.clientX, event.clientY)) return candidate
+  }
+  return null
+}
 function rename(marked: Set<Element>) {
   for (const el of marked) el.removeAttribute('data-sweep-unnamed')
   marked.clear()
@@ -548,10 +581,23 @@ function rename(marked: Set<Element>) {
 type Wave = { canvas: HTMLCanvasElement; renderer: WaveRenderer; pictures: [HTMLCanvasElement, HTMLCanvasElement]; cut: [CSSStyleRule, CSSStyleRule] | null }
 let wave: Wave | null | undefined
 
+type WaveScreenCache = {
+  contentKey: string
+  revealedKey: string
+  pw: number
+  ph: number
+  flipX: boolean
+  flipY: boolean
+  at: number
+}
+/** Short-lived GPU texture pair cache so rapid Light ↔ Dark reversals reuse blurred GPU screens in O(1). */
+const SCREEN_CACHE_TTL_MS = 4000
+let waveScreenCache: WaveScreenCache | null = null
+
 /** The screen the wave was tuned on: a point is as many CSS px as this screen is larger. */
 const PHONE = 393 * 852
-/** The most pixels a picture of the page is taken at. */
-const MOST = 9_000_000
+/** The most pixels a picture of the page is taken at (capped for silky 60fps on Linux iGPUs; crisp UI is owned by native View Transitions). */
+const MOST = 1_150_000
 /**
  * The wave gathers first, as his does (`anticipation`): the page is drawn towards where it will
  * leave from (what was pressed, for a ring; an edge of the screen, where light gathers and
@@ -585,6 +631,7 @@ function waveOf(): Wave | null {
   canvas.addEventListener('webglcontextlost', () => {
     canvas.remove()
     for (const p of made.pictures) p.remove()
+    waveScreenCache = null
     wave = undefined
   })
   bringCss()
@@ -645,7 +692,7 @@ function onLight(css: string): boolean {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) > 0.3
 }
 
-type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' | 'change'> & {
+type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' | 'change' | 'interruptible' | 'immediate' | 'skipUnname' | 'cacheKey'> & {
   point: { x: number; y: number }
   S: typeof SWEEP
   from: SweepFrom
@@ -656,12 +703,16 @@ type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' 
 }
 
 /** The page turns behind the wave: the lean and the blow are the band's own, to the number; what crosses the screen after them is the wave. */
-function turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors, taken, engine, w }: WaveTurn) {
+function turnBehindWave({ point, keep, under, span, above, work, change, interruptible, immediate, skipUnname, cacheKey, S, from, colors, taken, engine, w }: WaveTurn) {
+  const mySeq = ++sweepSeq
+  let finished = false
+  let settled = false
   playing = true
-  // What was pressed takes no second press until the page has turned. (It gets the focus back if it had it.)
-  const pressed = keep instanceof HTMLElement ? keep : null
+  // Non-interruptible triggers lock against double-submit; interruptible toggles stay live for rapid reversal.
+  const pressed = !interruptible && keep instanceof HTMLElement ? keep : null
   const focused = pressed?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
   if (pressed) pressed.inert = true
+  const runUnname = skipUnname ? fastUnname : unname
   const giveBack = () => {
     if (!pressed || !pressed.inert) return
     pressed.inert = false
@@ -730,8 +781,9 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
   }
   const src: Rect = { x: css.x / k, y: css.y / k, w: css.w / k, h: css.h / k }
 
-  // The pictures the lens reads: the viewport, as the page is in it now.
-  const bs = Math.min(2, devicePixelRatio || 1, Math.sqrt(MOST / (W * H)))
+  // The pictures the lens reads: capped to <=1x CSS resolution & MOST pixels so iGPUs stay locked 60fps
+  // while native View Transitions keep the static UI ahead and behind the wave at full Retina sharpness.
+  const bs = Math.min(1, devicePixelRatio || 1, Math.sqrt(MOST / Math.max(1, W * H)))
   const PW = Math.max(1, Math.round(W * bs))
   const PH = Math.max(1, Math.round(H * bs))
   const skip = (el: Element) => el.hasAttribute('data-glass-skip') || el === keep
@@ -769,8 +821,8 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
     for (const [x, y] of [[-0.02, -0.02], [1.02, -0.02], [1.02, 1.02], [-0.02, 1.02], [-0.02, -0.02]]) add(x * W, y * H)
     const cs = Math.cos(front.tilt)
     const sn = Math.sin(front.tilt)
-    for (let i = 0; i <= 56; i++) {
-      const turn = (i / 56) * Math.PI * 2
+    for (let i = 0; i <= 32; i++) {
+      const turn = (i / 32) * Math.PI * 2
       // The front's own shape: a circle, or one drawn out along the edge it left (its spine) and squashed.
       const qx = ((Math.cos(turn) >= 0 ? front.spine : -front.spine) + l * Math.cos(turn)) / front.squash
       const qy = l * Math.sin(turn)
@@ -810,28 +862,55 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
     giveBack()
     if (early && two) {
       two = false
-      take(1, 'content')
+      // Promote already-blurred revealed GPU textures to content in O(1) — avoids synchronous drawDom() + blur on pointerdown.
+      if (renderer.swapScreens()) {
+        if (waveScreenCache) {
+          const prevContent = waveScreenCache.contentKey
+          waveScreenCache.contentKey = waveScreenCache.revealedKey
+          waveScreenCache.revealedKey = prevContent
+        }
+      } else {
+        take(1, 'content')
+      }
     }
   }
   const release_ = (event: Event) => {
+    // Let rapid clicks on the toggle/accent trigger preempt cleanly without a redundant leave() drawDom pass.
+    if (interruptible) {
+      const hitBtn = findInterruptTarget(event, keep)
+      if (hitBtn) {
+        if (!(event.target instanceof Node) || !hitBtn.contains(event.target)) {
+          // Close the active ViewTransition layer immediately without re-capturing content or clearing cache,
+          // then ensure the ensuing release/click activates hitBtn even if Chromium suppresses click after skipTransition().
+          transition?.skipTransition()
+          if (event instanceof PointerEvent && event.isPrimary && event.button === 0) handOnInterrupt(event, hitBtn)
+        }
+        return
+      }
+    }
+    waveScreenCache = null
     leave()
     if (event instanceof PointerEvent && event.isPrimary && event.button === 0) handOn(event)
   }
   const settle = () => {
+    if (settled) return
+    settled = true
     transition = null
     keptFade?.cancel()
     keptFade = null
     uncut()
     for (const type of INPUT) removeEventListener(type, release_, true)
-    root.removeAttribute('data-sweep')
+    if (mySeq === sweepSeq) root.removeAttribute('data-sweep')
     rename(unnamed)
     keep?.removeAttribute('data-sweep-kept')
     // (Ended by the browser itself while the wave ran: the old page has gone all the same.)
-    if (phase === 'run') leave()
+    if (!finished && phase === 'run') leave()
   }
   const run = () => {
     runAt = performance.now()
     breakFrom = now.gather
+    renderer.setSize(vw, vh)
+    renderer.setBlur(style.blur)
     phase = 'run'
   }
   /** The wave over the page that is there, with no old page to carry: the new one took too long, or the browser gave no transition. */
@@ -846,27 +925,80 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
     phase = 'turn'
     // The page under the lean is about to be another page: its picture stays as it is.
     lean?.still()
-    take(0, 'content')
+    const nowTs = performance.now()
+    const freshCache =
+      waveScreenCache &&
+      nowTs - waveScreenCache.at <= SCREEN_CACHE_TTL_MS &&
+      waveScreenCache.pw === PW &&
+      waveScreenCache.ph === PH &&
+      waveScreenCache.flipX === flipX &&
+      waveScreenCache.flipY === flipY
+        ? waveScreenCache
+        : null
+    const reverseHit = Boolean(
+      cacheKey &&
+        freshCache &&
+        cacheKey.before === freshCache.revealedKey &&
+        cacheKey.after === freshCache.contentKey &&
+        renderer.has('content') &&
+        renderer.has('revealed'),
+    )
+    const chainHit = Boolean(
+      !reverseHit &&
+        cacheKey &&
+        freshCache &&
+        cacheKey.before === freshCache.revealedKey &&
+        renderer.has('revealed'),
+    )
+    if (reverseHit) {
+      // Exact rapid reversal (e.g. Light ↔ Dark): swap blurred GPU screens in O(1) — zero drawDom / texImage2D!
+      renderer.swapScreens()
+      waveScreenCache = { ...freshCache!, contentKey: cacheKey!.before, revealedKey: cacheKey!.after, at: nowTs }
+      two = true
+    } else if (chainHit) {
+      // Chained rapid switch (e.g. Accent A → B → C): reuse previous revealed screen as content, only capture new target.
+      renderer.swapScreens()
+    } else {
+      take(0, 'content')
+    }
     document.body.appendChild(canvas)
-    unname(unnamed)
+    runUnname(unnamed)
     root.setAttribute('data-sweep', '')
     // What a ring comes out from under is a layer of its own, over the wave.
     if (over) keep?.setAttribute('data-sweep-kept', '')
+    // Attach input listeners before startViewTransition so even sub-100ms rapid clicks before vt.ready are never missed.
+    for (const type of INPUT) addEventListener(type, release_, { capture: true, passive: true })
     let changed: Promise<unknown> = Promise.resolve()
     let late = false
     const vt = document.startViewTransition(async () => {
+      if (finished || mySeq !== sweepSeq) return
       changed = Promise.resolve().then(change)
       late = !(await Promise.race([changed.then(() => true, () => true), wait(FREEZE).then(() => false)]))
+      if (finished || mySeq !== sweepSeq) return
       // The new page is there, under the browser's picture of the old one: its own picture is taken now.
       if (!late) {
-        two = take(1, 'revealed')
-        unname(unnamed)
+        if (!reverseHit) {
+          two = take(1, 'revealed')
+          if (two && cacheKey && !finished && mySeq === sweepSeq) {
+            waveScreenCache = {
+              contentKey: cacheKey.before,
+              revealedKey: cacheKey.after,
+              pw: PW,
+              ph: PH,
+              flipX,
+              flipY,
+              at: performance.now(),
+            }
+          }
+        }
+        runUnname(unnamed)
       }
     })
     transition = vt
     vt.finished.catch(() => {}).then(settle)
     vt.ready.then(
       () => {
+        if (finished || mySeq !== sweepSeq) return
         if (late) {
           vt.skipTransition()
           void alone(changed)
@@ -880,40 +1012,55 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
             keptFade.pause()
           } catch {}
         }
-        for (const type of INPUT) addEventListener(type, release_, { capture: true, passive: true })
         run()
       },
-      () => void alone(changed),
+      () => {
+        if (finished || mySeq !== sweepSeq) return
+        void alone(changed)
+      },
     )
   }
 
   const finish = () => {
+    if (finished) return
+    finished = true
     lean?.end()
     lean = null
     sunk.end()
     transition?.skipTransition()
+    settle()
     uncut()
     if (!renderer.lost) renderer.clear()
     canvas.remove()
-    playing = false
+    if (mySeq === sweepSeq) {
+      playing = false
+      activeCancel = null
+    }
     giveBack()
   }
-  // (The page is given the time it takes to lean in, however soon the work is done.)
-  Promise.all([work, wait(plain ? 0 : S.gather)]).then(after).then(
-    () => {
-      readyAt = performance.now()
-      snapFrom = now.gather
-      phase = 'snap'
-    },
-    // The work failed: the page is let go and nothing turns.
-    finish,
-  )
+  activeCancel = finish
+  if (plain && immediate && S.beat === 0) {
+    // Immediate wave launch: invoke startViewTransition on the click tick without setTimeout(0) + rAF dead delay.
+    turn()
+  } else {
+    // (The page is given the time it takes to lean in, however soon the work is done.)
+    Promise.all([work, wait(plain ? 0 : S.gather)]).then(after).then(
+      () => {
+        if (finished || mySeq !== sweepSeq) return
+        readyAt = performance.now()
+        snapFrom = now.gather
+        phase = 'snap'
+      },
+      // The work failed: the page is let go and nothing turns.
+      finish,
+    )
+  }
 
   /** The farthest corner of what the ring came out from under, from the ring's middle (CSS px). */
   const farthest = over ? Math.max(...[over.left, over.right].flatMap((x) => [over.top, over.bottom].map((y) => Math.hypot(x - (over.left + over.width / 2), y - (over.top + over.height / 2))))) : 0
 
   engine.drive(() => {
-    if (!playing) return false
+    if (finished || !playing || mySeq !== sweepSeq) return false
     const time = performance.now()
     let { gather, haze } = now
     if (plain && phase === 'snap') {
@@ -965,8 +1112,10 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
         if (front.hasCleared) leave()
         else if (w.cut) {
           w.cut[0].style.clipPath = ahead()
-          const box = lean?.canvas.getBoundingClientRect()
-          w.cut[1].style.clipPath = box ? ahead(box.left, box.top) : ''
+          if (lean) {
+            const box = lean.canvas.getBoundingClientRect()
+            w.cut[1].style.clipPath = ahead(box.left, box.top)
+          }
         }
         if (keptFade) keptFade.currentTime = ease(clamp((front.radius * k - farthest - 24) / (0.3 * H))) * 1000
       }
@@ -980,8 +1129,6 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
         count++
       }
       dots.count = count
-      renderer.setSize(vw, vh)
-      renderer.setBlur(style.blur)
       renderer.render(front, style, rimLumps(p * total, vw, vh, 0, style.rimPulse), dots, { floor: 0, gain: 1, round: true, same: !two, light, release: two ? release : 0 })
     }
     now = { gather, haze }
@@ -1003,13 +1150,71 @@ const rgb = (hex: string) => {
 }
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
+/** Ensures a rapid click on an interruptible toggle button activates once even if Chromium suppresses `click` after `skipTransition()`. */
+function handOnInterrupt(press: PointerEvent, button: HTMLElement) {
+  let done = false
+  let fallbackTimer = 0
+  const stop = () => {
+    done = true
+    clearTimeout(guardTimer)
+    clearTimeout(fallbackTimer)
+    removeEventListener('click', onClick, true)
+    removeEventListener('pointerup', onPointerUp, true)
+    removeEventListener('pointercancel', stop, true)
+  }
+  const fireButton = () => {
+    if (done) return
+    stop()
+    if (!button.isConnected) return
+    button.focus({ preventScroll: true })
+    button.click()
+  }
+  const onClick = (event: MouseEvent) => {
+    if (done) return
+    if (event.target instanceof Node && button.contains(event.target)) {
+      stop()
+      return
+    }
+    const x = event.clientX || press.clientX
+    const y = event.clientY || press.clientY
+    if (hitInsideRect(button, x, y)) {
+      event.stopImmediatePropagation()
+      fireButton()
+    } else {
+      stop()
+    }
+  }
+  const onPointerUp = (up: PointerEvent) => {
+    if (done || up.pointerId !== press.pointerId) return
+    const x = up.clientX || press.clientX
+    const y = up.clientY || press.clientY
+    if (!hitInsideRect(button, x, y)) {
+      stop()
+      return
+    }
+    fallbackTimer = window.setTimeout(fireButton, 0)
+  }
+  const guardTimer = window.setTimeout(stop, 1500)
+  addEventListener('click', onClick, true)
+  addEventListener('pointerup', onPointerUp, true)
+  addEventListener('pointercancel', stop, true)
+}
+
 /** A press that ended the transition landed on its pictures: it is handed on to what was under it. */
-function handOn(press: PointerEvent) {
+function handOn(press: PointerEvent, preferred?: HTMLElement | null) {
   const onClick = (event: MouseEvent) => {
     stop()
     if (event.target !== document.documentElement) return
-    const target = document.elementFromPoint(press.clientX, press.clientY)
-    if (!(target instanceof HTMLElement) || target === document.documentElement) return
+    const raw = document.elementFromPoint(press.clientX, press.clientY)
+    const fallback =
+      raw instanceof HTMLElement
+        ? raw
+        : raw?.closest<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex], [role="button"]') ?? null
+    const target =
+      preferred && preferred.isConnected && hitInsideRect(preferred, event.clientX || press.clientX, event.clientY || press.clientY)
+        ? preferred
+        : fallback
+    if (!target || target === document.documentElement) return
     event.stopImmediatePropagation()
     target.closest<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')?.focus({ preventScroll: true })
     target.click()
@@ -1064,6 +1269,16 @@ function veilOf({ zone, along, lag, center, sideways, far }: { zone: number; alo
 }
 
 let playing = false
+let sweepSeq = 0
+let activeCancel: (() => void) | null = null
+
+/** Immediately finishes any in-flight sweep so a rapid subsequent toggle can start a fresh wave cleanly. */
+export function cancelSweep(): void {
+  const stopCurrent = activeCancel
+  activeCancel = null
+  if (stopCurrent) stopCurrent()
+  playing = false
+}
 
 /** Whether a sweep can play here and now: not on a hidden page, not under reduced motion, and with view transitions. */
 const canSweep = () => typeof document !== 'undefined' && !document.hidden && typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1152,13 +1367,21 @@ export type SweepOptions = {
   work: Promise<unknown>
   /** Turns the page. It runs inside the view transition, so what it returns is waited for (200 ms at most). */
   change: () => unknown
+  /** Keep the trigger control interactive so rapid consecutive toggles can interrupt smoothly. */
+  interruptible?: boolean
+  /** Start a plain wave synchronously on the triggering tick without setTimeout(0) + rAF delay. */
+  immediate?: boolean
+  /** Skip full-document getComputedStyle TreeWalker when the app has no custom view-transition-name rules. */
+  skipUnname?: boolean
+  /** Lightweight before/after state keys for O(1) GPU screen texture reuse on rapid reversals. */
+  cacheKey?: { before: string; after: string }
 }
 
 /**
  * Turns the page behind a band. `false` when nothing plays (reduced motion, no WebGL, no view
  * transitions, a hidden page, or a sweep already on the screen): `change` is not called then.
  */
-export function sweepPage({ at: point, keep, under = keep, span, above, tune, work, change, ...own }: SweepOptions): boolean {
+export function sweepPage({ at: point, keep, under = keep, span, above, tune, work, change, interruptible, immediate, skipUnname, cacheKey, ...own }: SweepOptions): boolean {
   /** The numbers of this turn: `SWEEP`'s, with what this call brings of its own. */
   const S = { ...SWEEP, ...tune }
   const from = own.from ?? S.from
@@ -1169,22 +1392,26 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   const engine = canSweep() && !playing ? getGlassEngine() : null
   // The wave, where it can be drawn (WebGL2); the band where it cannot.
   const w = engine && S.look === 'wave' ? waveOf() : null
-  if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors: given?.length ? given : null, taken, engine, w })
+  if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, interruptible, immediate, skipUnname, cacheKey, S, from, colors: given?.length ? given : null, taken, engine, w })
   const b = engine && bandOf()
   if (!engine || !b) {
     taken?.lean.end()
     return false
   }
+  const mySeq = ++sweepSeq
+  let finished = false
+  let settled = false
   playing = true
-  // What was pressed takes no second press until the turn is over. (It gets the focus back if it had it.)
-  const pressed = keep instanceof HTMLElement ? keep : null
+  // Non-interruptible triggers lock against double-submit; interruptible toggles stay live for rapid reversal.
+  const pressed = !interruptible && keep instanceof HTMLElement ? keep : null
   const focused = pressed?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
   if (pressed) pressed.inert = true
+  const runUnname = skipUnname ? fastUnname : unname
   const { canvas, gl, at } = b
   const root = document.documentElement
   const W = innerWidth
   const H = innerHeight
-  const dpr = Math.min(2, devicePixelRatio || 1)
+  const dpr = Math.min(1, devicePixelRatio || 1, Math.sqrt(MOST / Math.max(1, W * H)))
 
   // (A lean that a scroll ended on the way has left the page: the sweep starts one of its own, flat.)
   const held = taken?.lean.canvas.isConnected ? taken : null
@@ -1334,6 +1561,16 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
     lean = null
   }
   const release = (event: Event) => {
+    if (interruptible) {
+      const hitBtn = findInterruptTarget(event, keep)
+      if (hitBtn) {
+        if (!(event.target instanceof Node) || !hitBtn.contains(event.target)) {
+          transition?.skipTransition()
+          if (event instanceof PointerEvent && event.isPrimary && event.button === 0) handOnInterrupt(event, hitBtn)
+        }
+        return
+      }
+    }
     leave()
     if (event instanceof PointerEvent && event.isPrimary && event.button === 0) handOn(event)
   }
@@ -1342,12 +1579,14 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
     transition = null
     for (const clip of clips) clip.cancel()
     clips = []
+    if (settled) return
+    settled = true
     for (const type of INPUT) removeEventListener(type, release, true)
-    root.removeAttribute('data-sweep')
+    if (mySeq === sweepSeq) root.removeAttribute('data-sweep')
     rename(unnamed)
     keep?.removeAttribute('data-sweep-kept')
     // (Ended by the browser itself while the band ran: the old page has gone all the same.)
-    if (phase === 'run') leave()
+    if (!finished && phase === 'run') leave()
   }
   const run = () => {
     runAt = performance.now()
@@ -1360,21 +1599,24 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
     phase = 'turn'
     // The page under the lean is about to be another page: its picture stays as it is.
     lean?.still()
-    unname(unnamed)
+    runUnname(unnamed)
     root.setAttribute('data-sweep', '')
     // What a ring comes out from under is a layer of its own, over the band.
     if (over) keep?.setAttribute('data-sweep-kept', '')
     let changed: Promise<unknown> = Promise.resolve()
     let late = false
     const vt = document.startViewTransition(async () => {
+      if (finished || mySeq !== sweepSeq) return
       changed = Promise.resolve().then(change)
       late = !(await Promise.race([changed.then(() => true, () => true), wait(FREEZE).then(() => false)]))
-      if (!late) unname(unnamed)
+      if (finished || mySeq !== sweepSeq) return
+      if (!late) runUnname(unnamed)
     })
     transition = vt
     vt.finished.catch(() => {}).then(settle)
     vt.ready.then(
       () => {
+        if (finished || mySeq !== sweepSeq) return
         // A page that took too long is not waited for under a still picture: the band runs over it
         // once it is there, with no pictures to cut, so the lean goes as the page comes.
         if (late) {
@@ -1433,29 +1675,40 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
         run()
       },
       // No transition after all (the browser skipped it): the band still runs, over the new page.
-      () =>
+      () => {
+        if (finished || mySeq !== sweepSeq) return
         changed.catch(() => {}).then(() => {
+          if (finished || mySeq !== sweepSeq) return
           leave()
           run()
-        }),
+        })
+      },
     )
   }
 
   const finish = () => {
+    if (finished) return
+    finished = true
     lean?.end()
     lean = null
     sunk.end()
     transition?.skipTransition()
+    settle()
     canvas.remove()
-    playing = false
+    if (mySeq === sweepSeq) {
+      playing = false
+      activeCancel = null
+    }
     if (pressed) {
       pressed.inert = false
       if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true })
     }
   }
+  activeCancel = finish
   // (The page is given the time it takes to lean in, however soon the work is done.)
   Promise.all([work, wait(S.gather)]).then(after).then(
     () => {
+      if (finished || mySeq !== sweepSeq) return
       readyAt = performance.now()
       snapFrom = now.gather
       phase = 'snap'
@@ -1465,7 +1718,7 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   )
 
   engine.drive(() => {
-    if (!playing) return false
+    if (finished || !playing || mySeq !== sweepSeq) return false
     const time = performance.now()
     let { gather, haze, progress, strength } = now
     /** The crest that leaves the slide: how far out it is, as a share of the lean's field, and how strong. */
@@ -1576,12 +1829,12 @@ export function warmSweep(control?: Element, from: SweepFrom = SWEEP.from): () =
   let idle = 0
   let stopped = false
   const steps: (() => void)[] = [
+    () => void (SWEEP.look === 'wave' && waveOf() ? null : bandOf()),
     () => {
-      if (!control?.isConnected) return
+      if (SWEEP.look === 'wave' || !control?.isConnected) return
       const { at, keep, span, above } = sweepFrom(control, from)
       warmLean(at, { span: span ?? Math.min(innerWidth, innerHeight), keep, soft: roomOf(keep), above, skip: keep && ((element) => element === keep) })
     },
-    () => void (SWEEP.look === 'wave' && waveOf() ? null : bandOf()),
   ]
   const next = () => {
     if (stopped) return

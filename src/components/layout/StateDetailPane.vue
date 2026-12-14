@@ -14,6 +14,7 @@ import FormulaCard from '@/components/formula/FormulaCard.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import GlassLens from '@/components/common/GlassLens.vue'
 
 const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
@@ -447,20 +448,42 @@ async function dropFormula(targetId: number) {
           </h4>
           <div class="cb-glass-pill flex items-center gap-1 rounded-xl p-0.5">
             <span class="px-1.5 text-[11px]" style="color: var(--text-muted)">图谱大小</span>
-            <button
-              v-for="opt in SCALE_OPTIONS"
-              :key="opt.id"
-              type="button"
-              class="rounded-md px-2 py-0.5 text-[11px] font-medium transition-all"
-              :style="
-                settings.graphicScale === opt.id
-                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)' }
-                  : { color: 'var(--text-secondary)' }
-              "
-              @click="settings.setGraphicScale(opt.id)"
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              aria-label="图谱大小"
+              data-glass-host=""
+              class="flex items-center gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-secondary)"
             >
-              {{ opt.label }}
-            </button>
+              <GlassLens
+                :value="settings.graphicScale"
+                orientation="horizontal"
+                :disabled="settings.themeTransitionStyle === 'classic'"
+              />
+              <button
+                v-for="opt in SCALE_OPTIONS"
+                :key="opt.id"
+                type="button"
+                role="radio"
+                :aria-checked="settings.graphicScale === opt.id"
+                class="relative cursor-pointer select-none rounded-md px-2 py-0.5 text-[11px] font-medium transition-all"
+                :style="
+                  settings.graphicScale === opt.id
+                    ? { color: 'var(--accent)', fontWeight: 600 }
+                    : { color: 'var(--text-secondary)' }
+                "
+                @click="settings.setGraphicScale(opt.id)"
+              >
+                <span
+                  v-if="settings.graphicScale === opt.id"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-md"
+                />
+                <span class="relative z-20">{{ opt.label }}</span>
+              </button>
+            </div>
           </div>
         </div>
         <button

@@ -13,6 +13,8 @@ export interface LiquidThemeSweepOptions {
   control?: Element | null
   /** Target light/dark mode (selects day/night optical palette). */
   targetMode?: ThemeMode
+  /** Target accent theme when switching accent color (used for GPU snapshot cache identity). */
+  targetAccent?: AccentTheme
   /** Optional custom 4-stop palette [deep, vivid, light, pale] for accent sweeps. */
   colors?: readonly [string, string, string, string] | null
   /** Transition style: WebGL2 distortion wave, luminous band + lean-in, or classic circular wipe. */
@@ -36,29 +38,30 @@ export const ACCENT_SWEEP_PALETTES: Record<AccentTheme, readonly [string, string
   amber: ['#92400E', '#D97706', '#FBBF24', '#FEF3C7']
 }
 
-/** Desktop-tuned WebGL2 Distortion Wave timing & optical dispersion (keeps total sweep crisp ~1.6s). */
+/** Desktop-tuned WebGL2 Distortion Wave timing & optical dispersion (snappy ~1.25s, iGPU-friendly 44 particles). */
 const WAVE_OPTICS_TUNE = {
-  anticipation: 0.08,
-  travel: 1.35,
-  rimFade: 0.75,
-  hairlineLinger: 0.25,
-  hairlineFade: 0.65,
-  particleLife: 1.15,
-  aberration: 0.55,
-  amplitude: 24,
+  anticipation: 0.05,
+  travel: 1.15,
+  rimFade: 0.55,
+  hairlineLinger: 0.18,
+  hairlineFade: 0.45,
+  particleCount: 44,
+  particleLife: 0.9,
+  aberration: 0.52,
+  amplitude: 22,
   strength: 0.72,
   rimStrength: 0.68
 }
 
-/** Upstream glimm-tuned luminous band parameters (page leans toward switch, then colored band sweeps top→bottom). */
+/** Upstream glimm-tuned luminous band parameters (snappier desktop cadence). */
 const BAND_TUNE = {
   look: 'band' as const,
-  gather: 520,
+  gather: 380,
   hold: 1,
   strike: 1,
-  snap: 380,
-  release: 220,
-  run: 2200,
+  snap: 280,
+  release: 180,
+  run: 1650,
   tight: 28,
   curve: 0.12,
   alpha: 1.1,
@@ -93,14 +96,32 @@ const BAND_PALETTES: Record<
   }
 }
 
-let sweepModulePromise: Promise<typeof import('@/lib/liquid-glass/glass-sweep')> | null = null
+type SweepModule = typeof import('@/lib/liquid-glass/glass-sweep')
+let sweepModule: SweepModule | null = null
+let sweepModulePromise: Promise<SweepModule> | null = null
 let warmed = false
+let pendingThemeMode: ThemeMode | null = null
+let themeOpSeq = 0
+let classicSeq = 0
+let activeClassicTransition: ViewTransitionLike | null = null
 
-function loadSweepModule() {
+function loadSweepModule(): Promise<SweepModule> {
   if (!sweepModulePromise) {
-    sweepModulePromise = import('@/lib/liquid-glass/glass-sweep')
+    sweepModulePromise = import('@/lib/liquid-glass/glass-sweep').then((mod) => {
+      sweepModule = mod
+      return mod
+    })
   }
   return sweepModulePromise
+}
+
+/**
+ * Resolves the next Light/Dark target mode even if a rapid second click lands before the
+ * prior View Transition callback has committed the store update.
+ */
+export function resolveNextThemeMode(currentMode: ThemeMode): ThemeMode {
+  const effective = pendingThemeMode ?? currentMode
+  return effective === 'dark' ? 'light' : 'dark'
 }
 
 /**
@@ -122,6 +143,7 @@ export function warmLiquidThemeSweep(control?: Element | null): void {
 interface ViewTransitionLike {
   ready: Promise<void>
   finished: Promise<void>
+  skipTransition?: () => void
 }
 
 type DocumentWithViewTransition = Document & {
@@ -170,13 +192,18 @@ export function runThemeRevealTransition(
   const duration = origin.durationMs ?? 920
   const endRadius = computeRevealRadius(x, y, window.innerWidth || 1280, window.innerHeight || 820)
 
+  const myClassicSeq = ++classicSeq
+  activeClassicTransition?.skipTransition?.()
+
   // Suppress per-element CSS color transitions while View Transition captures crisp old/new snapshots
   root.setAttribute('data-theme-transitioning', 'true')
 
   const transition = doc.startViewTransition(() => applyThemeChange())
+  activeClassicTransition = transition
 
   transition.ready
     .then(() => {
+      if (myClassicSeq !== classicSeq) return
       if (typeof root.animate === 'function') {
         root.animate(
           {
@@ -202,7 +229,10 @@ export function runThemeRevealTransition(
       // Ignore abort errors on rapid consecutive theme toggles
     })
     .finally(() => {
-      root.removeAttribute('data-theme-transitioning')
+      if (myClassicSeq === classicSeq) {
+        activeClassicTransition = null
+        root.removeAttribute('data-theme-transitioning')
+      }
     })
 }
 
@@ -219,21 +249,54 @@ function resolveControlOrigin(control?: Element | null): { x: number; y: number 
   return { x: 0, y: 0 }
 }
 
+function buildSweepCacheKey(options: LiquidThemeSweepOptions): { before: string; after: string } | undefined {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return undefined
+  const root = document.documentElement
+  const curMode = root.getAttribute('data-theme-mode') || 'light'
+  const curAccent = root.getAttribute('data-accent') || 'cobalt'
+  const curLocale = root.getAttribute('data-locale') || 'zh-CN'
+  const route = window.location?.hash || ''
+  const mainEl = document.querySelector('main')
+  const scrollPos = Math.round(mainEl ? mainEl.scrollTop : window.scrollY || 0)
+  const nextMode = options.targetMode ?? curMode
+  const nextAccent = options.targetAccent ?? curAccent
+  const scope = `${curLocale}|${route}|${scrollPos}`
+  return {
+    before: `${curMode}|${curAccent}|${scope}`,
+    after: `${nextMode}|${nextAccent}|${scope}`
+  }
+}
+
 /**
  * Runs a WebGL2 Liquid Glass wave/band page transition when switching light/dark theme or accent colors.
+ * Supports seamless mid-flight interruption on rapid consecutive clicks with O(1) GPU screen reuse.
  * Falls back gracefully to the classic GPU circular reveal (or instant switch) if WebGL2, View Transitions,
  * or motion preferences disallow the liquid wave.
  */
-export async function runLiquidThemeSweep(
+export function runLiquidThemeSweep(
   applyThemeChange: () => void | Promise<void>,
   options: LiquidThemeSweepOptions = {}
 ): Promise<void> {
   const style = options.style ?? 'wave'
   const fallbackOrigin = resolveControlOrigin(options.control)
+  const myOpSeq = ++themeOpSeq
+  if (options.targetMode) {
+    pendingThemeMode = options.targetMode
+  }
+
+  const runApply = async () => {
+    if (myOpSeq !== themeOpSeq) return
+    try {
+      await applyThemeChange()
+    } finally {
+      if (myOpSeq === themeOpSeq) {
+        pendingThemeMode = null
+      }
+    }
+  }
 
   if (style === 'classic' || typeof document === 'undefined' || typeof window === 'undefined') {
-    await runThemeRevealTransition(applyThemeChange, { ...fallbackOrigin, durationMs: 920 })
-    return
+    return runThemeRevealTransition(runApply, { ...fallbackOrigin, durationMs: 920 })
   }
 
   const prefersReducedMotion =
@@ -241,51 +304,73 @@ export async function runLiquidThemeSweep(
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const doc = document as DocumentWithViewTransition
   if (prefersReducedMotion || typeof doc.startViewTransition !== 'function') {
-    await Promise.resolve(applyThemeChange())
-    return
+    return runApply()
   }
 
-  try {
-    const { sweepFrom, sweepPage } = await loadSweepModule()
+  const launchWithModule = (mod: SweepModule): boolean => {
+    if (myOpSeq !== themeOpSeq) return true
+    const { cancelSweep, sweepFrom, sweepPage } = mod
+    // Preempt any still-fading wave/band synchronously so rapid consecutive clicks always interrupt cleanly
+    cancelSweep()
     const targetMode: ThemeMode = options.targetMode ?? 'dark'
     const control = options.control && options.control.isConnected ? options.control : null
+    const cacheKey = buildSweepCacheKey(options)
 
     if (style === 'band') {
       const from: LiquidSweepDirection = options.from ?? 'top'
       const anchor = control ? sweepFrom(control, 'center') : { at: fallbackOrigin }
-      const played = sweepPage({
+      return sweepPage({
         at: anchor.at,
         keep: 'keep' in anchor ? anchor.keep : undefined,
         above: 'above' in anchor ? anchor.above : undefined,
         from,
         colors: options.colors ?? null,
+        interruptible: true,
+        skipUnname: true,
         tune: {
           ...BAND_TUNE,
           palette: BAND_PALETTES[targetMode]
         },
         work: Promise.resolve(),
-        change: () => applyThemeChange()
+        change: runApply
       })
-      if (played) return
-    } else {
-      const from: LiquidSweepDirection = options.from ?? 'center'
-      const anchor = control
-        ? sweepFrom(control, from)
-        : { at: fallbackOrigin, from }
-      const colors = options.colors !== undefined ? options.colors : THEME_SWEEP_PALETTES[targetMode]
-      const played = sweepPage({
-        ...anchor,
-        from,
-        colors,
-        tune: { look: 'wave', wave: WAVE_OPTICS_TUNE },
-        work: Promise.resolve(),
-        change: () => applyThemeChange()
-      })
-      if (played) return
     }
-  } catch {
-    // WebGL2 or dynamic import unavailable — fall through to classic reveal
+
+    const from: LiquidSweepDirection = options.from ?? 'center'
+    const anchor = control ? sweepFrom(control, from) : { at: fallbackOrigin, from }
+    const colors = options.colors !== undefined ? options.colors : THEME_SWEEP_PALETTES[targetMode]
+    return sweepPage({
+      ...anchor,
+      from,
+      colors,
+      interruptible: true,
+      immediate: true,
+      skipUnname: true,
+      cacheKey,
+      tune: { look: 'wave', wave: WAVE_OPTICS_TUNE },
+      work: Promise.resolve(),
+      change: runApply
+    })
   }
 
-  await runThemeRevealTransition(applyThemeChange, { ...fallbackOrigin, durationMs: 920 })
+  // Hot path: once warmed or loaded once, launch synchronously with zero microtask delay
+  if (sweepModule) {
+    try {
+      if (launchWithModule(sweepModule)) return Promise.resolve()
+    } catch {
+      // Fall through to classic reveal
+    }
+    return runThemeRevealTransition(runApply, { ...fallbackOrigin, durationMs: 920 })
+  }
+
+  return loadSweepModule()
+    .then((mod) => {
+      try {
+        if (launchWithModule(mod)) return
+      } catch {
+        // Fall through to classic reveal
+      }
+      return runThemeRevealTransition(runApply, { ...fallbackOrigin, durationMs: 920 })
+    })
+    .catch(() => runThemeRevealTransition(runApply, { ...fallbackOrigin, durationMs: 920 }))
 }

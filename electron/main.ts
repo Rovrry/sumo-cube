@@ -8,6 +8,10 @@ const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173
 
 // Enable Web Bluetooth API for Linux BlueZ smart cube communication
 app.commandLine.appendSwitch('enable-experimental-web-platform-features')
+// Use native Wayland on Wayland sessions (eliminates XWayland compositing jitter) while auto-falling back to X11
+if (process.platform === 'linux' && !process.env.ELECTRON_OZONE_PLATFORM_HINT) {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
+}
 
 let mainWindow: BrowserWindow | null = null
 let pendingBluetoothCallback: ((deviceId: string) => void) | null = null

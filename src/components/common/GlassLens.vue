@@ -1,0 +1,1200 @@
+<script setup lang="ts">
+/**
+ * GlassLens — Vue 3 port of bilalgursen/liquid-glass's sliding optical glass lens
+ * (MIT License, https://github.com/bilalgursen/liquid-glass).
+ *
+ * Key engineering traits tailored for SuMo (素魔):
+ * 1. Zero cold-start WebGL2 memory: lazily imports engine.ts + dom-snapshot.ts on first
+ *    pointerenter / pointerdown and shares the singleton WebGL2 context with glass-sweep.ts.
+ * 2. Zero idle GPU cost: stops its rAF loop completely once springs settle back into the
+ *    native flat `[data-glass-highlight]` pill.
+ * 3. Press-and-hold crystal lift, drag-across-options selection, damped spring slide, and
+ *    graceful fallback when disabled (`classic`), under `prefers-reduced-motion`, or without WebGL2.
+ */
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { GlassView, Rgb, Spring } from '@/lib/liquid-glass/engine'
+
+export interface GlassLensProps {
+  /** Currently selected option value; changes slide the optical lens. `null` = none selected. */
+  value: string | number | null
+  /** Drag/slide axis: horizontal pill strip, vertical list, or 2D card grid. */
+  orientation?: 'horizontal' | 'vertical' | 'grid'
+  /** Allow press-and-hold dragging the lens across options (disable on draggable/scrollable card grids). */
+  dragSelect?: boolean
+  /** Optional order/layout signature; changing it silently re-measures target coordinates without sliding. */
+  layoutKey?: string | number
+  /** Disables the WebGL2 glass lens cleanly (falls back to native flat pill). */
+  disabled?: boolean
+}
+
+const props = withDefaults(defineProps<GlassLensProps>(), {
+  orientation: undefined,
+  dragSelect: true,
+  layoutKey: undefined,
+  disabled: false
+})
+
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+
+const OPTION_UNITS = 80
+const OPTICS = (OPTION_UNITS * 1.35) / 120
+const TRAVEL_W = 0.12
+const TRAVEL_H = 0.35
+const HOLD_MS = 100
+const GRACE_MS = 80
+const MARQUEE_PERIOD_MS = 4200
+
+function currentMarqueePhase(): number {
+  const now = typeof performance !== 'undefined' ? performance.now() : 0
+  return (now % MARQUEE_PERIOD_MS) / MARQUEE_PERIOD_MS
+}
+
+function syncHighlightMarqueePhase(root: HTMLElement) {
+  const hl = root.querySelector<HTMLElement>('[data-glass-highlight]')
+  if (!hl) return
+  const delaySec = -((currentMarqueePhase() * MARQUEE_PERIOD_MS) / 1000)
+  hl.style.setProperty('--cb-marquee-delay', `${delaySec.toFixed(3)}s`)
+}
+
+type Box = { x: number; y: number; w: number; h: number; r: number | null }
+
+function cornerOf(el: Element, w: number, h: number): number {
+  const v = getComputedStyle(el).borderTopLeftRadius
+  return v.endsWith('%') ? (Math.min(w, h) * parseFloat(v)) / 100 : parseFloat(v) || 0
+}
+
+const svgCache = new WeakMap<Element, Map<string, HTMLImageElement>>()
+
+function drawSvg(
+  ctx: CanvasRenderingContext2D,
+  el: SVGSVGElement,
+  color: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  redraw: () => void
+) {
+  let byColor = svgCache.get(el)
+  if (!byColor) {
+    byColor = new Map()
+    svgCache.set(el, byColor)
+  }
+  let img = byColor.get(color)
+  if (!img) {
+    const clone = el.cloneNode(true) as SVGSVGElement
+    clone.removeAttribute('class')
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    clone.setAttribute('width', String(w))
+    clone.setAttribute('height', String(h))
+    clone.style.color = color
+    img = new Image()
+    img.onload = redraw
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`
+    byColor.set(color, img)
+  }
+  if (img.complete && img.naturalWidth) {
+    ctx.drawImage(img, x, y, w, h)
+  }
+}
+
+const isVisibleColor = (c: string) =>
+  !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c) && !/\/\s*0\)$/.test(c)
+
+function paintOptions(
+  back: CanvasRenderingContext2D,
+  front: CanvasRenderingContext2D | null,
+  root: HTMLElement,
+  selectedColor: string,
+  through: (own: string) => string,
+  redraw: () => void,
+  clipYMin = -Infinity,
+  clipYMax = Infinity
+) {
+  const o = root.getBoundingClientRect()
+  let lang: string | undefined
+  try {
+    lang = Intl.getCanonicalLocales(document.documentElement.lang)[0]
+  } catch {
+    // Use default locale rules if lang tag is empty or invalid
+  }
+
+  const walk = (el: Element) => {
+    if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight')) return
+    const st = getComputedStyle(el)
+    if (st.display === 'none' || st.visibility === 'hidden') return
+    const r = el.getBoundingClientRect()
+    const x = r.left - o.left
+    const y = r.top - o.top
+
+    // Skip subtrees completely outside the clipped viewport slice (crucial for 60fps on 41–57 card grids)
+    if (el !== root && (y + r.height < clipYMin || y > clipYMax)) return
+
+    if (el instanceof HTMLImageElement) {
+      if (el.complete && el.naturalWidth && r.width > 1 && r.height > 1) {
+        try {
+          back.drawImage(el, x, y, r.width, r.height)
+        } catch {
+          // Ignore tainted or unloaded images
+        }
+      }
+      return
+    }
+
+    if (el instanceof SVGSVGElement) {
+      if (r.width < 1 || r.height < 1) return
+      drawSvg(back, el, through(st.color), x, y, r.width, r.height, redraw)
+      if (front) drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
+      return
+    }
+
+    if (st.display !== 'contents' && r.width > 1 && r.height > 1) {
+      const radius = Math.min(parseFloat(st.borderTopLeftRadius) || 0, r.width / 2, r.height / 2)
+      if (isVisibleColor(st.backgroundColor)) {
+        back.beginPath()
+        back.roundRect(x, y, r.width, r.height, radius)
+        back.fillStyle = st.backgroundColor
+        back.fill()
+      }
+      const bw = parseFloat(st.borderTopWidth) || 0
+      if (bw > 0 && st.borderTopStyle !== 'none' && isVisibleColor(st.borderTopColor)) {
+        back.beginPath()
+        back.roundRect(x + bw / 2, y + bw / 2, r.width - bw, r.height - bw, Math.max(0, radius - bw / 2))
+        back.lineWidth = bw
+        back.strokeStyle = st.borderTopColor
+        back.stroke()
+      }
+    }
+
+    for (const n of el.childNodes) {
+      if (n instanceof Element) {
+        walk(n)
+      } else if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) {
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        const m = range.getBoundingClientRect()
+        if (m.width < 1) continue
+        const raw = n.textContent.trim()
+        const text =
+          st.textTransform === 'uppercase'
+            ? raw.toLocaleUpperCase(lang)
+            : st.textTransform === 'lowercase'
+              ? raw.toLocaleLowerCase(lang)
+              : raw
+        const targets: Array<readonly [CanvasRenderingContext2D, string]> = front
+          ? [
+              [back, through(st.color)],
+              [front, selectedColor]
+            ]
+          : [[back, through(st.color)]]
+        for (const [ctx, color] of targets) {
+          ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`
+          ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing
+          ctx.textAlign = 'left'
+          ctx.textBaseline = 'alphabetic'
+          const mt = ctx.measureText(text)
+          ctx.fillStyle = color
+          ctx.fillText(
+            text,
+            m.left - o.left,
+            m.top - o.top + (m.height - mt.fontBoundingBoxAscent - mt.fontBoundingBoxDescent) / 2 + mt.fontBoundingBoxAscent
+          )
+        }
+      }
+    }
+  }
+
+  walk(root)
+}
+
+type GlassRuntimeModules = {
+  engineMod: typeof import('@/lib/liquid-glass/engine')
+  snapshotMod: typeof import('@/lib/liquid-glass/dom-snapshot')
+}
+
+let sharedModulesPromise: Promise<GlassRuntimeModules> | null = null
+
+function loadGlassModules(): Promise<GlassRuntimeModules> {
+  if (!sharedModulesPromise) {
+    sharedModulesPromise = Promise.all([
+      import('@/lib/liquid-glass/engine'),
+      import('@/lib/liquid-glass/dom-snapshot')
+    ]).then(([engineMod, snapshotMod]) => ({ engineMod, snapshotMod }))
+  }
+  return sharedModulesPromise
+}
+
+let mounted = false
+let lifecycleGen = 0
+let runtimeCleanup: (() => void) | null = null
+let triggerCleanup: (() => void) | null = null
+let syncFn: ((slide: boolean) => void) | null = null
+let isBooting = false
+let isRuntimeReady = false
+
+function teardownRuntime() {
+  lifecycleGen++
+  isBooting = false
+  isRuntimeReady = false
+  syncFn = null
+  if (runtimeCleanup) {
+    runtimeCleanup()
+    runtimeCleanup = null
+  }
+}
+
+function teardownTriggers() {
+  if (triggerCleanup) {
+    triggerCleanup()
+    triggerCleanup = null
+  }
+}
+
+async function bootRuntime(initialDownEvent?: PointerEvent) {
+  if (isRuntimeReady || isBooting || props.disabled || !mounted) return
+  if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const canvas = canvasRef.value
+  const root = canvas?.parentElement
+  if (!canvas || !root) return
+
+  const reduced =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : ({ matches: false } as MediaQueryList)
+  if (reduced.matches) return
+
+  isBooting = true
+  const gen = ++lifecycleGen
+  let pointerStillDown = Boolean(initialDownEvent)
+  const onEarlyUp = () => {
+    pointerStillDown = false
+  }
+  if (pointerStillDown) {
+    window.addEventListener('pointerup', onEarlyUp, { once: true })
+    window.addEventListener('pointercancel', onEarlyUp, { once: true })
+  }
+
+  let modules: GlassRuntimeModules
+  try {
+    modules = await loadGlassModules()
+  } catch {
+    window.removeEventListener('pointerup', onEarlyUp)
+    window.removeEventListener('pointercancel', onEarlyUp)
+    if (gen === lifecycleGen) isBooting = false
+    return
+  }
+  window.removeEventListener('pointerup', onEarlyUp)
+  window.removeEventListener('pointercancel', onEarlyUp)
+
+  if (gen !== lifecycleGen || !mounted || props.disabled || !canvas.isConnected || !root.isConnected) {
+    return
+  }
+
+  const ctx = canvas.getContext('2d')
+  const { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf } = modules.engineMod
+  const { drawAround } = modules.snapshotMod
+  const engine = getGlassEngine()
+  if (!ctx || !engine) {
+    isBooting = false
+    return
+  }
+
+  isBooting = false
+  isRuntimeReady = true
+  teardownTriggers()
+
+  let target: Box | null = null
+  let active = false
+  let vertical = false
+  let isGrid = false
+  let pressed = false
+  let finger = -1
+  let byKey = false
+  let dragX: number | null = null
+  let dragY: number | null = null
+  let apart = false
+  let leaving = false
+  let holdTimer = 0
+  let graceTimer = 0
+  let fade: Animation | null = null
+  let color: Rgb = [0, 0, 0]
+  let surface: Rgb = [1, 1, 1]
+  let selectedColor = 'white'
+  let track: Rgb = [1, 1, 1]
+  let wasTraveling = false
+  let cachedOptions: ReturnType<typeof options> | null = null
+  let lockedSlice: { top: number; height: number } | null = null
+  let lastFrameGeom: {
+    cssW: number
+    cssH: number
+    cx: number
+    cy: number
+    hx: number
+    hy: number
+    radius: number
+    pc: number
+    s: number
+  } | null = null
+
+  const drawGlassEdgeOptics = () => {
+    if (!active || !lastFrameGeom || canvas.width < 2 || canvas.height < 2) return
+    const rootDoc = document.documentElement
+    if (rootDoc.getAttribute('data-glass-style') === 'classic') return
+    const edgeMode = rootDoc.getAttribute('data-glass-edge') || 'wca'
+    const { cssW, cssH, cx, cy, hx, hy, radius, pc, s } = lastFrameGeom
+    if (cssW < 2 || cssH < 2 || hx < 2 || hy < 2 || s < 0.05) return
+
+    const dprX = canvas.width / cssW
+    const dprY = canvas.height / cssH
+    const isDark = rootDoc.getAttribute('data-theme-mode') !== 'light'
+    const now = performance.now()
+    const marqueeAngle = ((now % MARQUEE_PERIOD_MS) / MARQUEE_PERIOD_MS) * Math.PI * 2 - Math.PI / 2
+    const x = cx - hx
+    const y = cy - hy
+    const w = hx * 2
+    const h = hy * 2
+    const r = Math.min(radius, hx, hy)
+    const alphaScale = Math.min(1, s)
+    const glowBoost = 0.58 + 0.42 * pc
+
+    ctx.save()
+    ctx.setTransform(dprX, 0, 0, dprY, 0, 0)
+
+    const traceRect = (inset: number) => {
+      const rx = x + inset
+      const ry = y + inset
+      const rw = Math.max(1, w - inset * 2)
+      const rh = Math.max(1, h - inset * 2)
+      const rr = Math.max(0, Math.min(r - inset, rw / 2, rh / 2))
+      ctx.beginPath()
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(rx, ry, rw, rh, rr)
+      else ctx.rect(rx, ry, rw, rh)
+    }
+
+    // Specular liquid-glass rim catchlight (shared across all 3 optical edge presets)
+    const rimSpec = ctx.createLinearGradient(x, y, x + w, y + h)
+    if (isDark) {
+      rimSpec.addColorStop(0.0, 'rgba(255, 255, 255, 0.68)')
+      rimSpec.addColorStop(0.28, 'rgba(186, 230, 253, 0.16)')
+      rimSpec.addColorStop(0.55, 'rgba(255, 255, 255, 0.0)')
+      rimSpec.addColorStop(1.0, 'rgba(255, 255, 255, 0.36)')
+    } else {
+      rimSpec.addColorStop(0.0, 'rgba(255, 255, 255, 0.94)')
+      rimSpec.addColorStop(0.32, 'rgba(224, 242, 254, 0.24)')
+      rimSpec.addColorStop(0.58, 'rgba(255, 255, 255, 0.0)')
+      rimSpec.addColorStop(1.0, 'rgba(255, 255, 255, 0.62)')
+    }
+
+    if (edgeMode === 'clean') {
+      ctx.save()
+      ctx.globalAlpha = 0.92 * alphaScale
+      ctx.lineWidth = 1.25
+      ctx.strokeStyle = rimSpec
+      traceRect(0.6)
+      ctx.stroke()
+      ctx.restore()
+      ctx.restore()
+      return
+    }
+
+    if (edgeMode === 'accent') {
+      // Static fixed luminous accent edge glow (no marquee spin — steady diagonal crystal glow synced to --accent)
+      const cssAccent = getComputedStyle(rootDoc).getPropertyValue('--accent').trim() || '#2563EB'
+      const [ar, ag, ab] = engine.resolveColor(cssAccent)
+      const r255 = Math.round(ar * 255)
+      const g255 = Math.round(ag * 255)
+      const b255 = Math.round(ab * 255)
+      const hiR = Math.min(255, Math.round(r255 + (255 - r255) * 0.58))
+      const hiG = Math.min(255, Math.round(g255 + (255 - g255) * 0.58))
+      const hiB = Math.min(255, Math.round(b255 + (255 - b255) * 0.58))
+
+      const staticGrad = ctx.createLinearGradient(x, y, x + w, y + h)
+      staticGrad.addColorStop(0.0, `rgba(${hiR}, ${hiG}, ${hiB}, 0.96)`)
+      staticGrad.addColorStop(0.36, `rgba(${r255}, ${g255}, ${b255}, 0.92)`)
+      staticGrad.addColorStop(0.66, `rgba(${r255}, ${g255}, ${b255}, 0.52)`)
+      staticGrad.addColorStop(1.0, `rgba(${hiR}, ${hiG}, ${hiB}, 0.86)`)
+
+      ctx.save()
+      ctx.globalCompositeOperation = isDark ? 'screen' : 'source-over'
+      ctx.globalAlpha = (isDark ? 0.56 : 0.36) * glowBoost * alphaScale
+      ctx.lineWidth = 4.2
+      ctx.strokeStyle = staticGrad
+      ctx.shadowBlur = isDark ? 10 : 5
+      ctx.shadowColor = `rgba(${r255}, ${g255}, ${b255}, 0.5)`
+      traceRect(-0.5)
+      ctx.stroke()
+      ctx.restore()
+
+      ctx.save()
+      ctx.globalAlpha = (isDark ? 0.96 : 0.9) * alphaScale
+      ctx.lineWidth = 1.65
+      ctx.strokeStyle = staticGrad
+      traceRect(0.25)
+      ctx.stroke()
+      ctx.restore()
+    } else if (typeof ctx.createConicGradient === 'function') {
+      // 'wca' (default): Authentic WCA 6-Face Standard Rubik's Cube Colors (White · Yellow · Green · Blue · Red · Orange)
+      const wcaGrad = ctx.createConicGradient(marqueeAngle, cx, cy)
+      if (isDark) {
+        wcaGrad.addColorStop(0.0, 'rgba(248, 250, 252, 0.96)') // White
+        wcaGrad.addColorStop(0.166, 'rgba(250, 204, 21, 0.98)') // Yellow
+        wcaGrad.addColorStop(0.333, 'rgba(34, 197, 94, 0.96)') // Green
+        wcaGrad.addColorStop(0.5, 'rgba(37, 99, 235, 0.98)') // Blue
+        wcaGrad.addColorStop(0.666, 'rgba(239, 68, 68, 0.96)') // Red
+        wcaGrad.addColorStop(0.833, 'rgba(249, 115, 22, 0.98)') // Orange
+        wcaGrad.addColorStop(1.0, 'rgba(248, 250, 252, 0.96)')
+      } else {
+        wcaGrad.addColorStop(0.0, 'rgba(100, 116, 139, 0.9)') // Crisp Slate-White on light bg
+        wcaGrad.addColorStop(0.166, 'rgba(202, 138, 4, 0.95)') // Yellow
+        wcaGrad.addColorStop(0.333, 'rgba(22, 163, 74, 0.94)') // Green
+        wcaGrad.addColorStop(0.5, 'rgba(37, 99, 235, 0.96)') // Blue
+        wcaGrad.addColorStop(0.666, 'rgba(220, 38, 38, 0.94)') // Red
+        wcaGrad.addColorStop(0.833, 'rgba(234, 88, 12, 0.96)') // Orange
+        wcaGrad.addColorStop(1.0, 'rgba(100, 116, 139, 0.9)')
+      }
+
+      ctx.save()
+      ctx.globalCompositeOperation = isDark ? 'screen' : 'source-over'
+      ctx.globalAlpha = (isDark ? 0.56 : 0.36) * glowBoost * alphaScale
+      ctx.lineWidth = isGrid ? 5.2 : 4.2
+      ctx.strokeStyle = wcaGrad
+      ctx.shadowBlur = isDark ? 10 : 5
+      ctx.shadowColor = isDark ? 'rgba(59, 130, 246, 0.42)' : 'rgba(37, 99, 235, 0.25)'
+      traceRect(-0.5)
+      ctx.stroke()
+      ctx.restore()
+
+      ctx.save()
+      ctx.globalAlpha = (isDark ? 0.98 : 0.92) * alphaScale
+      ctx.lineWidth = 1.75
+      ctx.strokeStyle = wcaGrad
+      traceRect(0.25)
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    // Top-left ice specular highlight & bottom-right echo on top
+    ctx.save()
+    ctx.globalAlpha = 0.85 * alphaScale
+    ctx.lineWidth = 1
+    ctx.strokeStyle = rimSpec
+    traceRect(1.2)
+    ctx.stroke()
+    ctx.restore()
+
+    ctx.restore()
+  }
+
+  const computeGridSlice = (fromY: number, toY: number, tall: number, forDrag: boolean) => {
+    const totalH = root.offsetHeight
+    if (!isGrid && totalH <= 820) {
+      lockedSlice = null
+      return
+    }
+    const box = root.getBoundingClientRect()
+    const scrollHost = root.closest('.cb-scroll')
+    const viewRect = scrollHost ? scrollHost.getBoundingClientRect() : { top: 0, bottom: window.innerHeight || 900 }
+    const visTop = Math.max(0, Math.floor(viewRect.top - box.top) - 24)
+    const visBottom = Math.min(totalH, Math.ceil(viewRect.bottom - box.top) + 24)
+    const padHalf = Math.ceil(tall * 0.65) + 12
+
+    if (forDrag) {
+      // Lock once to the visible scroll viewport so dragging never resizes or repaints the texture mid-drag
+      const top = Math.max(0, Math.min(visTop, Math.floor(fromY - padHalf)))
+      const bottom = Math.min(totalH, Math.max(visBottom, Math.ceil(fromY + padHalf)))
+      lockedSlice = { top, height: Math.max(120, Math.min(920, bottom - top)) }
+      return
+    }
+
+    // Tight vertical bounding slice covering ONLY the start and destination cards (cuts pixel count ~60-80%)
+    const minY = Math.max(0, Math.floor(Math.min(fromY, toY) - padHalf))
+    const maxY = Math.min(totalH, Math.ceil(Math.max(fromY, toY) + padHalf))
+    const top = Math.max(0, Math.min(minY, totalH - 120))
+    const height = Math.max(120, Math.min(920, maxY - top))
+    lockedSlice = { top, height }
+  }
+
+  const luminance = (c: readonly number[]) => {
+    const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+
+  const reads = (css: string) => {
+    const c = engine.resolveColor(css)
+    const a = luminance([0, 1, 2].map((i) => lerp(track[i], c[i], c[3])))
+    const b = luminance(track)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  }
+
+  const through = (own: string) => (reads(selectedColor) >= reads(own) ? selectedColor : own)
+
+  const mx: Spring = { x: 0, v: 0 }
+  const my: Spring = { x: 0, v: 0 }
+  const mw: Spring = { x: 0, v: 0 }
+  const mh: Spring = { x: 0, v: 0 }
+  const mr: Spring = { x: 0, v: 0 }
+  const press: Spring = { x: 0, v: 0 }
+  const bud: Spring = { x: 1, v: 0 }
+
+  const place = (b: Box) => {
+    mx.x = b.x
+    my.x = b.y
+    mw.x = b.w
+    mh.x = b.h
+    mr.x = b.r ?? Math.min(b.w, b.h) / 2
+    mx.v = my.v = mw.v = mh.v = mr.v = 0
+  }
+
+  const options = () =>
+    [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')]
+      .filter((el) => !el.closest('[data-open="false"]'))
+      .map((el) => {
+        const a = root.getBoundingClientRect()
+        const b = el.getBoundingClientRect()
+        return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
+      })
+      .filter((o) => o.w > 2 && o.h > 2)
+
+  const isColumn = (list: ReturnType<typeof options>) =>
+    list.length >= 2 &&
+    Math.min(...list.map((o) => o.x + o.w / 2)) > Math.max(...list.map((o) => o.x - o.w / 2)) &&
+    Math.max(...list.map((o) => o.y)) - Math.min(...list.map((o) => o.y)) > 0.5
+
+  const syncOrientation = () => {
+    if (props.orientation === 'grid') {
+      isGrid = true
+      vertical = false
+    } else if (props.orientation === 'vertical' || props.orientation === 'horizontal') {
+      isGrid = false
+      vertical = props.orientation === 'vertical'
+    } else {
+      isGrid = false
+      const attr = root.getAttribute('aria-orientation') ?? root.getAttribute('data-orientation')
+      vertical = attr === 'vertical' || attr === 'horizontal' ? attr === 'vertical' : isColumn(options())
+    }
+    if (!isGrid && props.dragSelect) {
+      root.style.touchAction = vertical ? 'pan-x' : 'pan-y'
+    }
+  }
+
+  const clampGoal = (
+    x: number,
+    y: number,
+    all: ReturnType<typeof options>,
+    near: ReturnType<typeof options>[number],
+    r: number | null
+  ): Box => {
+    if (isGrid) {
+      const xs = all.map((o) => o.x)
+      const ys = all.map((o) => o.y)
+      return {
+        x: clamp(x, Math.min(...xs), Math.max(...xs)),
+        y: clamp(y, Math.min(...ys), Math.max(...ys)),
+        w: near.w,
+        h: near.h,
+        r
+      }
+    }
+    if (vertical) {
+      const ys = all.map((o) => o.y)
+      return { x: near.x, y: clamp(y, Math.min(...ys), Math.max(...ys)), w: near.w, h: near.h, r }
+    }
+    const xs = all.map((o) => o.x)
+    return { x: clamp(x, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r }
+  }
+
+  const nearest = (x: number, y: number, list = options()) => {
+    const col = vertical && isColumn(list)
+    let best: ReturnType<typeof options>[number] | null = null
+    let d = Infinity
+    for (const o of list) {
+      const dd = isGrid
+        ? Math.hypot(o.x - x, o.y - y)
+        : vertical
+          ? Math.abs(o.y - y) + (col ? 0 : Math.max(0, Math.abs(o.x - x) - o.w / 2) * 4)
+          : Math.abs(o.x - x) + Math.abs(o.y - y) * 4
+      if (dd < d) {
+        d = dd
+        best = o
+      }
+    }
+    return best
+  }
+
+  const stop = () => {
+    active = false
+    press.x = press.v = 0
+    apart = leaving = false
+    bud.x = 1
+    bud.v = 0
+    fade?.cancel()
+    fade = null
+    cachedOptions = null
+    lockedSlice = null
+    lastFrameGeom = null
+    if (target) place(target)
+    // Align resting CSS marquee phase to the exact live clock before revealing [data-glass-highlight] (0ms / 0deg seamless handoff)
+    syncHighlightMarqueePhase(root)
+    delete root.dataset.glassMoving
+    delete root.dataset.glassTraveling
+    view.dirty = true
+    window.setTimeout(() => {
+      const el = root.querySelector('[data-glass-highlight]')?.parentElement
+      if (!active && el) selectedColor = getComputedStyle(el).color
+    }, 400)
+  }
+
+  const start = () => {
+    if (active || !target) return
+    place(target)
+    active = true
+  }
+
+  const initRect = root.getBoundingClientRect()
+  const initiallyVisible =
+    initRect.width > 0 &&
+    initRect.height > 0 &&
+    initRect.bottom > 0 &&
+    initRect.top < (window.innerHeight || 1000)
+
+  const view: GlassView = {
+    canvas,
+    ctx,
+    dirty: false,
+    visible: initiallyVisible,
+    step: (dt, still) => {
+      if (!active || !target) return false
+      if (still) {
+        stop()
+        return false
+      }
+      let goal: Box = target
+      const dragging = dragX !== null || dragY !== null
+      if (dragging) {
+        const all = cachedOptions ?? options()
+        const px = dragX ?? mx.x
+        const py = dragY ?? my.x
+        const near = nearest(px, py, all)
+        if (near && all.length) goal = clampGoal(px, py, all, near, target.r)
+      } else if (apart) {
+        goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r }
+      }
+      const spring = dragging ? SPRINGS.drag : SPRINGS.slide
+      const a = stepSpring(mx, goal.x, spring, dt)
+      const b = stepSpring(my, goal.y, spring, dt)
+      const c = stepSpring(mw, goal.w, spring, dt)
+      const d = stepSpring(mh, goal.h, spring, dt)
+      const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
+      const traveling = !dragging && Math.hypot(mx.x - goal.x, my.x - goal.y) > (vertical ? target.h : target.w) * 0.06
+      if (wasTraveling && !traveling && !pressed && !apart && !leaving && !isGrid) {
+        engine.light(view, { brief: true })
+      }
+      wasTraveling = traveling
+      const open = pressed || traveling || apart
+      if (!open || leaving) delete root.dataset.glassTraveling
+      else if ('glassMoving' in root.dataset) root.dataset.glassTraveling = ''
+      const e = stepSpring(press, open ? 1 : 0, SPRINGS.press, dt)
+      const g = stepSpring(bud, leaving ? 0 : 1, SPRINGS.press, dt)
+      if (leaving && bud.x < 0.02) {
+        stop()
+        return false
+      }
+      const moving = a || b || c || d || e || f || g
+      const arrivedClose =
+        !pressed &&
+        !apart &&
+        !leaving &&
+        !traveling &&
+        Math.hypot(mx.x - target.x, my.x - target.y) < 1.1 &&
+        Math.abs(mw.x - target.w) < 1.2 &&
+        Math.abs(mh.x - target.h) < 1.2 &&
+        Math.abs(mx.v) < 14 &&
+        Math.abs(my.v) < 14 &&
+        press.x < 0.08
+      if ((arrivedClose || !moving) && !pressed && !apart && !engine.lit(view)) {
+        stop()
+        return false
+      }
+      return moving || pressed || apart
+    },
+    lens: () => {
+      if (!active || !target) return null
+      const s = clamp(bud.x, 0, 1.15)
+      if (s < 0.02) return null
+      const p = clamp(press.x, -0.12, 1.15)
+      const pc = clamp(press.x)
+      const padX = isGrid ? 12 : vertical ? 10 : 16
+      const tall = Math.max(target.h, mh.x)
+      const padTop = isGrid ? 18 : Math.round(tall * 0.3 + 6)
+      const padBottom = isGrid ? 26 : Math.round(tall * 1.1 + 8)
+      const box = root.getBoundingClientRect()
+      const totalH = root.offsetHeight
+
+      // Use the locked compact slice so canvas dimensions stay stable across every frame of a slide/drag
+      if (!lockedSlice && (isGrid || totalH > 820)) {
+        computeGridSlice(my.x, target.y, tall, pressed)
+      }
+      const sliceTop = lockedSlice ? lockedSlice.top : 0
+      const sliceHeight = lockedSlice ? lockedSlice.height : totalH
+
+      const unit = (Math.min(mh.x, isGrid ? 72 : mh.x) / OPTION_UNITS) * s
+      const swellW = isGrid ? 0.025 : vertical ? 0.04 : TRAVEL_W
+      const swellH = isGrid ? 0.06 : vertical ? 0.16 : TRAVEL_H
+      const swell = 1 + swellH * p
+      const hx = (mw.x / 2) * (1 + swellW * p) * s
+      const hy = (mh.x / 2) * swell * s
+      const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
+      const pill = target.r === null
+      const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
+      const cssW = root.offsetWidth + 2 * padX
+      const cssH = sliceHeight + padTop + padBottom
+      const cx = padX + mx.x
+      const cy = padTop + (my.x - sliceTop)
+      lastFrameGeom = { cssW, cssH, cx, cy, hx, hy, radius, pc, s }
+      return {
+        left: -padX,
+        top: sliceTop - padTop,
+        width: cssW,
+        height: cssH,
+        unit,
+        cx,
+        cy,
+        hx,
+        hy,
+        radius,
+        bodyX: 0,
+        bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
+        band: pill ? undefined : bevel * 0.35,
+        shadow: (isGrid ? 0.09 : 0.12) * lerp(0.55, 1, pc),
+        shadowSoftness: (isGrid ? 24 : 34) * OPTICS * lerp(0.6, 1, pc),
+        shadowOffset: (isGrid ? 14 : 22) * OPTICS * lerp(0.5, 1, pc),
+        strength: pc,
+        color,
+        surface,
+        edgeClear: 0,
+        refraction: {
+          paint: (back, front) => {
+            back.translate(padX, padTop - sliceTop)
+            if (!isGrid) front.translate(padX, padTop - sliceTop)
+            paintOptions(
+              back,
+              isGrid ? null : front,
+              root,
+              selectedColor,
+              through,
+              () => {
+                view.dirty = true
+                engine.wake()
+              },
+              sliceTop - padTop - 24,
+              sliceTop + sliceHeight + padBottom + 24
+            )
+          },
+          refract: isGrid
+            ? lerp(0, 22, pc) * OPTICS
+            : lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
+          magnify: (isGrid ? 0.055 : 0.12) * pc,
+          dispersion: (isGrid ? 0.15 : 0.21) * pc,
+          blurCenter: 0.12 * pc,
+          blurEdge: (isGrid ? 1.65 : 2.1) * pc,
+          frost: 0
+        },
+        cursorLight: true,
+        pointerLight: false,
+        reflection: isGrid
+          ? undefined
+          : {
+              height: tall,
+              paint: (around, reach) => {
+                drawAround(
+                  around,
+                  document.body,
+                  {
+                    left: box.left - padX,
+                    top: box.top + sliceTop - padTop,
+                    width: cssW,
+                    height: cssH
+                  },
+                  reach,
+                  {
+                    skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
+                    onStale: () => {
+                      view.dirty = true
+                      engine.wake()
+                    }
+                  }
+                )
+              }
+            },
+        screenX: box.left + mx.x,
+        screenY: box.top + my.x
+      }
+    },
+    drawn: () => {
+      if (!active) return
+      drawGlassEdgeOptics()
+      if ('glassMoving' in root.dataset) return
+      root.dataset.glassMoving = ''
+      root.dataset.glassTraveling = ''
+    },
+    lost: () => {
+      clearTimeout(holdTimer)
+      clearTimeout(graceTimer)
+      pressed = false
+      finger = -1
+      dragX = dragY = null
+      stop()
+    }
+  }
+
+  const measure = (): Box | null => {
+    const hl = root.querySelector<HTMLElement>('[data-glass-highlight]')
+    const el = hl?.parentElement
+    if (!hl || !el || el.closest('[data-open="false"]')) return null
+    const a = root.getBoundingClientRect()
+    const b = el.getBoundingClientRect()
+    if (b.width < 2 || b.height < 2) return null
+    const s = engine.resolveColor(surfaceColorOf(root.parentElement))
+    surface = [s[0], s[1], s[2]]
+    const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
+    track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
+    const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
+    color = [lerp(track[0], c[0], c[3]), lerp(track[1], c[1], c[3]), lerp(track[2], c[2], c[3])]
+    const st = getComputedStyle(el)
+    if (!active) selectedColor = st.color
+    let r = cornerOf(hl, b.width, b.height)
+    if (st.overflowX !== 'visible' || st.overflowY !== 'visible') {
+      r = Math.max(r, cornerOf(el, b.width, b.height))
+    }
+    const w = b.width
+    const h = b.height
+    return {
+      x: b.left - a.left + w / 2,
+      y: b.top - a.top + h / 2,
+      w,
+      h,
+      r: r >= Math.min(w, h) / 2 - 0.5 ? null : r
+    }
+  }
+
+  const sync = (slide: boolean) => {
+    const keepColor = selectedColor
+    const old = target
+    const next = measure()
+    const same =
+      !!next &&
+      !!old &&
+      Math.abs(next.x - old.x) < 0.5 &&
+      Math.abs(next.y - old.y) < 0.5 &&
+      Math.abs(next.w - old.w) < 0.5 &&
+      Math.abs(next.h - old.h) < 0.5 &&
+      next.r === old.r
+    if (same) return
+    if (apart) {
+      apart = leaving = false
+      clearTimeout(graceTimer)
+      fade?.cancel()
+      fade = null
+    }
+    if (!slide || byKey || !next || !old || !view.visible || reduced.matches || (isGrid && Math.abs(next.y - old.y) > 950)) {
+      target = next
+      syncHighlightMarqueePhase(root)
+      if (active && !pressed) stop()
+      return
+    }
+    selectedColor = keepColor
+    start()
+    target = next
+    computeGridSlice(old.y, next.y, Math.max(old.h, next.h), false)
+    view.dirty = true
+    engine.wake()
+  }
+
+  syncFn = sync
+  sync(false)
+
+  let downX = 0
+  let downY = 0
+  let moved = false
+  const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
+  const localY = (e: PointerEvent) => e.clientY - root.getBoundingClientRect().top
+
+  const appear = () => {
+    holdTimer = 0
+    if (!pressed || active || !target || !view.visible) return
+    const all = cachedOptions ?? options()
+    if (!all.length) return
+    const x = dragX ?? downX
+    const y = dragY ?? downY
+    const near = nearest(x, y, all)
+    if (!near) return
+    const goalBox = clampGoal(x, y, all, near, target.r)
+    place(goalBox)
+    computeGridSlice(goalBox.y, goalBox.y, goalBox.h, true)
+    bud.x = bud.v = 0
+    press.x = 1
+    press.v = 0
+    apart = active = true
+    dragX = x
+    dragY = y
+    const hl = root.querySelector('[data-glass-highlight]')
+    fade =
+      hl && typeof hl.animate === 'function'
+        ? hl.animate([{ opacity: getComputedStyle(hl).opacity }, { opacity: 0 }], {
+            duration: 140,
+            easing: 'ease-out',
+            fill: 'both'
+          })
+        : null
+    view.dirty = true
+    engine.wake()
+  }
+
+  const leave = () => {
+    graceTimer = 0
+    if (!apart || pressed) return
+    leaving = true
+    fade?.reverse()
+    engine.wake()
+  }
+
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerId !== finger) return
+    const x = localX(e)
+    const y = localY(e)
+    const distMoved = isGrid ? Math.hypot(x - downX, y - downY) : Math.abs(vertical ? y - downY : x - downX)
+    if (!moved && distMoved < 5) return
+    moved = true
+    if (isGrid) {
+      dragX = x
+      dragY = y
+    } else if (vertical) {
+      dragY = y
+    } else {
+      dragX = x
+    }
+    if (holdTimer) {
+      clearTimeout(holdTimer)
+      appear()
+    }
+    engine.wake()
+  }
+
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId !== finger) return
+    finger = -1
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    clearTimeout(holdTimer)
+    holdTimer = 0
+    pressed = false
+    if (moved && (dragX !== null || dragY !== null) && e.type === 'pointerup') {
+      const near = nearest(dragX ?? mx.x, dragY ?? my.x, cachedOptions ?? undefined)
+      if (near && !near.el.querySelector('[data-glass-highlight]')) {
+        near.el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+        near.el.click()
+      } else {
+        apart = false
+      }
+    }
+    cachedOptions = null
+    if (apart) {
+      if (e.type === 'pointercancel') leave()
+      else graceTimer = window.setTimeout(leave, GRACE_MS)
+    }
+    dragX = dragY = null
+    engine.wake()
+  }
+
+  const onDown = (e: PointerEvent) => {
+    byKey = false
+    // Refresh live theme/accent colors before opening the lens
+    if (!active) {
+      const fresh = measure()
+      if (fresh) target = fresh
+    }
+    if (!props.dragSelect) return
+    if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
+    if (e.target instanceof Element && e.target.closest('[data-glass-no-drag]')) return
+    const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
+    if (!option || option.closest('[data-open="false"]')) return
+    clearTimeout(holdTimer)
+    clearTimeout(graceTimer)
+    if (leaving) stop()
+    syncOrientation()
+    pressed = true
+    finger = e.pointerId
+    moved = false
+    downX = localX(e)
+    downY = localY(e)
+    cachedOptions = options()
+    const other =
+      !active &&
+      !option.querySelector('[data-glass-highlight]') &&
+      !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
+    if (other) {
+      holdTimer = window.setTimeout(appear, HOLD_MS)
+    } else {
+      start()
+      computeGridSlice(target.y, target.y, target.h, true)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    view.dirty = true
+    engine.wake()
+  }
+
+  const onKey = () => {
+    byKey = true
+  }
+
+  const onDragStart = (e: DragEvent) => {
+    if (finger !== -1) e.preventDefault()
+  }
+
+  root.addEventListener('pointerdown', onDown)
+  root.addEventListener('keydown', onKey, { capture: true })
+  root.addEventListener('dragstart', onDragStart)
+  const prevTouchAction = root.style.touchAction
+  syncOrientation()
+
+  const mo =
+    typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => syncOrientation())
+      : null
+  mo?.observe(root, { attributes: true, attributeFilter: ['aria-orientation', 'data-orientation'] })
+
+  const io =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+          view.visible = entry.isIntersecting
+        })
+      : null
+  io?.observe(root)
+
+  const ro =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          syncOrientation()
+          if (!active) sync(false)
+        })
+      : null
+  ro?.observe(root)
+
+  engine.add(view)
+
+  runtimeCleanup = () => {
+    engine.remove(view)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    io?.disconnect()
+    ro?.disconnect()
+    mo?.disconnect()
+    root.removeEventListener('pointerdown', onDown)
+    root.removeEventListener('keydown', onKey, { capture: true })
+    root.removeEventListener('dragstart', onDragStart)
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    clearTimeout(holdTimer)
+    clearTimeout(graceTimer)
+    fade?.cancel()
+    root.style.touchAction = prevTouchAction
+    delete root.dataset.glassMoving
+    delete root.dataset.glassTraveling
+  }
+
+  if (initialDownEvent && pointerStillDown) {
+    onDown(initialDownEvent)
+  }
+}
+
+function attachLazyTriggers() {
+  teardownTriggers()
+  if (props.disabled || isRuntimeReady || !mounted) return
+  const root = canvasRef.value?.parentElement
+  if (!root) return
+
+  const onEnter = () => {
+    void bootRuntime()
+  }
+  const onDown = (e: PointerEvent) => {
+    void bootRuntime(e)
+  }
+
+  root.addEventListener('pointerenter', onEnter, { passive: true })
+  root.addEventListener('pointerdown', onDown, { passive: true })
+  triggerCleanup = () => {
+    root.removeEventListener('pointerenter', onEnter)
+    root.removeEventListener('pointerdown', onDown)
+  }
+}
+
+onMounted(() => {
+  mounted = true
+  if (!props.disabled) {
+    attachLazyTriggers()
+  }
+})
+
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) {
+      teardownTriggers()
+      teardownRuntime()
+    } else if (mounted && !isRuntimeReady) {
+      attachLazyTriggers()
+    }
+  }
+)
+
+watch(
+  () => props.orientation,
+  () => {
+    if (isRuntimeReady) {
+      teardownRuntime()
+      attachLazyTriggers()
+    }
+  }
+)
+
+watch(
+  () => props.value,
+  () => {
+    syncFn?.(true)
+  },
+  { flush: 'post' }
+)
+
+watch(
+  () => props.layoutKey,
+  () => {
+    syncFn?.(false)
+  },
+  { flush: 'post' }
+)
+
+onBeforeUnmount(() => {
+  mounted = false
+  teardownTriggers()
+  teardownRuntime()
+})
+</script>
+
+<template>
+  <canvas
+    ref="canvasRef"
+    aria-hidden="true"
+    data-glass-lens-canvas=""
+    :style="{
+      position: 'absolute',
+      zIndex: 30,
+      maxWidth: 'none',
+      pointerEvents: 'none',
+      width: '0px',
+      height: '0px'
+    }"
+  />
+</template>

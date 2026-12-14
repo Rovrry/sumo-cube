@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Calendar,
   Check,
+  ChevronDown,
   Copy,
   Cpu,
   Film,
@@ -33,6 +34,8 @@ import { useAiMascotStore } from '@/stores/aiMascotStore'
 import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
+import GlassDateReel from '@/components/common/GlassDateReel.vue'
+import GlassLens from '@/components/common/GlassLens.vue'
 import { useUiStore } from '@/stores/uiStore'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
@@ -55,7 +58,14 @@ const scramble = ref<string>(generateScramble(activeMode.value))
 const copiedScramble = ref(false)
 const solves = ref<SolveRecord[]>([])
 const nowDate = ref<Date>(new Date())
+const reelDate = ref<Date>(new Date())
+const activeDateReel = ref<'header' | 'history' | null>(null)
+const historyReelOpenUp = ref(false)
+const headerReelWrapRef = ref<HTMLElement | null>(null)
+const historyReelWrapRef = ref<HTMLElement | null>(null)
 const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
+const selectedSolveKey = ref<string | null>(null)
+const glassEnabled = computed(() => settings.themeTransitionStyle !== 'classic')
 
 const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
@@ -78,24 +88,75 @@ const liveSmartMoves = ref<string[]>([])
 
 const todayKey = computed(() => getLocalDateKey(nowDate.value))
 const todayHeaderText = computed(() => {
+  const target = selectedDateFilter.value === 'all' ? nowDate.value : reelDate.value
   if (isEn.value) {
-    return nowDate.value.toLocaleDateString('en-US', {
+    return target.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
       day: '2-digit',
       weekday: 'short'
     })
   }
-  return formatChineseDateHeader(nowDate.value)
+  return formatChineseDateHeader(target)
 })
 
-const availableDates = computed(() => {
-  const set = new Set<string>([todayKey.value])
-  for (const s of solves.value) {
-    const key = getLocalDateKey(s.createdAt)
-    if (key) set.add(key)
+const reelDateKey = computed(() => getLocalDateKey(reelDate.value))
+const solvesCountOnReelDate = computed(
+  () => solves.value.filter((s) => getLocalDateKey(s.createdAt) === reelDateKey.value).length
+)
+
+const historyDateFilterLabel = computed(() => {
+  if (selectedDateFilter.value === 'all') {
+    return `${t('timer.allDates')} (${solves.value.length})`
   }
-  return Array.from(set).sort((a, b) => b.localeCompare(a))
+  const cnt = solves.value.filter((s) => getLocalDateKey(s.createdAt) === selectedDateFilter.value).length
+  if (selectedDateFilter.value === todayKey.value) {
+    return `${selectedDateFilter.value} (${isEn.value ? 'Today' : '今天'} · ${cnt})`
+  }
+  return `${selectedDateFilter.value} (${cnt})`
+})
+
+function toggleDateReel(source: 'header' | 'history') {
+  if (activeDateReel.value === source) {
+    activeDateReel.value = null
+    return
+  }
+  if (source === 'history' && historyReelWrapRef.value && typeof window !== 'undefined') {
+    const rect = historyReelWrapRef.value.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom
+    const spaceAbove = rect.top
+    historyReelOpenUp.value = spaceBelow < 340 && spaceAbove > spaceBelow
+  }
+  activeDateReel.value = source
+}
+
+function handleReelDateUpdate(next: Date) {
+  reelDate.value = next
+}
+
+function handleReelDateFilter(dateKey: string) {
+  selectedDateFilter.value = dateKey
+}
+
+function handleDocumentPointerDown(e: PointerEvent) {
+  if (!activeDateReel.value) return
+  if (e.target instanceof Node) {
+    if (headerReelWrapRef.value?.contains(e.target) || historyReelWrapRef.value?.contains(e.target)) {
+      return
+    }
+  }
+  activeDateReel.value = null
+}
+
+watch(selectedDateFilter, (nextKey) => {
+  if (nextKey === 'all') return
+  if (getLocalDateKey(reelDate.value) === nextKey) return
+  const parts = nextKey.split('-').map((n) => Number(n))
+  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+    const updated = new Date(reelDate.value)
+    updated.setFullYear(parts[0], parts[1] - 1, parts[2])
+    reelDate.value = updated
+  }
 })
 
 const todayCount = computed(() =>
@@ -105,6 +166,18 @@ const todayCount = computed(() =>
 const filteredSolves = computed(() => {
   if (selectedDateFilter.value === 'all') return solves.value
   return solves.value.filter((s) => getLocalDateKey(s.createdAt) === selectedDateFilter.value)
+})
+
+function solveRowKey(solve: SolveRecord): string {
+  return String(solve.id ?? solve.createdAt)
+}
+
+const activeSolveKey = computed<string | null>(() => {
+  if (filteredSolves.value.length === 0) return null
+  if (selectedSolveKey.value && filteredSolves.value.some((s) => solveRowKey(s) === selectedSolveKey.value)) {
+    return selectedSolveKey.value
+  }
+  return solveRowKey(filteredSolves.value[0])
 })
 
 const stats = computed(() => computeTimerStats(filteredSolves.value))
@@ -258,7 +331,24 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
   }
 
   const id = await db.timerSolves.add({ ...rec })
-  solves.value = solves.value.map((s) => (s === rec ? { ...rec, id } : s))
+  let savedPenalty: SolvePenalty = rec.penalty
+  let stillPresent = false
+  solves.value = solves.value.map((s) => {
+    if (toRaw(s) === rec || (s.id == null && s.createdAt === rec.createdAt)) {
+      stillPresent = true
+      savedPenalty = s.penalty
+      return { ...s, id }
+    }
+    return s
+  })
+  if (!stillPresent) {
+    await db.timerSolves.delete(id)
+  } else {
+    if (savedPenalty !== rec.penalty) {
+      await db.timerSolves.update(id, { penalty: savedPenalty })
+    }
+    selectedSolveKey.value = String(id)
+  }
 }
 
 function openSolveInSmartCubeStudio(solve: SolveRecord) {
@@ -340,6 +430,14 @@ function isEditableElement(target: EventTarget | null): boolean {
 function handleWindowKeyDown(e: KeyboardEvent) {
   if (ui.searchOpen || ui.confirmState.visible) return
 
+  if (activeDateReel.value) {
+    if (e.code === 'Escape') {
+      e.preventDefault()
+      activeDateReel.value = null
+    }
+    return
+  }
+
   if (isRecordingKey.value) {
     e.preventDefault()
     e.stopPropagation()
@@ -408,17 +506,21 @@ function handlePadPointerCancel() {
 }
 
 async function setSolvePenalty(solve: SolveRecord, penalty: SolvePenalty) {
-  if (!solve.id) return
-  await db.timerSolves.update(solve.id, { penalty })
-  solves.value = solves.value.map((s) => (s.id === solve.id ? { ...s, penalty } : s))
+  const targetKey = solveRowKey(solve)
+  solves.value = solves.value.map((s) => (solveRowKey(s) === targetKey ? { ...s, penalty } : s))
+  if (solve.id != null) {
+    await db.timerSolves.update(solve.id, { penalty })
+  }
 }
 
 async function deleteSolve(solve: SolveRecord) {
-  if (!solve.id) return
-  await db.timerSolves.delete(solve.id)
-  solves.value = solves.value.filter((s) => s.id !== solve.id)
+  const targetKey = solveRowKey(solve)
+  solves.value = solves.value.filter((s) => solveRowKey(s) !== targetKey)
   if (solves.value.length === 0) {
     elapsedMs.value = 0
+  }
+  if (solve.id != null) {
+    await db.timerSolves.delete(solve.id)
   }
 }
 
@@ -464,6 +566,7 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown)
   window.addEventListener('keyup', handleWindowKeyUp)
+  window.addEventListener('pointerdown', handleDocumentPointerDown)
   unsubscribeSmartMoves = smartStore.subscribeMoves((move, isSolvedAfter) => {
     if (!smartStore.isConnected || activeMode.value !== '3x3') return
     if (timerState.value === 'idle') {
@@ -481,6 +584,9 @@ onMounted(() => {
   })
   dateIntervalId = setInterval(() => {
     nowDate.value = new Date()
+    if (!activeDateReel.value && selectedDateFilter.value === 'all') {
+      reelDate.value = nowDate.value
+    }
   }, 30000)
   void loadSolves()
 })
@@ -500,6 +606,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('keydown', handleWindowKeyDown)
   window.removeEventListener('keyup', handleWindowKeyUp)
+  window.removeEventListener('pointerdown', handleDocumentPointerDown)
 })
 </script>
 
@@ -509,28 +616,62 @@ onBeforeUnmount(() => {
       <!-- Left Column: Training Stage (Header + Scramble + Hero Timer Pad + Keybind Controls) -->
       <div class="flex min-h-0 flex-col gap-4">
         <!-- Header Bar with Prominent Year-Month-Day -->
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="relative z-30 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3">
             <div
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-              style="background: var(--accent-soft); color: var(--accent)"
+              class="cb-glass-chip flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style="color: var(--accent)"
             >
               <Timer class="h-5 w-5" />
             </div>
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-lg font-bold leading-tight" style="color: var(--text-primary)">{{ t('timer.title') }}</h1>
+                <div ref="headerReelWrapRef" class="relative z-50 inline-flex">
+                  <span data-glass-host="" class="inline-flex">
+                    <button
+                      type="button"
+                      data-testid="timer-date-header"
+                      :aria-expanded="activeDateReel === 'header'"
+                      class="cb-glass-action-btn relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
+                      :style="{ color: activeDateReel === 'header' ? 'var(--text-primary)' : 'var(--text-secondary)' }"
+                      :title="isEn ? 'Click to open 3D Liquid Glass Date Reel' : '点击打开 3D 液态玻璃日期滚轮'"
+                      @click="toggleDateReel('header')"
+                    >
+                      <span
+                        v-if="(activeDateReel === 'header' || selectedDateFilter !== 'all') && glassEnabled"
+                        aria-hidden="true"
+                        data-glass-highlight=""
+                        class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-full"
+                      />
+                      <Calendar class="relative z-20 h-3 w-3" style="color: var(--accent)" />
+                      <span class="relative z-20">{{ todayHeaderText }}</span>
+                      <ChevronDown
+                        class="relative z-20 h-3 w-3 transition-transform duration-200"
+                        :class="activeDateReel === 'header' ? 'rotate-180' : ''"
+                        style="color: var(--text-muted)"
+                      />
+                    </button>
+                  </span>
+
+                  <Transition name="cb-modal">
+                    <div v-if="activeDateReel === 'header'" class="absolute left-0 top-full z-50 mt-2">
+                      <GlassDateReel
+                        :model-value="reelDate"
+                        :active-filter="selectedDateFilter"
+                        :solve-count-on-date="solvesCountOnReelDate"
+                        :total-solves="solves.length"
+                        :glass-enabled="glassEnabled"
+                        @update:model-value="handleReelDateUpdate"
+                        @select-date-filter="handleReelDateFilter"
+                        @close="activeDateReel = null"
+                      />
+                    </div>
+                  </Transition>
+                </div>
                 <span
-                  data-testid="timer-date-header"
-                  class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums"
-                  style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
-                >
-                  <Calendar class="h-3 w-3" style="color: var(--accent)" />
-                  <span>{{ todayHeaderText }}</span>
-                </span>
-                <span
-                  class="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums"
-                  style="background: var(--accent-soft); color: var(--accent)"
+                  class="cb-glass-chip rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
+                  style="color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent)"
                 >
                   {{ t('timer.todayCount', { n: todayCount }) }}
                 </span>
@@ -552,23 +693,42 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Mode Selector -->
-          <div class="cb-segmented flex items-center gap-0.5">
+          <div
+            role="radiogroup"
+            aria-orientation="horizontal"
+            :aria-label="isEn ? 'Cube Mode' : '魔方阶数'"
+            data-glass-host=""
+            class="cb-segmented flex items-center gap-0.5"
+            style="--cb-segmented-inactive-color: var(--text-muted)"
+          >
+            <GlassLens
+              :value="activeMode"
+              orientation="horizontal"
+              :disabled="!glassEnabled"
+            />
             <button
               v-for="m in ALL_MODES"
               :key="m"
               type="button"
-              class="rounded-[7px] px-3 py-1 text-xs font-medium transition-colors"
-              :class="activeMode === m ? 'cb-glass-active-tab' : ''"
-              :style="activeMode === m ? undefined : { color: 'var(--text-muted)' }"
+              role="radio"
+              :aria-checked="activeMode === m"
+              class="relative cursor-pointer select-none rounded-[7px] px-3 py-1 text-xs font-medium transition-colors"
+              :style="activeMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
               @click="switchTimerMode(m)"
             >
-              {{ isEn ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}
+              <span
+                v-if="activeMode === m"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+              />
+              <span class="relative z-20">{{ isEn ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}</span>
             </button>
           </div>
         </div>
 
-        <!-- Scramble Card -->
-        <section class="cb-surface rounded-xl px-4 py-3.5">
+        <!-- Liquid Glass Scramble Card -->
+        <section class="cb-glass-panel rounded-xl px-4 py-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">
               {{ t('timer.scrambleLabel') }} ({{ isEn ? MODE_SHORT_LABELS[activeMode] : MODE_LABELS[activeMode] }})
@@ -576,7 +736,7 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-1.5">
               <button
                 type="button"
-                class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+                class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
                 @click="copyScramble"
               >
                 <Check v-if="copiedScramble" class="h-3.5 w-3.5 text-emerald-500" />
@@ -586,7 +746,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 data-testid="timer-new-scramble-btn"
-                class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+                class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
                 @click="refreshScramble"
               >
                 <RefreshCw class="h-3.5 w-3.5" />
@@ -603,41 +763,30 @@ onBeforeUnmount(() => {
           </p>
         </section>
 
-        <!-- Hero Interactive Timer Pad (Fills Main Stage) -->
+        <!-- Hero Interactive Liquid Glass Timer Pad (Fills Main Stage) -->
         <section
           data-testid="timer-pad"
+          data-glass-host=""
           :data-state="timerState"
-          class="cb-surface flex min-h-[260px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-8 py-10 transition-colors"
+          class="cb-glass-stage flex min-h-[260px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-8 py-10"
           :class="[settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default', pbFlashActive && timerState === 'idle' ? 'cb-pb-glow' : '']"
-          :style="{
-            borderColor:
-              timerState === 'ready'
-                ? '#10B981'
-                : timerState === 'holding'
-                  ? '#F59E0B'
-                  : timerState === 'running'
-                    ? 'var(--accent)'
-                    : pbFlashActive
-                      ? '#F59E0B'
-                      : undefined,
-            boxShadow:
-              timerState === 'ready'
-                ? '0 0 0 2px rgba(16, 185, 129, 0.25)'
-                : timerState === 'holding'
-                  ? '0 0 0 2px rgba(245, 158, 11, 0.25)'
-                  : timerState === 'running'
-                    ? '0 0 0 2px var(--accent-soft)'
-                    : undefined
-          }"
           @pointerdown="handlePadPointerDown"
           @pointerup="handlePadPointerUp"
           @pointercancel="handlePadPointerCancel"
         >
+          <!-- Optical Edge Rim Layer (Transparent Center, Synced with Global clean / accent / wca Presets) -->
+          <span
+            v-if="glassEnabled"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="cb-glass-stage-rim pointer-events-none absolute -inset-[1px] rounded-[16px]"
+          />
+
           <!-- Inline Personal Best Celebration Pill -->
           <div
             v-if="pbFlashActive && timerState === 'idle'"
             data-testid="timer-pb-badge"
-            class="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-400/15 px-3 py-1 text-xs font-bold text-amber-500"
+            class="relative z-10 mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-400/15 px-3 py-1 text-xs font-bold text-amber-500"
           >
             <Sparkles class="h-3.5 w-3.5" />
             <span>{{ isEn ? 'NEW PERSONAL BEST!' : '刷新个人最佳纪录 NEW PB!' }}</span>
@@ -648,7 +797,7 @@ onBeforeUnmount(() => {
 
           <div
             data-testid="timer-display"
-            class="font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-[5.75rem]"
+            class="relative z-10 font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-[5.75rem]"
             :style="{ color: pbFlashActive && timerState === 'idle' ? '#F59E0B' : displayColor }"
           >
             {{ displayText }}
@@ -658,9 +807,9 @@ onBeforeUnmount(() => {
           <div
             v-if="timerState === 'holding' || timerState === 'ready'"
             data-testid="timer-hold-progress"
-            class="mt-4 w-56 max-w-full"
+            class="relative z-10 mt-4 w-56 max-w-full"
           >
-            <div class="h-1.5 w-full overflow-hidden rounded-full" style="background: var(--bg-surface-muted)">
+            <div class="h-1.5 w-full overflow-hidden rounded-full" style="background: color-mix(in srgb, var(--border-strong) 55%, transparent)">
               <div
                 class="h-full rounded-full transition-[width] duration-75"
                 :style="{
@@ -671,7 +820,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <p class="mt-4 text-xs font-medium" style="color: var(--text-muted)">
+          <p class="relative z-10 mt-4 text-xs font-medium" style="color: var(--text-muted)">
             <template v-if="timerState === 'running'">
               {{
                 isEn
@@ -705,10 +854,10 @@ onBeforeUnmount(() => {
             </template>
           </p>
 
-          <!-- Latest Solve Quick Penalty Bar -->
+          <!-- Latest Solve Quick Penalty Bar (Liquid Glass Segmented Pill) -->
           <div
             v-if="latestSolve && timerState === 'idle'"
-            class="mt-5 flex flex-wrap items-center justify-center gap-2"
+            class="relative z-10 mt-5 flex flex-wrap items-center justify-center gap-2"
             @pointerdown.stop
             @pointerup.stop
           >
@@ -716,47 +865,73 @@ onBeforeUnmount(() => {
               {{ formatSolveDateTime(latestSolve.createdAt).fullStr }}
             </span>
             <span style="color: var(--border-strong)">·</span>
-            <button
-              type="button"
-              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-              :style="
-                latestSolve.penalty === 'ok'
-                  ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
-                  : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="setSolvePenalty(latestSolve, 'ok')"
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="isEn ? 'Latest Solve Penalty' : '最近成绩判罚'"
+              data-glass-host=""
+              class="cb-segmented flex items-center gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-secondary)"
             >
-              OK
-            </button>
+              <GlassLens
+                :value="latestSolve.penalty"
+                orientation="horizontal"
+                :disabled="!glassEnabled"
+              />
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="latestSolve.penalty === 'ok'"
+                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="latestSolve.penalty === 'ok' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+                @click="setSolvePenalty(latestSolve, 'ok')"
+              >
+                <span
+                  v-if="latestSolve.penalty === 'ok'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <span class="relative z-20">OK</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="latestSolve.penalty === '+2'"
+                data-testid="timer-penalty-plus2"
+                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="latestSolve.penalty === '+2' ? { color: '#D97706', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+                @click="setSolvePenalty(latestSolve, latestSolve.penalty === '+2' ? 'ok' : '+2')"
+              >
+                <span
+                  v-if="latestSolve.penalty === '+2'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <span class="relative z-20">+2</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="latestSolve.penalty === 'DNF'"
+                data-testid="timer-penalty-dnf"
+                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="latestSolve.penalty === 'DNF' ? { color: '#DC2626', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+                @click="setSolvePenalty(latestSolve, latestSolve.penalty === 'DNF' ? 'ok' : 'DNF')"
+              >
+                <span
+                  v-if="latestSolve.penalty === 'DNF'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <span class="relative z-20">DNF</span>
+              </button>
+            </div>
             <button
               type="button"
-              data-testid="timer-penalty-plus2"
-              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-              :style="
-                latestSolve.penalty === '+2'
-                  ? { background: 'rgba(245, 158, 11, 0.16)', color: '#D97706', borderColor: '#F59E0B' }
-                  : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="setSolvePenalty(latestSolve, latestSolve.penalty === '+2' ? 'ok' : '+2')"
-            >
-              +2
-            </button>
-            <button
-              type="button"
-              data-testid="timer-penalty-dnf"
-              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-              :style="
-                latestSolve.penalty === 'DNF'
-                  ? { background: 'rgba(239, 68, 68, 0.16)', color: '#DC2626', borderColor: '#EF4444' }
-                  : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="setSolvePenalty(latestSolve, latestSolve.penalty === 'DNF' ? 'ok' : 'DNF')"
-            >
-              DNF
-            </button>
-            <button
-              type="button"
-              class="rounded-md border border-red-500/35 px-2 py-1 text-xs text-red-500 hover:bg-red-500/10"
+              class="cb-glass-action-btn rounded-lg px-2 py-1 text-xs text-red-500 hover:border-red-500/60 hover:text-red-400"
               title="删除本次成绩"
               @click="deleteSolve(latestSolve)"
             >
@@ -765,31 +940,39 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <!-- Compact Bottom Keybinding & Trigger Mode Bar -->
-        <section class="cb-surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-2.5">
+        <!-- Compact Bottom Liquid Glass Keybinding & Trigger Mode Bar -->
+        <section class="cb-glass-panel flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-2.5">
           <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="timer-rebind-btn"
-              class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
-              :style="
-                isRecordingKey
-                  ? { background: 'rgba(245, 158, 11, 0.16)', borderColor: '#F59E0B', color: '#D97706' }
-                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
-              "
-              @click="isRecordingKey = !isRecordingKey"
-            >
-              <Keyboard class="h-3.5 w-3.5" />
-              <span v-if="isRecordingKey">{{ isEn ? 'Press any key... (Esc to cancel)' : '请按下任意按键...（Esc 取消）' }}</span>
-              <span v-else>
-                {{ isEn ? 'Trigger:' : '触发键：' }}<strong>{{ triggerKeyLabel }}</strong> {{ isEn ? '(Rebind)' : '（修改）' }}
-              </span>
-            </button>
+            <div data-glass-host="" class="inline-flex">
+              <button
+                type="button"
+                data-testid="timer-rebind-btn"
+                class="cb-glass-action-btn relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+                :style="
+                  isRecordingKey
+                    ? { color: '#F59E0B', borderColor: 'rgba(245, 158, 11, 0.7)' }
+                    : { color: 'var(--text-primary)' }
+                "
+                @click="isRecordingKey = !isRecordingKey"
+              >
+                <span
+                  v-if="isRecordingKey && glassEnabled"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-lg"
+                />
+                <Keyboard class="relative z-20 h-3.5 w-3.5" />
+                <span v-if="isRecordingKey" class="relative z-20">{{ isEn ? 'Press any key... (Esc to cancel)' : '请按下任意按键...（Esc 取消）' }}</span>
+                <span v-else class="relative z-20">
+                  {{ isEn ? 'Trigger:' : '触发键：' }}<strong>{{ triggerKeyLabel }}</strong> {{ isEn ? '(Rebind)' : '（修改）' }}
+                </span>
+              </button>
+            </div>
 
             <button
               v-if="settings.timerTriggerKey !== 'Space'"
               type="button"
-              class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs"
+              class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs"
               @click="settings.setTimerTriggerKey('Space'); ui.notify(isEn ? 'Trigger key reset to Space' : '已恢复默认空格键触发', 'info', 1400)"
             >
               <RotateCcw class="h-3.5 w-3.5" />{{ isEn ? 'Reset Space' : '恢复空格' }}
@@ -797,53 +980,87 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="timer-mouse-toggle"
-              class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
-              :style="
-                settings.timerMouseEnabled
-                  ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
-                  : { color: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="settings.setTimerMouseEnabled(!settings.timerMouseEnabled)"
-            >
-              <MousePointerClick class="h-3.5 w-3.5" />
-              <span>{{ t('timer.mouseToggle') }}: {{ settings.timerMouseEnabled ? (isEn ? 'ON' : '开') : (isEn ? 'OFF' : '关') }}</span>
-            </button>
-
-            <div class="cb-segmented flex items-center gap-0.5">
+            <div data-glass-host="" class="inline-flex">
               <button
                 type="button"
+                data-testid="timer-mouse-toggle"
+                class="cb-glass-action-btn relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+                :style="
+                  settings.timerMouseEnabled
+                    ? { color: 'var(--text-primary)', fontWeight: 600 }
+                    : { color: 'var(--text-muted)' }
+                "
+                @click="settings.setTimerMouseEnabled(!settings.timerMouseEnabled)"
+              >
+                <span
+                  v-if="settings.timerMouseEnabled"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-lg"
+                />
+                <MousePointerClick class="relative z-20 h-3.5 w-3.5" :style="settings.timerMouseEnabled ? { color: 'var(--accent)' } : undefined" />
+                <span class="relative z-20">{{ t('timer.mouseToggle') }}: {{ settings.timerMouseEnabled ? (isEn ? 'ON' : '开') : (isEn ? 'OFF' : '关') }}</span>
+              </button>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="isEn ? 'Timer Start Mode' : '计时器起表模式'"
+              data-glass-host=""
+              class="cb-segmented flex items-center gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-muted)"
+            >
+              <GlassLens
+                :value="settings.timerStartMode"
+                orientation="horizontal"
+                :disabled="!glassEnabled"
+              />
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="settings.timerStartMode === 'instant'"
                 data-testid="timer-mode-instant"
-                class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
-                :class="settings.timerStartMode === 'instant' ? 'cb-glass-active-tab' : ''"
-                :style="settings.timerStartMode === 'instant' ? undefined : { color: 'var(--text-muted)' }"
+                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="settings.timerStartMode === 'instant' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
                 @click="settings.setTimerStartMode('instant')"
               >
-                {{ t('timer.instantMode') }}
+                <span
+                  v-if="settings.timerStartMode === 'instant'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <span class="relative z-20">{{ t('timer.instantMode') }}</span>
               </button>
               <button
                 type="button"
+                role="radio"
+                :aria-checked="settings.timerStartMode === 'hold'"
                 data-testid="timer-mode-hold"
-                class="rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
-                :class="settings.timerStartMode === 'hold' ? 'cb-glass-active-tab' : ''"
-                :style="settings.timerStartMode === 'hold' ? undefined : { color: 'var(--text-muted)' }"
+                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="settings.timerStartMode === 'hold' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
                 title="长按 1.0 秒变绿后松手起表"
                 @click="settings.setTimerStartMode('hold')"
               >
-                {{ t('timer.holdMode') }}
+                <span
+                  v-if="settings.timerStartMode === 'hold'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <span class="relative z-20">{{ t('timer.holdMode') }}</span>
               </button>
             </div>
           </div>
         </section>
       </div>
 
-      <!-- Right Column: WCA Stats + Full-Height Dated Solve History -->
+      <!-- Right Column: Liquid Glass WCA Stats + Full-Height Dated Solve History -->
       <aside class="flex min-h-0 flex-col gap-4">
-        <!-- 2x2 Stats Grid -->
+        <!-- 2x2 Liquid Glass Stats Grid -->
         <section class="grid grid-cols-2 gap-2.5">
-          <div class="cb-surface rounded-xl p-3.5">
+          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="flex items-center gap-1 text-[11px]" style="color: var(--text-muted)">
               <Trophy class="h-3.5 w-3.5 text-amber-500" />{{ t('timer.best') }}
             </div>
@@ -851,19 +1068,19 @@ onBeforeUnmount(() => {
               {{ formatTimerMs(stats.best) }}
             </div>
           </div>
-          <div class="cb-surface rounded-xl p-3.5">
+          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.mean') }} ({{ stats.count }})</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               {{ formatTimerMs(stats.mean) }}
             </div>
           </div>
-          <div class="cb-surface rounded-xl p-3.5">
+          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao5') }} {{ formatTimerMs(stats.bestAo5) }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--accent)">
               {{ formatTimerMs(stats.ao5) }}
             </div>
           </div>
-          <div class="cb-surface rounded-xl p-3.5">
+          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao12') }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               {{ formatTimerMs(stats.ao12) }}
@@ -871,53 +1088,108 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <!-- Solve History with Year-Month-Day Timestamps & Date Filter -->
-        <section class="cb-surface flex min-h-0 flex-1 flex-col rounded-xl p-4">
+        <!-- Liquid Glass Solve History with Year-Month-Day Timestamps & Sliding GlassLens Selection -->
+        <section class="cb-glass-panel flex min-h-0 flex-1 flex-col rounded-xl p-4">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-sm font-semibold">{{ t('timer.history') }} ({{ filteredSolves.length }})</h2>
             <button
               v-if="solves.length > 0"
               type="button"
-              class="inline-flex items-center gap-1 rounded-md border border-red-500/35 px-2 py-0.5 text-[11px] text-red-500 hover:bg-red-500/10"
+              class="cb-glass-action-btn inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-red-500 hover:border-red-500/60"
               @click="clearAllSolves"
             >
               <Trash2 class="h-3 w-3" />{{ t('common.clear') }}
             </button>
           </div>
 
-          <!-- Date Filter Row (Year-Month-Day) -->
-          <div class="mt-2.5 flex items-center gap-2">
-            <Calendar class="h-3.5 w-3.5 shrink-0" style="color: var(--text-muted)" />
-            <select
-              v-model="selectedDateFilter"
-              data-testid="timer-date-filter"
-              class="w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none"
-              style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
-            >
-              <option value="all">{{ t('timer.allDates') }} ({{ solves.length }})</option>
-              <option v-for="d in availableDates" :key="d" :value="d">
-                {{ d === todayKey ? `${d} (${isEn ? 'Today' : '今天'} · ${todayCount})` : d }}
-              </option>
-            </select>
+          <!-- Date Filter Row (3D Liquid Glass Date Reel Trigger) -->
+          <div ref="historyReelWrapRef" class="relative z-40 mt-2.5">
+            <span data-glass-host="" class="block w-full">
+              <button
+                type="button"
+                data-testid="timer-date-filter"
+                :data-value="selectedDateFilter"
+                :aria-expanded="activeDateReel === 'history'"
+                class="cb-glass-action-btn relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-xs outline-none"
+                style="color: var(--text-primary)"
+                :title="isEn ? 'Click to open 3D Liquid Glass Date Reel' : '点击打开 3D 液态玻璃日期滚轮'"
+                @click="toggleDateReel('history')"
+              >
+                <span
+                  v-if="(activeDateReel === 'history' || selectedDateFilter !== 'all') && glassEnabled"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-lg"
+                />
+                <span class="relative z-20 inline-flex min-w-0 items-center gap-2 truncate">
+                  <Calendar class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
+                  <span class="truncate">{{ historyDateFilterLabel }}</span>
+                </span>
+                <ChevronDown
+                  class="relative z-20 h-3.5 w-3.5 shrink-0 transition-transform duration-200"
+                  :class="activeDateReel === 'history' ? 'rotate-180' : ''"
+                  style="color: var(--text-muted)"
+                />
+              </button>
+            </span>
+
+            <Transition name="cb-modal">
+              <div
+                v-if="activeDateReel === 'history'"
+                class="absolute right-0 z-50"
+                :class="historyReelOpenUp ? 'bottom-full mb-2' : 'top-full mt-2'"
+              >
+                <GlassDateReel
+                  :model-value="reelDate"
+                  :active-filter="selectedDateFilter"
+                  :solve-count-on-date="solvesCountOnReelDate"
+                  :total-solves="solves.length"
+                  :glass-enabled="glassEnabled"
+                  @update:model-value="handleReelDateUpdate"
+                  @select-date-filter="handleReelDateFilter"
+                  @close="activeDateReel = null"
+                />
+              </div>
+            </Transition>
           </div>
 
           <div
             v-if="filteredSolves.length === 0"
             class="mt-3 flex flex-1 items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs"
-            style="color: var(--text-muted)"
+            style="border-color: color-mix(in srgb, var(--border-strong) 55%, transparent); color: var(--text-muted)"
           >
             {{ selectedDateFilter === 'all' ? t('timer.empty') : `${selectedDateFilter} — ${isEn ? 'No solves' : '暂无计时记录'}` }}
           </div>
 
-          <div v-else class="cb-scroll mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
+          <div
+            v-else
+            role="radiogroup"
+            aria-orientation="vertical"
+            :aria-label="t('timer.history')"
+            data-glass-host=""
+            class="cb-scroll mt-3 flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-1 py-1"
+          >
+            <GlassLens
+              :value="activeSolveKey"
+              orientation="vertical"
+              :disabled="!glassEnabled"
+            />
             <div
               v-for="(s, idx) in filteredSolves"
               :key="s.id ?? s.createdAt"
+              role="radio"
+              :aria-checked="activeSolveKey === solveRowKey(s)"
               data-testid="timer-solve-row"
-              class="rounded-lg border px-3 py-2 text-xs"
-              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+              class="cb-glass-panel relative cursor-pointer select-none rounded-lg px-3 py-2 text-xs"
+              @click="selectedSolveKey = solveRowKey(s)"
             >
-              <div class="flex items-center justify-between gap-2">
+              <span
+                v-if="activeSolveKey === solveRowKey(s)"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-lg"
+              />
+              <div class="relative z-20 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
                     #{{ filteredSolves.length - idx }}
@@ -933,51 +1205,55 @@ onBeforeUnmount(() => {
                 <div class="flex items-center gap-1">
                   <button
                     type="button"
+                    data-glass-no-drag=""
                     class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
                     :style="s.penalty === '+2' ? { color: '#D97706', fontWeight: 700 } : { color: 'var(--text-muted)' }"
-                    @click="setSolvePenalty(s, s.penalty === '+2' ? 'ok' : '+2')"
+                    @click.stop="setSolvePenalty(s, s.penalty === '+2' ? 'ok' : '+2')"
                   >
                     +2
                   </button>
                   <button
                     type="button"
+                    data-glass-no-drag=""
                     class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
                     :style="s.penalty === 'DNF' ? { color: '#DC2626', fontWeight: 700 } : { color: 'var(--text-muted)' }"
-                    @click="setSolvePenalty(s, s.penalty === 'DNF' ? 'ok' : 'DNF')"
+                    @click.stop="setSolvePenalty(s, s.penalty === 'DNF' ? 'ok' : 'DNF')"
                   >
                     DNF
                   </button>
                   <button
                     type="button"
+                    data-glass-no-drag=""
                     class="rounded p-1 text-red-500 hover:bg-red-500/10"
                     title="删除此记录"
-                    @click="deleteSolve(s)"
+                    @click.stop="deleteSolve(s)"
                   >
                     <Trash2 class="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div class="mt-1 flex items-center justify-between gap-2 text-[11px]" style="color: var(--text-muted)">
+              <div class="relative z-20 mt-1 flex items-center justify-between gap-2 text-[11px]" style="color: var(--text-muted)">
                 <span class="shrink-0 font-mono tabular-nums">{{ formatSolveDateTime(s.createdAt).fullStr }}</span>
                 <button
                   v-if="s.solution"
                   type="button"
+                  data-glass-no-drag=""
                   class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors"
                   style="background: var(--accent-soft); color: var(--accent)"
                   title="前往智能魔方工作台回放并导出复原视频"
-                  @click="openSolveInSmartCubeStudio(s)"
+                  @click.stop="openSolveInSmartCubeStudio(s)"
                 >
                   <Film class="h-3 w-3" />
                   <span>{{ t('timer.replayExport') }}</span>
                 </button>
               </div>
-              <p class="mt-1 truncate font-mono text-[10.5px]" style="color: var(--text-muted)" :title="s.scramble">
+              <p class="relative z-20 mt-1 truncate font-mono text-[10.5px]" style="color: var(--text-muted)" :title="s.scramble">
                 {{ s.scramble }}
               </p>
               <p
                 v-if="s.solution"
-                class="mt-0.5 truncate font-mono text-[10px]"
+                class="relative z-20 mt-0.5 truncate font-mono text-[10px]"
                 style="color: var(--text-secondary)"
                 :title="`还原步骤：${s.solution}`"
               >
