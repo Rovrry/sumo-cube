@@ -658,6 +658,18 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
 
+    // Analytics dashboard tab renders KPI sparklines, heatmap, consistency timeline, and per-mode breakdown
+    await wrapper.find('[data-testid="timer-tab-stats"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-stats-dashboard"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="stats-heatmap-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="stats-timeline-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="stats-per-mode-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="stats-demo-toggle"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="timer-tab-timer"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-pad"]').exists()).toBe(true)
+
     const pad = wrapper.find('[data-testid="timer-pad"]')
 
     // 1) In default 1.0s hold mode: short press (<1s) enters 'holding' with progress bar and cancels back to 'idle' on release

@@ -40,8 +40,8 @@ const ui = useUiStore()
           </button>
           <button
             type="button"
-            class="rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors"
-            :class="ui.confirmState.options.danger ? 'bg-red-600 hover:bg-red-700' : 'cb-btn-primary'"
+            class="rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+            :class="ui.confirmState.options.danger ? 'bg-red-600 text-white hover:bg-red-700' : 'cb-btn-primary'"
             @click="ui.resolveConfirm(true)"
           >
             {{ ui.confirmState.options.confirmText || '确定' }}

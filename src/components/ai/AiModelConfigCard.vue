@@ -196,7 +196,7 @@ async function handleTestConnection() {
         class="shrink-0 h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors"
         :class="
           enabled
-            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg, #ffffff)]'
+            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
             : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
         "
         @click="enabled = !enabled"
@@ -467,7 +467,7 @@ async function handleTestConnection() {
         <button
           type="button"
           data-testid="ai-save-config-btn"
-          class="h-8 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+          class="h-8 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
           :disabled="saving"
           @click="handleSave(false)"
         >

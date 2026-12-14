@@ -544,7 +544,7 @@ async function copyMarkdownReport() {
                       <span class="text-[12.5px] font-semibold text-[var(--text-primary)]">{{ drill.title }}</span>
                       <button
                         type="button"
-                        class="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[11px] font-semibold hover:opacity-90"
+                        class="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] font-semibold hover:opacity-90"
                         @click="emit('jump-drill', drill.targetModule)"
                       >
                         {{ isEn ? `Practice ${entityName(drill.targetModule)} →` : `去练 ${drill.targetModule} →` }}
@@ -594,7 +594,7 @@ async function copyMarkdownReport() {
               </button>
               <button
                 type="button"
-                class="h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12px] font-semibold hover:opacity-90"
+                class="h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[12px] font-semibold hover:opacity-90"
                 @click="emit('close')"
               >
                 {{ isEn ? 'Close' : '关闭' }}

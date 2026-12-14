@@ -727,6 +727,51 @@ html[data-theme-mode='light'] .cb-reel-pill--crystal {
     0 8px 18px -6px rgba(0, 0, 0, 0.4);
 }
 
+/* Timer Analytics Dashboard Heatmap & Consistency Timeline Cells */
+.cb-heat-lv-0,
+.cb-timeline-empty {
+  background-color: rgba(255, 255, 255, 0.055);
+}
+
+.cb-heat-lv-1 {
+  background-color: rgba(37, 99, 235, 0.32);
+}
+
+.cb-heat-lv-2 {
+  background-color: rgba(37, 99, 235, 0.55);
+}
+
+.cb-heat-lv-3 {
+  background-color: rgba(59, 130, 246, 0.78);
+}
+
+.cb-heat-lv-4 {
+  background-color: #3b82f6;
+  box-shadow: 0 0 8px -2px rgba(59, 130, 246, 0.65);
+}
+
+html[data-theme-mode='light'] .cb-heat-lv-0,
+html[data-theme-mode='light'] .cb-timeline-empty {
+  background-color: rgba(15, 23, 42, 0.065);
+}
+
+html[data-theme-mode='light'] .cb-heat-lv-1 {
+  background-color: rgba(37, 99, 235, 0.22);
+}
+
+html[data-theme-mode='light'] .cb-heat-lv-2 {
+  background-color: rgba(37, 99, 235, 0.44);
+}
+
+html[data-theme-mode='light'] .cb-heat-lv-3 {
+  background-color: rgba(37, 99, 235, 0.72);
+}
+
+html[data-theme-mode='light'] .cb-heat-lv-4 {
+  background-color: #2563eb;
+  box-shadow: 0 0 6px -2px rgba(37, 99, 235, 0.45);
+}
+
 [data-glass-moving] [data-glass-highlight] {
   opacity: 0 !important;
 }

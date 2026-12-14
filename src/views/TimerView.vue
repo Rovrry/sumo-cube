@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  BarChart3,
   Calendar,
   Check,
   ChevronDown,
@@ -36,6 +37,7 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import GlassDateReel from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import TimerStatsDashboard from '@/components/timer/TimerStatsDashboard.vue'
 import { useUiStore } from '@/stores/uiStore'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
@@ -53,10 +55,12 @@ const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
 
+const activeTimerTab = ref<'timer' | 'stats'>('timer')
 const activeMode = ref<CubeMode>(modeStore.currentMode)
 const scramble = ref<string>(generateScramble(activeMode.value))
 const copiedScramble = ref(false)
 const solves = ref<SolveRecord[]>([])
+const allModeSolves = ref<SolveRecord[]>([])
 const nowDate = ref<Date>(new Date())
 const reelDate = ref<Date>(new Date())
 const activeDateReel = ref<'header' | 'history' | null>(null)
@@ -208,9 +212,14 @@ const displayColor = computed(() => {
 })
 
 async function loadSolves() {
-  const rows = await db.timerSolves.where('cubeMode').equals(activeMode.value).toArray()
+  const [rows, allRows] = await Promise.all([
+    db.timerSolves.where('cubeMode').equals(activeMode.value).toArray(),
+    db.timerSolves.toArray()
+  ])
   rows.sort((a, b) => (b.id ?? 0) - (a.id ?? 0))
+  allRows.sort((a, b) => (b.id ?? 0) - (a.id ?? 0))
   solves.value = rows
+  allModeSolves.value = allRows
 }
 
 function refreshScramble() {
@@ -348,6 +357,7 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
       await db.timerSolves.update(id, { penalty: savedPenalty })
     }
     selectedSolveKey.value = String(id)
+    allModeSolves.value = [{ ...rec, id, penalty: savedPenalty }, ...allModeSolves.value.filter((s) => s.id !== id)]
   }
 }
 
@@ -429,6 +439,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 function handleWindowKeyDown(e: KeyboardEvent) {
   if (ui.searchOpen || ui.confirmState.visible) return
+  if (activeTimerTab.value === 'stats') return
 
   if (activeDateReel.value) {
     if (e.code === 'Escape') {
@@ -508,6 +519,7 @@ function handlePadPointerCancel() {
 async function setSolvePenalty(solve: SolveRecord, penalty: SolvePenalty) {
   const targetKey = solveRowKey(solve)
   solves.value = solves.value.map((s) => (solveRowKey(s) === targetKey ? { ...s, penalty } : s))
+  allModeSolves.value = allModeSolves.value.map((s) => (solveRowKey(s) === targetKey ? { ...s, penalty } : s))
   if (solve.id != null) {
     await db.timerSolves.update(solve.id, { penalty })
   }
@@ -516,6 +528,7 @@ async function setSolvePenalty(solve: SolveRecord, penalty: SolvePenalty) {
 async function deleteSolve(solve: SolveRecord) {
   const targetKey = solveRowKey(solve)
   solves.value = solves.value.filter((s) => solveRowKey(s) !== targetKey)
+  allModeSolves.value = allModeSolves.value.filter((s) => solveRowKey(s) !== targetKey)
   if (solves.value.length === 0) {
     elapsedMs.value = 0
   }
@@ -535,6 +548,7 @@ async function clearAllSolves() {
   if (!ok) return
   await db.timerSolves.where('cubeMode').equals(activeMode.value).delete()
   solves.value = []
+  allModeSolves.value = allModeSolves.value.filter((s) => s.cubeMode !== activeMode.value)
   elapsedMs.value = 0
   selectedDateFilter.value = 'all'
   ui.notify('已清空当前阶数计时记录', 'info')
@@ -612,8 +626,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full flex-1 overflow-hidden p-5 lg:p-6">
-    <div class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <!-- Left Column: Training Stage (Header + Scramble + Hero Timer Pad + Keybind Controls) -->
+    <div
+      class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5"
+      :class="activeTimerTab === 'timer' ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1'"
+    >
+      <!-- Left Column: Training Stage OR Full-Width Analytics Dashboard -->
       <div class="flex min-h-0 flex-col gap-4">
         <!-- Header Bar with Prominent Year-Month-Day -->
         <div class="relative z-30 flex flex-wrap items-center justify-between gap-3">
@@ -692,41 +709,105 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- Mode Selector -->
-          <div
-            role="radiogroup"
-            aria-orientation="horizontal"
-            :aria-label="isEn ? 'Cube Mode' : '魔方阶数'"
-            data-glass-host=""
-            class="cb-segmented flex items-center gap-0.5"
-            style="--cb-segmented-inactive-color: var(--text-muted)"
-          >
-            <GlassLens
-              :value="activeMode"
-              orientation="horizontal"
-              :disabled="!glassEnabled"
-            />
-            <button
-              v-for="m in ALL_MODES"
-              :key="m"
-              type="button"
-              role="radio"
-              :aria-checked="activeMode === m"
-              class="relative cursor-pointer select-none rounded-[7px] px-3 py-1 text-xs font-medium transition-colors"
-              :style="activeMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-              @click="switchTimerMode(m)"
+          <!-- Top Right Controls: Timer / Stats Tab Switcher + Cube Mode Selector -->
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Timer vs Analytics Dashboard Liquid Glass Switcher -->
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="isEn ? 'Timer View Mode' : '计时视图切换'"
+              data-glass-host=""
+              class="cb-segmented flex items-center gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-muted)"
             >
-              <span
-                v-if="activeMode === m"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+              <GlassLens
+                :value="activeTimerTab"
+                orientation="horizontal"
+                :disabled="!glassEnabled"
               />
-              <span class="relative z-20">{{ isEn ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}</span>
-            </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="activeTimerTab === 'timer'"
+                data-testid="timer-tab-timer"
+                class="relative inline-flex cursor-pointer select-none items-center gap-1 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="activeTimerTab === 'timer' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+                @click="activeTimerTab = 'timer'"
+              >
+                <span
+                  v-if="activeTimerTab === 'timer'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <Timer class="relative z-20 h-3.5 w-3.5" />
+                <span class="relative z-20">{{ isEn ? 'Timer' : '计时台' }}</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="activeTimerTab === 'stats'"
+                data-testid="timer-tab-stats"
+                class="relative inline-flex cursor-pointer select-none items-center gap-1 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="activeTimerTab === 'stats' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+                @click="activeTimerTab = 'stats'"
+              >
+                <span
+                  v-if="activeTimerTab === 'stats'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <BarChart3 class="relative z-20 h-3.5 w-3.5" />
+                <span class="relative z-20">{{ isEn ? 'Analytics' : '统计概览' }}</span>
+              </button>
+            </div>
+
+            <!-- Mode Selector (shown on Timer stage) -->
+            <div
+              v-if="activeTimerTab === 'timer'"
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="isEn ? 'Cube Mode' : '魔方阶数'"
+              data-glass-host=""
+              class="cb-segmented flex items-center gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-muted)"
+            >
+              <GlassLens
+                :value="activeMode"
+                orientation="horizontal"
+                :disabled="!glassEnabled"
+              />
+              <button
+                v-for="m in ALL_MODES"
+                :key="m"
+                type="button"
+                role="radio"
+                :aria-checked="activeMode === m"
+                class="relative cursor-pointer select-none rounded-[7px] px-3 py-1 text-xs font-medium transition-colors"
+                :style="activeMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+                @click="switchTimerMode(m)"
+              >
+                <span
+                  v-if="activeMode === m"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <span class="relative z-20">{{ isEn ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
+        <!-- Full-Width Training Analytics Dashboard View -->
+        <TimerStatsDashboard
+          v-if="activeTimerTab === 'stats'"
+          :solves="allModeSolves"
+          :glass-enabled="glassEnabled"
+        />
+
+        <template v-else>
         <!-- Liquid Glass Scramble Card -->
         <section class="cb-glass-panel rounded-xl px-4 py-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1054,10 +1135,11 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </section>
+        </template>
       </div>
 
       <!-- Right Column: Liquid Glass WCA Stats + Full-Height Dated Solve History -->
-      <aside class="flex min-h-0 flex-col gap-4">
+      <aside v-if="activeTimerTab === 'timer'" class="flex min-h-0 flex-col gap-4">
         <!-- 2x2 Liquid Glass Stats Grid -->
         <section class="grid grid-cols-2 gap-2.5">
           <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">

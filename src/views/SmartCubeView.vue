@@ -873,7 +873,7 @@ onUnmounted(() => {
               <!-- Top-Right Last Move Badge -->
               <div
                 v-if="smartStore.lastMoveToken"
-                class="pointer-events-none absolute top-3 right-3 px-3 py-1 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] font-mono text-[15px] font-bold shadow-sm"
+                class="pointer-events-none absolute top-3 right-3 px-3 py-1 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] font-mono text-[15px] font-bold shadow-sm"
               >
                 {{ smartStore.lastMoveToken }}
               </div>
@@ -1194,7 +1194,7 @@ onUnmounted(() => {
                 v-if="!smartStore.isSimulating"
                 type="button"
                 data-testid="start-sim-btn"
-                class="flex-1 h-9 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                class="flex-1 h-9 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
                 @click="smartStore.startVirtualSimulation()"
               >
                 <Play class="w-3.5 h-3.5" />
@@ -1237,7 +1237,7 @@ onUnmounted(() => {
                     class="px-1.5 py-0.5 rounded font-mono text-[11px] transition-colors"
                     :class="
                       idx === smartStore.activeSimMoveIndex
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] font-bold'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-bold'
                         : idx < smartStore.activeSimMoveIndex
                           ? 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)] font-medium'
                           : 'text-[var(--text-muted)]'
@@ -1368,7 +1368,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 data-testid="run-ai-analysis-btn"
-                class="mt-0.5 w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                class="mt-0.5 w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
                 @click="smartStore.aiAnalyzing ? (smartStore.aiModalOpen = true) : handleRunAiAnalysis(false)"
               >
                 <Sparkles class="w-4 h-4" />
@@ -1555,7 +1555,7 @@ onUnmounted(() => {
             <div class="flex items-center gap-2 pt-1">
               <button
                 type="button"
-                class="flex-1 h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg, #ffffff)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-60"
+                class="flex-1 h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-60"
                 :disabled="isExporting"
                 @click="handleExportVideo"
               >
@@ -1628,7 +1628,7 @@ onUnmounted(() => {
                 :class="
                   smartStore.phoneBridgeInfo.running
                     ? 'bg-rose-600 text-white'
-                    : 'bg-[var(--accent)] text-[var(--accent-fg, #ffffff)]'
+                    : 'bg-[var(--accent)] text-[var(--accent-fg)]'
                 "
                 @click="handleTogglePhoneBridge"
               >

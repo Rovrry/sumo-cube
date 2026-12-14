@@ -62,62 +62,34 @@ const TRANSITION_STYLES: ReadonlyArray<{
   id: ThemeTransitionStyle
   label: string
   labelEn: string
-  desc: string
-  descEn: string
 }> = [
-  {
-    id: 'wave',
-    label: '液态折射波',
-    labelEn: 'Distortion Wave',
-    desc: 'WebGL2 光学透镜扩散环 + 边缘色散微粒',
-    descEn: 'WebGL2 optical lens shockwave with chromatic sparkles'
-  },
-  {
-    id: 'band',
-    label: '液态光幕',
-    labelEn: 'Luminous Band',
-    desc: '页面向按钮内倾聚合，再由顶部扫落柔光带',
-    descEn: 'Page leans toward switch, then luminous band sweeps top-down'
-  },
-  {
-    id: 'classic',
-    label: '经典圆形',
-    labelEn: 'Classic Circle',
-    desc: '原有 CSS View Transitions 圆形擦除',
-    descEn: 'Original CSS View Transitions circular wipe'
-  }
+  { id: 'wave', label: '液态折射波', labelEn: 'Distortion Wave' },
+  { id: 'band', label: '液态光幕', labelEn: 'Luminous Band' },
+  { id: 'classic', label: '经典圆形', labelEn: 'Classic Circle' }
 ]
 
 const GLASS_EDGE_EFFECTS: ReadonlyArray<{
   id: GlassEdgeEffect
   label: string
   labelEn: string
-  desc: string
-  descEn: string
   previewGradient: string
 }> = [
   {
     id: 'clean',
     label: '纯净玻璃',
     labelEn: 'Clean Crystal',
-    desc: '仅保留晶莹冰白高光折射边，极简无彩光',
-    descEn: 'Pure specular crystal glass rim only without colored aura',
     previewGradient: 'linear-gradient(90deg, rgba(148,163,184,0.35), rgba(255,255,255,0.95), rgba(148,163,184,0.35))'
   },
   {
     id: 'accent',
     label: '主题流光',
     labelEn: 'Accent Glow',
-    desc: '跟随当前强调色的固定常亮玻璃边缘辉光（无跑马灯）',
-    descEn: 'Static luminous glass rim glow synced to your active accent',
     previewGradient: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #ffffff), var(--accent), color-mix(in srgb, var(--accent) 65%, #ffffff))'
   },
   {
     id: 'wca',
     label: '魔方六色',
     labelEn: 'WCA 6-Color',
-    desc: 'WCA 标准白黄绿蓝红橙六色环绕跑马灯与边缘辉光',
-    descEn: 'Authentic WCA White·Yellow·Green·Blue·Red·Orange flowing rim',
     previewGradient: 'linear-gradient(90deg, #f8fafc 0%, #facc15 20%, #22c55e 40%, #2563eb 60%, #ef4444 80%, #f97316 100%)'
   }
 ]
@@ -259,9 +231,9 @@ async function handleDeleteSnapshot(snap: BackupRecord) {
   ui.notify('已删除快照', 'info')
 }
 
-const LANGUAGE_OPTIONS: Array<{ id: AppLocale; label: string; desc: string }> = [
-  { id: 'zh-CN', label: '简体中文', desc: '默认中文界面与中文 AI 复盘教练' },
-  { id: 'en-US', label: 'English', desc: 'English UI navigation & English AI Solve Coach' }
+const LANGUAGE_OPTIONS: Array<{ id: AppLocale; label: string }> = [
+  { id: 'zh-CN', label: '简体中文' },
+  { id: 'en-US', label: 'English' }
 ]
 
 async function handleRestoreMissingPresets() {
@@ -329,9 +301,6 @@ async function handleResetLetterIcon(letter: string) {
       <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <h1 class="text-[17px] font-semibold tracking-tight" style="color: var(--text-primary)">{{ t('settings.title') }}</h1>
-          <p class="mt-0.5 text-[11.5px]" style="color: var(--text-muted)">
-            {{ t('settings.subtitle') }}
-          </p>
         </div>
 
         <nav
@@ -384,9 +353,6 @@ async function handleResetLetterIcon(letter: string) {
             <Languages class="h-4 w-4" style="color: var(--accent)" />
             <h2 class="text-sm font-semibold">{{ t('settings.languageTitle') }}</h2>
           </div>
-          <span class="text-[11px]" style="color: var(--text-muted)">
-            {{ t('settings.languageHint') }}
-          </span>
         </div>
         <div
           role="radiogroup"
@@ -408,7 +374,7 @@ async function handleResetLetterIcon(letter: string) {
             role="radio"
             :aria-checked="settings.locale === lang.id"
             :data-testid="`locale-${lang.id}`"
-            class="relative cursor-pointer select-none rounded-xl border p-3 text-left transition-all"
+            class="relative cursor-pointer select-none rounded-xl border px-3.5 py-2.5 text-left transition-all"
             :style="
               settings.locale === lang.id
                 ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
@@ -429,7 +395,6 @@ async function handleResetLetterIcon(letter: string) {
             >
               {{ lang.label }}
             </div>
-            <div class="relative z-20 mt-0.5 text-[11px]" style="color: var(--text-muted)">{{ lang.desc }}</div>
           </button>
         </div>
       </section>
@@ -438,9 +403,6 @@ async function handleResetLetterIcon(letter: string) {
       <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
-          <span class="text-[11px]" style="color: var(--text-muted)">
-            {{ t('settings.themeHint') }}
-          </span>
         </div>
         <div class="mt-4">
           <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.accentColor') }}</div>
@@ -486,21 +448,12 @@ async function handleResetLetterIcon(letter: string) {
           </div>
         </div>
 
-        <!-- Liquid Glass Theme Transition Style (Option A Prototype) -->
+        <!-- Theme Transition Style -->
         <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
-                <Waves class="h-3.5 w-3.5" style="color: var(--accent)" />
-                <span>{{ isEn ? 'Theme Switch Transition (Liquid Glass Sweep)' : '主题切换转场效果（Liquid Glass 液态波浪）' }}</span>
-              </div>
-              <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
-                {{
-                  isEn
-                    ? 'Controls both Light/Dark wave transitions and sidebar segmented Liquid Glass lens (Classic disables both). Zero GPU overhead at rest.'
-                    : '同时控制主题/强调色波浪转场与侧边栏分段滑行光镜（选「经典圆形」将一并关闭光镜）；冷启动懒加载、静止零 GPU 负担。'
-                }}
-              </div>
+            <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
+              <Waves class="h-3.5 w-3.5" style="color: var(--accent)" />
+              <span>{{ isEn ? 'Theme Transition' : '主题切换动效' }}</span>
             </div>
             <button
               type="button"
@@ -512,13 +465,13 @@ async function handleResetLetterIcon(letter: string) {
             >
               <Sun v-if="settings.themeMode === 'dark'" class="pointer-events-none h-3.5 w-3.5" />
               <Moon v-else class="pointer-events-none h-3.5 w-3.5" />
-              <span class="pointer-events-none">{{ settings.themeMode === 'dark' ? (isEn ? 'Preview → Light' : '切换浅色试看') : (isEn ? 'Preview → Dark' : '切换深色试看') }}</span>
+              <span class="pointer-events-none">{{ settings.themeMode === 'dark' ? (isEn ? 'Light' : '切浅色') : (isEn ? 'Dark' : '切深色') }}</span>
             </button>
           </div>
           <div
             role="radiogroup"
             aria-orientation="horizontal"
-            :aria-label="isEn ? 'Theme Switch Transition' : '主题切换转场效果'"
+            :aria-label="isEn ? 'Theme Transition' : '主题切换动效'"
             data-glass-host=""
             class="mt-2.5 grid gap-2 sm:grid-cols-3"
             style="--cb-segmented-inactive-color: var(--text-primary)"
@@ -535,7 +488,7 @@ async function handleResetLetterIcon(letter: string) {
               role="radio"
               :aria-checked="settings.themeTransitionStyle === opt.id"
               :data-testid="`theme-transition-style-${opt.id}`"
-              class="relative cursor-pointer select-none rounded-xl border p-2.5 text-left transition-all"
+              class="relative cursor-pointer select-none rounded-xl border px-3 py-2.5 text-left transition-all"
               :style="
                 settings.themeTransitionStyle === opt.id
                   ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
@@ -556,33 +509,19 @@ async function handleResetLetterIcon(letter: string) {
               >
                 {{ isEn ? opt.labelEn : opt.label }}
               </div>
-              <div class="relative z-20 mt-0.5 text-[11px] leading-snug" style="color: var(--text-muted)">
-                {{ isEn ? opt.descEn : opt.desc }}
-              </div>
             </button>
           </div>
 
           <!-- Liquid Glass Edge Optical Effect Picker -->
           <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
-                  <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" />
-                  <span>{{ isEn ? 'Liquid Glass Edge Optical Effect' : '液态玻璃边缘光效（跑马灯与多色辉光）' }}</span>
-                </div>
-                <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
-                  {{
-                    isEn
-                      ? 'Applies live to both resting highlights and gliding/dragging WebGL2 Liquid Glass lenses across the entire app.'
-                      : '实时同步至全站液态玻璃组件的静止边缘与滑动/拖拽光镜本体，提供纯净玻璃、固定主题流光与 WCA 魔方六色三种风格。'
-                  }}
-                </div>
-              </div>
+            <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
+              <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" />
+              <span>{{ isEn ? 'Glass Edge Glow' : '液态玻璃光效' }}</span>
             </div>
             <div
               role="radiogroup"
               aria-orientation="horizontal"
-              :aria-label="isEn ? 'Liquid Glass Edge Optical Effect' : '液态玻璃边缘光效'"
+              :aria-label="isEn ? 'Glass Edge Glow' : '液态玻璃光效'"
               data-glass-host=""
               data-testid="glass-edge-effect-group"
               class="mt-2.5 grid gap-2 sm:grid-cols-3"
@@ -624,12 +563,9 @@ async function handleResetLetterIcon(letter: string) {
                   </span>
                 </div>
                 <div
-                  class="relative z-20 mt-1.5 h-1.5 w-full rounded-full"
+                  class="relative z-20 mt-2 h-1.5 w-full rounded-full"
                   :style="{ background: fx.previewGradient }"
                 />
-                <div class="relative z-20 mt-1.5 text-[10.5px] leading-snug" style="color: var(--text-muted)">
-                  {{ isEn ? fx.descEn : fx.desc }}
-                </div>
               </button>
             </div>
           </div>
@@ -638,17 +574,8 @@ async function handleResetLetterIcon(letter: string) {
         <!-- Formula Bottom & Front Color Orientation -->
         <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-medium" style="color: var(--text-primary)">
-                {{ isEn ? 'Formula Library Bottom & Front Color (WCA 24 Orientations)' : '公式库自定义底色与前面朝向（WCA 24 种真实物理朝向）' }}
-              </div>
-              <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
-                {{
-                  isEn
-                    ? 'Instant non-destructive sync across all 344 2D SVG legends, 3D animator stickers, and color wording (Smart Cube keeps physical hardware colors).'
-                    : '自由切换任意底色与前面，实时同步 344 条 2D 图例、3D 魔方演练与描述色词，缓解换底色识态疲劳（智能魔方保持实体物理配色）。'
-                }}
-              </div>
+            <div class="text-xs font-medium" style="color: var(--text-primary)">
+              {{ isEn ? 'Formula Bottom & Front Color' : '公式库底色与朝向' }}
             </div>
             <button
               type="button"
@@ -664,11 +591,11 @@ async function handleResetLetterIcon(letter: string) {
               {{
                 isEn
                   ? settings.formulaFocusMask
-                    ? 'Stage Gray Mask: ON'
-                    : 'Stage Gray Mask: OFF (Full)'
+                    ? 'Stage Mask: ON'
+                    : 'Stage Mask: OFF'
                   : settings.formulaFocusMask
                     ? '阶段灰块遮罩：开'
-                    : '阶段灰块遮罩：关（全彩）'
+                    : '阶段灰块遮罩：关'
               }}
             </button>
           </div>
@@ -677,19 +604,10 @@ async function handleResetLetterIcon(letter: string) {
           </div>
         </div>
 
-        <!-- Global AI Mascot (CubeBot) Display Controls -->
+        <!-- Desktop Pet Controls -->
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div>
-            <div class="text-xs font-medium" style="color: var(--text-primary)">
-              {{ isEn ? 'Global AI Virtual Pet (SuMo Tiger-Hat Companion)' : '全局悬浮 AI 虎帽萌宠（素魔 AI 伴侣）' }}
-            </div>
-            <div class="mt-0.5 text-[11px]" style="color: var(--text-muted)">
-              {{
-                isEn
-                  ? 'Chibi tiger-hat cuber companion with 3 live poses, animated tiger tail, 14 moods, cursor tracking, free drag, wheel/panel resize, and right-click random mood'
-                  : '老虎帽魔方少女三态立绘与动态虎尾挂件，支持 14 种情绪叠层、盯鼠联动、自由拖拽停驻、滚轮/面板缩放与右键随机表情'
-              }}
-            </div>
+          <div class="text-xs font-medium" style="color: var(--text-primary)">
+            {{ isEn ? 'Desktop Pet' : '桌面萌宠' }}
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button
@@ -903,9 +821,6 @@ async function handleResetLetterIcon(letter: string) {
               <div class="relative z-20 text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
                 {{ isEn ? item.labelEn : item.label }}
               </div>
-              <div class="relative z-20 mt-1 text-[11px] leading-snug" style="color: var(--text-muted)">
-                {{ isEn ? item.descEn : item.desc }}
-              </div>
             </button>
           </div>
         </div>
@@ -914,11 +829,7 @@ async function handleResetLetterIcon(letter: string) {
         <div class="mt-4 rounded-xl border p-3.5" style="background: var(--bg-canvas); border-color: var(--border-subtle)">
           <div class="text-[11px] font-medium" style="color: var(--text-muted)">{{ t('settings.fontPreview') }}</div>
           <p class="mt-1 text-sm font-medium" style="color: var(--text-primary)">
-            {{
-              isEn
-                ? 'PLL T-Perm · Swap adjacent corners & edges (live preview of UI font size & family)'
-                : 'PLL T-Perm · 顶层四角与对棱交换（实时跟随全局界面字号与字体风格）'
-            }}
+            {{ isEn ? 'PLL T-Perm · Adjacent Corners & Edges' : 'PLL T-Perm · 顶层四角与对棱交换' }}
           </p>
           <p
             class="mt-1.5 font-mono font-semibold tracking-wide"
@@ -939,9 +850,6 @@ async function handleResetLetterIcon(letter: string) {
           <Sparkles class="h-4 w-4" style="color: var(--accent)" />
           <h2 class="text-sm font-semibold">{{ t('settings.aiTitle') }}</h2>
         </div>
-        <p class="mt-1 text-xs" style="color: var(--text-muted)">
-          {{ t('settings.aiDesc') }}
-        </p>
         <div class="mt-3.5">
           <AiModelConfigCard />
         </div>
@@ -999,12 +907,7 @@ async function handleResetLetterIcon(letter: string) {
       <!-- Letter Move Icon Mapping -->
       <section v-if="activePane === 'all' || activePane === 'notation'" class="cb-pref-group p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
-            <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
-              {{ t('settings.letterMapDesc') }}
-            </p>
-          </div>
+          <h2 class="text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
           <div
             role="radiogroup"
             aria-orientation="horizontal"
