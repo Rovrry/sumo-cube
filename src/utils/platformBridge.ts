@@ -102,7 +102,7 @@ export const platformBridge: CubebaseElectronAPI = {
         hasAdapter: false,
         powered: false,
         blocked: false,
-        message: '当前环境不支持 Web Bluetooth，请使用 Linux 桌面版或开启系统蓝牙。'
+        message: '当前环境不支持 Web Bluetooth，请使用桌面客户端或开启系统蓝牙。'
       }
     }
     if (typeof navBt.getAvailability === 'function') {
@@ -147,7 +147,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.startPhoneGyroBridge) {
       return window.cubebaseAPI.startPhoneGyroBridge()
     }
-    throw new Error('手机陀螺仪本地服务仅在 Linux 桌面客户端中可用')
+    throw new Error('手机陀螺仪本地服务仅在桌面客户端中可用')
   },
 
   async stopPhoneGyroBridge(): Promise<PhoneGyroBridgeInfo> {
@@ -195,14 +195,14 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.fetchAiModels) {
       return window.cubebaseAPI.fetchAiModels(override)
     }
-    return { ok: false, models: [], error: '拉取网关模型列表仅支持在 Linux 桌面客户端中运行' }
+    return { ok: false, models: [], error: '拉取网关模型列表仅支持在桌面客户端中运行' }
   },
 
   async testAiConnection(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
     if (window.cubebaseAPI?.testAiConnection) {
       return window.cubebaseAPI.testAiConnection(override)
     }
-    return { ok: false, error: '外部大模型连通性测试仅支持在 Linux 桌面客户端中运行' }
+    return { ok: false, error: '外部大模型连通性测试仅支持在桌面客户端中运行' }
   },
 
   async runAiCompletion(
@@ -213,7 +213,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.runAiCompletion) {
       return window.cubebaseAPI.runAiCompletion(systemPrompt, userPrompt, options)
     }
-    return { ok: false, error: '当前预览环境不支持调用外部大模型接口，请在 Linux 桌面端使用。' }
+    return { ok: false, error: '当前预览环境不支持调用外部大模型接口，请在桌面客户端中使用。' }
   },
 
   onAiStreamChunk(listener: (event: AiStreamChunkEvent) => void) {

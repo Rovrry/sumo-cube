@@ -6,8 +6,12 @@ import { PhoneGyroBridgeServer } from './phoneGyroServer'
 const isDev = !app.isPackaged && Boolean(process.env.VITE_DEV_SERVER_URL || process.env.NODE_ENV === 'development')
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173'
 
-// Enable Web Bluetooth API for Linux BlueZ smart cube communication
+// Enable Web Bluetooth API for Linux BlueZ & Windows BLE smart cube communication
 app.commandLine.appendSwitch('enable-experimental-web-platform-features')
+// Set Windows AppUserModelId for proper taskbar pinning and native notifications
+if (process.platform === 'win32') {
+  app.setAppUserModelId('io.github.rovrry.sumo-cube')
+}
 // Use native Wayland on Wayland sessions (eliminates XWayland compositing jitter) while auto-falling back to X11
 if (process.platform === 'linux' && !process.env.ELECTRON_OZONE_PLATFORM_HINT) {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
@@ -23,16 +27,17 @@ if (!gotLock) {
 }
 
 function createMainWindow(): BrowserWindow {
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
   const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'icon.png')
-    : path.join(__dirname, '../build/icons/icon.png')
+    ? path.join(process.resourcesPath, iconFile)
+    : path.join(__dirname, '../build/icons', iconFile)
 
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    title: '素魔 — Linux 魔方公式库',
+    title: '素魔 — 魔方公式库',
     icon: iconPath,
     backgroundColor: '#F8FAFC',
     show: false,

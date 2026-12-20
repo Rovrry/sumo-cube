@@ -479,6 +479,25 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     expect(writeTextSpy).toHaveBeenCalledWith(cmdText)
     aboutWrapper.unmount()
+
+    // AboutView adapts cleanly to Windows (win32) with PowerShell cleanup command & preserves attribution
+    const bridgeMod = await import('@/utils/platformBridge')
+    const winSpy = vi.spyOn(bridgeMod.platformBridge, 'getAppInfo').mockResolvedValueOnce({
+      appName: '素魔 (SuMo)',
+      version: '1.11.0',
+      platform: 'win32',
+      electronVersion: '33.2.1',
+      isElectron: true
+    })
+    const winAboutWrapper = mount(AboutView, { global: { plugins: [pinia] } })
+    await flushPromises()
+    expect(winAboutWrapper.find('[data-testid="uninstall-guide"]').text()).toContain('Windows 彻底卸载')
+    expect(winAboutWrapper.find('[data-testid="uninstall-command"]').text()).toContain('Remove-Item -Recurse -Force')
+    expect(winAboutWrapper.find('[data-testid="uninstall-guide"]').text()).not.toContain('sudo apt purge')
+    expect(winAboutWrapper.find('[data-testid="uninstall-guide"]').text()).not.toContain('不保留任何数据')
+    expect(winAboutWrapper.text()).toContain('Kidd-ing / CubeBase')
+    winAboutWrapper.unmount()
+    winSpy.mockRestore()
   })
 
   it('Cube3DPlayer provides fixed reference orientation controls, view lock, and one-click reference reset, while SettingsView has no Liquid Glass toggles', async () => {

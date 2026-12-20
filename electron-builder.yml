@@ -13,6 +13,32 @@ files:
 extraResources:
   - from: build/icons/icon.png
     to: icon.png
+  - from: build/icons/icon.ico
+    to: icon.ico
+win:
+  icon: build/icons/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  shortcutName: 素魔
+  uninstallDisplayName: 素魔 (SuMo)
+  installerLanguages:
+    - zh_CN
+    - en_US
+  artifactName: SuMo-Cube-${version}-Setup-${arch}.${ext}
+portable:
+  artifactName: SuMo-Cube-${version}-Portable-${arch}.${ext}
 linux:
   executableName: sumo-cube
   target:

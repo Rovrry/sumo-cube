@@ -1,0 +1,130 @@
+name: Build Desktop (Windows & Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_windows:
+        description: 'Build Windows x64 (NSIS Setup + Portable .exe)'
+        required: false
+        default: true
+        type: boolean
+      build_linux:
+        description: 'Build Linux amd64 (.deb)'
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.build_windows != false
+    name: Windows x64 (.exe Setup & Portable)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run quality & privacy gates
+        run: |
+          pnpm run check:privacy
+          pnpm run validate:presets
+          pnpm run typecheck
+          pnpm run test
+
+      - name: Build Windows NSIS Setup & Portable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm run build:win
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: sumo-cube-windows-x64
+          path: |
+            release/*Setup*.exe
+            release/*Portable*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  build-linux:
+    if: github.event_name != 'workflow_dispatch' || inputs.build_linux != false
+    name: Linux amd64 (.deb)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run quality & privacy gates
+        run: |
+          pnpm run check:privacy
+          pnpm run validate:presets
+          pnpm run typecheck
+          pnpm run test
+
+      - name: Build Linux .deb package
+        env:
+          CI: ''
+        run: pnpm run build:deb
+
+      - name: Upload Linux .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: sumo-cube-linux-amd64
+          path: release/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/*/* --clobber
+          else
+            gh release create "$TAG" release-artifacts/*/* --title "素魔 SuMo $TAG" --generate-notes
+          fi

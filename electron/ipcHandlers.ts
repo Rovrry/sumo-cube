@@ -9,7 +9,7 @@ import {
   saveAiConfig,
   testAiGatewayConnection
 } from './aiGateway'
-import { checkLinuxBluetoothStatus } from './bluetoothHelper'
+import { checkSystemBluetoothStatus } from './bluetoothHelper'
 import type { AiGatewaySavePayload, AiLlmCompletionOptions } from '../src/types/domain'
 
 const ALLOWED_EXTERNAL_URLS = new Set([
@@ -117,7 +117,7 @@ export function registerIpcHandlers(
   )
 
   ipcMain.handle('cubebase:check-bluetooth-status', async () => {
-    return checkLinuxBluetoothStatus()
+    return checkSystemBluetoothStatus()
   })
 
   ipcMain.handle('cubebase:ai-get-config', async () => {

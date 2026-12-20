@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Check, Copy, ExternalLink, Heart, ShieldCheck, Trash2 } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import { platformBridge } from '@/utils/platformBridge'
@@ -17,8 +17,14 @@ const info = ref<AppRuntimeInfo>({
 })
 const copiedUninstall = ref(false)
 
-const UNINSTALL_CMD =
+const LINUX_UNINSTALL_CMD =
   'pkill -x sumo-cube 2>/dev/null; sudo apt purge -y sumo-cube && sudo apt autoremove -y && (sudo update-alternatives --remove-all sumo-cube 2>/dev/null || true) && rm -rf ~/.config/sumo-cube ~/.config/SuMo-Cube ~/.cache/sumo-cube ~/.cache/SuMo-Cube ~/.local/share/sumo-cube'
+
+const WIN_CLEANUP_CMD =
+  'Stop-Process -Name "SuMo-Cube" -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force "$env:APPDATA\\SuMo-Cube","$env:APPDATA\\sumo-cube","$env:LOCALAPPDATA\\SuMo-Cube","$env:LOCALAPPDATA\\sumo-cube-updater" -ErrorAction SilentlyContinue'
+
+const isWindows = computed(() => info.value.platform === 'win32')
+const activeUninstallCmd = computed(() => (isWindows.value ? WIN_CLEANUP_CMD : LINUX_UNINSTALL_CMD))
 
 onMounted(async () => {
   info.value = await platformBridge.getAppInfo()
@@ -44,7 +50,7 @@ async function copyUninstallCmd() {
   if (!confirmed) return
 
   try {
-    await navigator.clipboard.writeText(UNINSTALL_CMD)
+    await navigator.clipboard.writeText(activeUninstallCmd.value)
     copiedUninstall.value = true
     ui.notify(
       isEn.value
@@ -84,14 +90,22 @@ async function copyUninstallCmd() {
         </div>
       </div>
 
-      <!-- Concise Zero-Residual Linux Uninstall -->
+      <!-- Platform-Adaptive Zero-Residual Uninstall (Linux / Windows) -->
       <section data-testid="uninstall-guide" class="cb-pref-group p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Trash2 class="h-4 w-4 text-red-500" />
-          <span>{{ t('about.uninstallTitle') }}</span>
+          <span>{{ isWindows ? (isEn ? 'Windows Complete Uninstall' : 'Windows 彻底卸载') : t('about.uninstallTitle') }}</span>
         </div>
         <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary)">
-          <template v-if="isEn">
+          <template v-if="isWindows">
+            <template v-if="isEn">
+              Uninstall <strong>SuMo (素魔)</strong> in Windows <strong>Settings → Apps → Installed apps</strong> (or delete the Portable exe), then run the PowerShell command below to clear local app data:
+            </template>
+            <template v-else>
+              先在 Windows <strong>「设置 → 应用 → 安装的应用」</strong>卸载 <strong>素魔 (SuMo)</strong>（便携版直接删除 `.exe`），如需连同本地缓存与数据一起清除，打开 PowerShell 运行下方命令：
+            </template>
+          </template>
+          <template v-else-if="isEn">
             Press <kbd class="rounded border px-1 font-mono">Ctrl + Alt + T</kbd> to open a terminal, then copy and run the command below:
           </template>
           <template v-else>
@@ -104,7 +118,7 @@ async function copyUninstallCmd() {
             data-testid="uninstall-command"
             class="select-all overflow-x-auto whitespace-nowrap font-mono text-xs"
             style="color: var(--text-primary)"
-          >{{ UNINSTALL_CMD }}</code>
+          >{{ activeUninstallCmd }}</code>
           <button
             type="button"
             data-testid="copy-uninstall-btn"

@@ -16,6 +16,95 @@ async function runQuiet(cmd: string, args: string[], timeout = 1800): Promise<st
 }
 
 /**
+ * Inspects Windows Bluetooth radio hardware & powered state via PowerShell WinRT / PnP
+ * without blocking app startup; gracefully falls back to available=true if restricted.
+ */
+export async function checkWindowsBluetoothStatus(): Promise<BluetoothAdapterStatus> {
+  const psScript = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    'try {',
+    '  Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null',
+    '  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq "IAsyncOperation`1" })[0]',
+    '  [Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null',
+    '  $op = [Windows.Devices.Radios.Radio]::GetRadiosAsync()',
+    '  $task = $asTaskGeneric.MakeGenericMethod([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]).Invoke($null, @($op))',
+    '  $task.Wait(1500) | Out-Null',
+    '  $bt = $task.Result | Where-Object { $_.Kind -eq "Bluetooth" } | Select-Object -First 1',
+    '  if ($bt) { Write-Output ("RADIO:" + $bt.State + ":" + $bt.Name); exit 0 }',
+    '} catch {}',
+    '$dev = Get-PnpDevice -Class Bluetooth | Where-Object { $_.Status -eq "OK" -or $_.Status -eq "Error" } | Select-Object -First 1',
+    'if (-not $dev) { Write-Output "NO_ADAPTER" } else { Write-Output ("PNP:" + $dev.Status + ":" + $dev.FriendlyName) }'
+  ].join('; ')
+
+  const out = (
+    await runQuiet('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript], 2400)
+  ).trim()
+
+  const radioMatch = /RADIO:([^:\r\n]+):?([^\r\n]*)/i.exec(out)
+  if (radioMatch) {
+    const state = radioMatch[1].trim().toLowerCase()
+    const adapterName = radioMatch[2]?.trim() || 'Windows Bluetooth'
+    if (state === 'on') {
+      return {
+        available: true,
+        hasAdapter: true,
+        powered: true,
+        blocked: false,
+        adapterName,
+        message: 'Windows 蓝牙适配器已就绪'
+      }
+    }
+    if (state === 'off' || state === 'disabled') {
+      return {
+        available: false,
+        hasAdapter: true,
+        powered: false,
+        blocked: state === 'disabled',
+        adapterName,
+        message: 'Windows 蓝牙未开启：请打开「设置 → 蓝牙和其他设备」开启蓝牙开关，然后再点击连接。'
+      }
+    }
+  }
+
+  if (out.includes('NO_ADAPTER')) {
+    return {
+      available: false,
+      hasAdapter: false,
+      powered: false,
+      blocked: false,
+      message: '未检测到蓝牙硬件：当前 Windows 电脑没有蓝牙适配器，请插入 USB 蓝牙适配器或先使用虚拟智能魔方。'
+    }
+  }
+
+  return {
+    available: true,
+    hasAdapter: true,
+    powered: true,
+    blocked: false,
+    message: 'Windows 蓝牙状态由系统管理'
+  }
+}
+
+/**
+ * Cross-platform desktop Bluetooth adapter check (Linux BlueZ / Windows WinRT).
+ */
+export async function checkSystemBluetoothStatus(platform: NodeJS.Platform = process.platform): Promise<BluetoothAdapterStatus> {
+  if (platform === 'linux') {
+    return checkLinuxBluetoothStatus()
+  }
+  if (platform === 'win32') {
+    return checkWindowsBluetoothStatus()
+  }
+  return {
+    available: true,
+    hasAdapter: true,
+    powered: true,
+    blocked: false,
+    message: '蓝牙状态由系统管理'
+  }
+}
+
+/**
  * Inspects Linux BlueZ adapter presence, rfkill state, and powered state so the UI
  * immediately shows an actionable prompt when Bluetooth is turned off instead of silently failing.
  */
