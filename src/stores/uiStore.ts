@@ -15,9 +15,41 @@ export interface ConfirmOptions {
   danger?: boolean
 }
 
+export interface OriginCardRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 export const useUiStore = defineStore('ui', () => {
   const toasts = ref<ToastItem[]>([])
   const searchOpen = ref(false)
+  const mobileDrawerOpen = ref(false)
+  const mobileDetailOpen = ref(false)
+  const mobileDetailOriginRect = ref<OriginCardRect | null>(null)
+
+  function openMobileDrawer() {
+    mobileDrawerOpen.value = true
+  }
+
+  function closeMobileDrawer() {
+    mobileDrawerOpen.value = false
+  }
+
+  function openMobileDetail(originRect?: OriginCardRect | null) {
+    mobileDetailOriginRect.value = originRect ?? null
+    mobileDetailOpen.value = true
+  }
+
+  function requestCloseMobileDetail() {
+    closeMobileDetail()
+  }
+
+  function closeMobileDetail() {
+    mobileDetailOpen.value = false
+    mobileDetailOriginRect.value = null
+  }
 
   const confirmState = ref<{
     visible: boolean
@@ -65,6 +97,14 @@ export const useUiStore = defineStore('ui', () => {
     toasts,
     searchOpen,
     confirmState,
+    mobileDrawerOpen,
+    mobileDetailOpen,
+    mobileDetailOriginRect,
+    openMobileDrawer,
+    closeMobileDrawer,
+    openMobileDetail,
+    requestCloseMobileDetail,
+    closeMobileDetail,
     notify,
     confirm,
     resolveConfirm

@@ -35,9 +35,11 @@ import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
 const props = withDefaults(
   defineProps<{
     drawerStage?: 'open' | 'unfolding' | 'folding' | 'folded'
+    mobileDrawer?: boolean
   }>(),
   {
-    drawerStage: 'open'
+    drawerStage: 'open',
+    mobileDrawer: false
   }
 )
 
@@ -228,6 +230,10 @@ const cubeModeOptions = computed<GlassSegmentedOption[]>(() =>
 )
 
 function navigatePrimary(path: string) {
+  ui.closeMobileDetail()
+  if (props.mobileDrawer) {
+    ui.closeMobileDrawer()
+  }
   if (route.path !== path) {
     void router.push(path)
   }
@@ -236,6 +242,7 @@ function navigatePrimary(path: string) {
 async function switchMode(mode: CubeMode) {
   modeStore.setMode(mode)
   await library.loadMode(mode)
+  ui.closeMobileDetail()
   if (route.path !== '/') await router.push('/')
 }
 
@@ -246,6 +253,10 @@ function selectModule(moduleId: number) {
   library.selectedSetId = defaultSet?.id ?? null
   const firstState = defaultSet?.id ? library.getStatesBySet(defaultSet.id)[0] : undefined
   library.selectedStateId = firstState?.id ?? null
+  ui.closeMobileDetail()
+  if (props.mobileDrawer) {
+    ui.closeMobileDrawer()
+  }
   if (route.path !== '/') void router.push('/')
 }
 
@@ -253,6 +264,10 @@ function selectSet(setId: number) {
   library.selectedSetId = setId
   const firstState = library.getStatesBySet(setId)[0]
   library.selectedStateId = firstState?.id ?? null
+  ui.closeMobileDetail()
+  if (props.mobileDrawer) {
+    ui.closeMobileDrawer()
+  }
   if (route.path !== '/') void router.push('/')
 }
 
@@ -378,7 +393,8 @@ function toggleThemeMode(event?: MouseEvent) {
 
 <template>
   <aside
-    class="cb-glass-sidebar flex h-full w-[252px] shrink-0 flex-col border-r"
+    class="cb-glass-sidebar flex h-full shrink-0 flex-col border-r"
+    :class="mobileDrawer ? 'w-full' : 'w-[252px]'"
     :data-drawer-stage="drawerStage"
     style="border-color: var(--border-subtle)"
   >
@@ -434,11 +450,11 @@ function toggleThemeMode(event?: MouseEvent) {
         <button
           type="button"
           data-testid="sidebar-collapse-btn"
-          :aria-label="isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
-          :title="isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
+          :aria-label="mobileDrawer ? (isEn ? 'Close Menu' : '关闭菜单') : isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
+          :title="mobileDrawer ? (isEn ? 'Close Menu' : '关闭菜单') : isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
           class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           style="color: var(--text-secondary)"
-          @click="settings.toggleSidebarCollapsed(true)"
+          @click="mobileDrawer ? ui.closeMobileDrawer() : settings.toggleSidebarCollapsed(true)"
         >
           <PanelLeftClose class="h-3.5 w-3.5" />
         </button>
@@ -795,19 +811,19 @@ function toggleThemeMode(event?: MouseEvent) {
         type="button"
         class="cb-sidebar-row flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium"
         :style="route.path === '/settings' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-        @click="router.push('/settings')"
+        @click="navigatePrimary('/settings')"
       >
         <span class="inline-flex min-w-0 items-center gap-2 truncate">
           <Settings class="h-3.5 w-3.5 shrink-0" />
           <span class="truncate">{{ t('nav.settings') }}</span>
         </span>
-        <kbd class="shrink-0 font-mono text-[10px] opacity-65">Ctrl ,</kbd>
+        <kbd v-if="!mobileDrawer" class="shrink-0 font-mono text-[10px] opacity-65">Ctrl ,</kbd>
       </button>
       <button
         type="button"
         class="cb-sidebar-row flex w-full items-center gap-2 px-2.5 py-1.5 text-xs font-medium"
         :style="route.path === '/about' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-        @click="router.push('/about')"
+        @click="navigatePrimary('/about')"
       >
         <Info class="h-3.5 w-3.5 shrink-0" />
         <span class="truncate">{{ t('nav.about') }}</span>

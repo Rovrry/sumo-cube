@@ -1,3 +1,6 @@
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
+import { Share } from '@capacitor/share'
+import { isAndroidNative, isCapacitorNative } from '@/utils/mobileEnv'
 import type {
   AiFetchModelsResult,
   AiGatewayPublicConfig,
@@ -30,17 +33,46 @@ const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
 }
 let webFallbackAiConfig: AiGatewayPublicConfig = { ...DEFAULT_WEB_AI_CONFIG }
 
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
+
 export const platformBridge: CubebaseElectronAPI = {
   async exportJsonFile(suggestedName: string, content: string) {
     if (window.cubebaseAPI) {
       return window.cubebaseAPI.exportJsonFile(suggestedName, content)
     }
 
+    const safeName = suggestedName.endsWith('.json') ? suggestedName : `${suggestedName}.json`
+    if (isCapacitorNative()) {
+      try {
+        const res = await Filesystem.writeFile({
+          path: safeName,
+          data: content,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8
+        })
+        await Share.share({
+          title: safeName,
+          url: res.uri,
+          dialogTitle: '保存或分享素魔公式备份'
+        })
+        return { canceled: false, filePath: res.uri }
+      } catch {
+        return { canceled: true }
+      }
+    }
+
     const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = suggestedName.endsWith('.json') ? suggestedName : `${suggestedName}.json`
+    link.download = safeName
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -76,6 +108,25 @@ export const platformBridge: CubebaseElectronAPI = {
       return window.cubebaseAPI.exportBinaryFile(suggestedName, data, extension)
     }
 
+    const safeName = suggestedName.toLowerCase().endsWith(`.${extension}`) ? suggestedName : `${suggestedName}.${extension}`
+    if (isCapacitorNative()) {
+      try {
+        const res = await Filesystem.writeFile({
+          path: safeName,
+          data: uint8ToBase64(data),
+          directory: Directory.Cache
+        })
+        await Share.share({
+          title: safeName,
+          url: res.uri,
+          dialogTitle: '保存或分享魔方复原录像'
+        })
+        return { canceled: false, filePath: res.uri }
+      } catch {
+        return { canceled: true }
+      }
+    }
+
     const mime = extension === 'mp4' ? 'video/mp4' : 'video/webm'
     const copy = new Uint8Array(data.byteLength)
     copy.set(data)
@@ -83,7 +134,7 @@ export const platformBridge: CubebaseElectronAPI = {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = suggestedName.toLowerCase().endsWith(`.${extension}`) ? suggestedName : `${suggestedName}.${extension}`
+    link.download = safeName
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -94,6 +145,15 @@ export const platformBridge: CubebaseElectronAPI = {
   async checkBluetoothStatus(): Promise<BluetoothAdapterStatus> {
     if (window.cubebaseAPI?.checkBluetoothStatus) {
       return window.cubebaseAPI.checkBluetoothStatus()
+    }
+    if (isAndroidNative()) {
+      return {
+        available: false,
+        hasAdapter: true,
+        powered: false,
+        blocked: false,
+        message: 'Android 原生蓝牙直连将在阶段 2B 接入；当前可直接使用 3D 公式演练、WCA 计时与复盘回放。'
+      }
     }
     const navBt = (navigator as Navigator & { bluetooth?: { getAvailability?: () => Promise<boolean> } }).bluetooth
     if (!navBt) {
@@ -236,7 +296,7 @@ export const platformBridge: CubebaseElectronAPI = {
     return {
       appName: '素魔 (SuMo)',
       version: WEB_FALLBACK_VERSION,
-      platform: 'web-preview',
+      platform: isAndroidNative() ? 'android' : 'web-preview',
       isElectron: false
     }
   },

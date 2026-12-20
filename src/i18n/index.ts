@@ -5,7 +5,7 @@ import type { AppLocale } from '@/types/domain'
 const MESSAGES = {
   'zh-CN': {
     // Brand & Sidebar
-    'brand.subtitle': 'Linux 魔方公式库',
+    'brand.subtitle': '离线魔方公式库',
     'nav.library': '公式库',
     'nav.timer': '训练计时',
     'nav.smartCube': '智能魔方',
@@ -123,7 +123,7 @@ const MESSAGES = {
   },
   'en-US': {
     // Brand & Sidebar
-    'brand.subtitle': 'Linux Cube Algorithm Library',
+    'brand.subtitle': 'Offline Cube Algorithm Library',
     'nav.library': 'Library',
     'nav.timer': 'Timer',
     'nav.smartCube': 'Smart Cube',

@@ -264,6 +264,9 @@
   position: relative;
   isolation: isolate;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .cb-glass-color-active {
@@ -1477,6 +1480,152 @@ html[data-sweep] * {
 
 .cb-pb-glow {
   animation: cb-pb-glow-pulse 1.5s ease-in-out infinite;
+}
+
+/* === P0 Tactile Press Micro-Scale (GPU compositor only) === */
+.cb-btn-primary,
+.cb-btn-ghost,
+.cb-glass-action-btn {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cb-btn-primary:active:not(:disabled),
+.cb-btn-ghost:active:not(:disabled),
+.cb-glass-action-btn:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+.cb-card-interactive:active {
+  transform: scale(0.985);
+}
+
+/* === P1 Hold-to-Confirm Pre-Ready Tremble & Ready Pop (Timer 1.0s) === */
+@keyframes cb-hold-tremble {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.015);
+  }
+  20% {
+    transform: translate3d(-1.4px, 0.6px, 0) scale(1.018);
+  }
+  40% {
+    transform: translate3d(1.5px, -0.6px, 0) scale(1.02);
+  }
+  60% {
+    transform: translate3d(-1.2px, -0.5px, 0) scale(1.018);
+  }
+  80% {
+    transform: translate3d(1.3px, 0.5px, 0) scale(1.015);
+  }
+}
+
+@keyframes cb-ready-pop {
+  0% {
+    transform: scale(0.95);
+  }
+  55% {
+    transform: scale(1.055);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cb-hold-abort {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  55% {
+    transform: translate3d(4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cb-timer-tremble {
+  animation: cb-hold-tremble 130ms linear infinite;
+}
+
+.cb-timer-ready-pop {
+  animation: cb-ready-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cb-timer-hold-abort {
+  animation: cb-hold-abort 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* === P1 Odometer Rolling Digit Strip (GPU translate3d) === */
+.cb-odometer-slot {
+  display: inline-block;
+  height: 1.15em;
+  line-height: 1.15em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.cb-odometer-track {
+  display: flex;
+  flex-direction: column;
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.cb-odometer-digit {
+  display: block;
+  height: 1.15em;
+  line-height: 1.15em;
+  text-align: center;
+}
+
+.cb-odometer-static {
+  display: inline-block;
+  line-height: 1.15em;
+}
+
+/* === Android Secondary Modal Liquid Water-Glass Translucent Surfaces (Zero CSS backdrop-filter) === */
+[data-water-glass-modal='true'] {
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 1px 0 0 rgba(255, 255, 255, 0.16);
+}
+
+[data-water-glass-modal='true'] .cb-toolbar {
+  background-color: color-mix(in srgb, var(--bg-surface) 44%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+[data-water-glass-modal='true'] .cb-surface,
+[data-water-glass-modal='true'] .cb-cube3d-surface {
+  background-color: color-mix(in srgb, var(--bg-surface) 50%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+[data-water-glass-modal='true'] [data-testid='cube3d-canvas'] {
+  background: transparent;
+}
+
+html[data-theme-mode='light'] [data-water-glass-modal='true'] .cb-toolbar {
+  background-color: color-mix(in srgb, #ffffff 54%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.55) !important;
+}
+
+html[data-theme-mode='light'] [data-water-glass-modal='true'] .cb-surface,
+html[data-theme-mode='light'] [data-water-glass-modal='true'] .cb-cube3d-surface {
+  background-color: color-mix(in srgb, #ffffff 60%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.62) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

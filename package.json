@@ -14,6 +14,8 @@
     "build": "vite build && pnpm run build:electron",
     "build:deb": "pnpm run check:privacy && pnpm run validate:presets && pnpm run build && electron-builder --linux deb --x64 --publish never",
     "build:win": "pnpm run check:privacy && pnpm run validate:presets && pnpm run build && electron-builder --win nsis portable --x64 --publish never",
+    "android:sync": "node scripts/build-android.mjs sync-only",
+    "build:android:debug": "pnpm run check:privacy && pnpm run validate:presets && node scripts/build-android.mjs debug",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -21,6 +23,12 @@
     "validate:presets": "node scripts/validate-presets.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/haptics": "^7.0.5",
+    "@capacitor/share": "^7.0.4",
+    "@capacitor/status-bar": "^7.0.6",
     "browser-image-compression": "^2.0.2",
     "dexie": "^4.0.10",
     "lucide-vue-next": "^0.469.0",
@@ -29,6 +37,8 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
     "@types/node": "^22.10.2",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vue/test-utils": "^2.4.6",

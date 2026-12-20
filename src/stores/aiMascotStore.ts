@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { playPetSound } from '@/core/petSoundEngine'
 import { useSettingStore } from '@/stores/settingStore'
+import { isCapacitorNative } from '@/utils/mobileEnv'
 
 export type MascotMood =
   | 'idle'
@@ -277,8 +278,10 @@ function clampScale(val: number): number {
 }
 
 function readStoredVisible(): boolean {
-  if (typeof localStorage === 'undefined') return true
-  return localStorage.getItem(MASCOT_VISIBLE_KEY) !== 'false'
+  if (typeof localStorage === 'undefined') return !isCapacitorNative()
+  const raw = localStorage.getItem(MASCOT_VISIBLE_KEY)
+  if (raw === null) return !isCapacitorNative()
+  return raw !== 'false'
 }
 
 function readStoredPos(): MascotPosition | null {

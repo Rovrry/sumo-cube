@@ -125,6 +125,30 @@ export function resolveNextThemeMode(currentMode: ThemeMode): ThemeMode {
 }
 
 /**
+ * Cancels any in-flight theme transition and cleans stuck root attributes after OS sleep/freeze.
+ */
+export function cancelActiveThemeSweep(): void {
+  pendingThemeMode = null
+  themeOpSeq++
+  classicSeq++
+  try {
+    activeClassicTransition?.skipTransition?.()
+  } catch {
+    // Ignore transition abort error
+  }
+  activeClassicTransition = null
+  try {
+    sweepModule?.cancelSweep()
+  } catch {
+    // Ignore sweep cleanup error
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.removeAttribute('data-sweep')
+    document.documentElement.removeAttribute('data-theme-transitioning')
+  }
+}
+
+/**
  * Lazily preloads the WebGL2 liquid-glass sweep chunk and precompiles shaders during idle time
  * (e.g., on pointer hover over the theme button) so the first theme toggle has zero stutter.
  */

@@ -13,6 +13,7 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GlassView, Rgb, Spring } from '@/lib/liquid-glass/engine'
+import { isAndroidNative, triggerMobileHaptic } from '@/utils/mobileEnv'
 
 export interface GlassLensProps {
   /** Currently selected option value; changes slide the optical lens. `null` = none selected. */
@@ -41,6 +42,7 @@ const OPTICS = (OPTION_UNITS * 1.35) / 120
 const TRAVEL_W = 0.12
 const TRAVEL_H = 0.35
 const HOLD_MS = 100
+const TOUCH_GRID_HOLD_MS = 150
 const GRACE_MS = 80
 const MARQUEE_PERIOD_MS = 4200
 
@@ -303,12 +305,16 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   isRuntimeReady = true
   teardownTriggers()
 
+  let contextDied = false
+  const isAndroidFastPath = isAndroidNative()
   let target: Box | null = null
   let active = false
   let vertical = false
   let isGrid = false
   let pressed = false
   let finger = -1
+  let isTouchFinger = false
+  let touchScrollLocked = false
   let byKey = false
   let dragX: number | null = null
   let dragY: number | null = null
@@ -416,11 +422,13 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
       ctx.save()
       ctx.globalCompositeOperation = isDark ? 'screen' : 'source-over'
-      ctx.globalAlpha = (isDark ? 0.56 : 0.36) * glowBoost * alphaScale
-      ctx.lineWidth = 4.2
+      ctx.globalAlpha = (isDark ? 0.46 : 0.32) * glowBoost * alphaScale
+      ctx.lineWidth = isAndroidFastPath ? 5.0 : 4.2
       ctx.strokeStyle = staticGrad
-      ctx.shadowBlur = isDark ? 10 : 5
-      ctx.shadowColor = `rgba(${r255}, ${g255}, ${b255}, 0.5)`
+      if (!isAndroidFastPath) {
+        ctx.shadowBlur = isDark ? 10 : 5
+        ctx.shadowColor = `rgba(${r255}, ${g255}, ${b255}, 0.5)`
+      }
       traceRect(-0.5)
       ctx.stroke()
       ctx.restore()
@@ -455,11 +463,13 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
       ctx.save()
       ctx.globalCompositeOperation = isDark ? 'screen' : 'source-over'
-      ctx.globalAlpha = (isDark ? 0.56 : 0.36) * glowBoost * alphaScale
-      ctx.lineWidth = isGrid ? 5.2 : 4.2
+      ctx.globalAlpha = (isDark ? 0.48 : 0.32) * glowBoost * alphaScale
+      ctx.lineWidth = isGrid ? 5.4 : 4.4
       ctx.strokeStyle = wcaGrad
-      ctx.shadowBlur = isDark ? 10 : 5
-      ctx.shadowColor = isDark ? 'rgba(59, 130, 246, 0.42)' : 'rgba(37, 99, 235, 0.25)'
+      if (!isAndroidFastPath) {
+        ctx.shadowBlur = isDark ? 10 : 5
+        ctx.shadowColor = isDark ? 'rgba(59, 130, 246, 0.42)' : 'rgba(37, 99, 235, 0.25)'
+      }
       traceRect(-0.5)
       ctx.stroke()
       ctx.restore()
@@ -498,11 +508,12 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const visBottom = Math.min(totalH, Math.ceil(viewRect.bottom - box.top) + 24)
     const padHalf = Math.ceil(tall * 0.65) + 12
 
+    const maxSliceH = isAndroidFastPath ? 600 : 920
     if (forDrag) {
       // Lock once to the visible scroll viewport so dragging never resizes or repaints the texture mid-drag
       const top = Math.max(0, Math.min(visTop, Math.floor(fromY - padHalf)))
       const bottom = Math.min(totalH, Math.max(visBottom, Math.ceil(fromY + padHalf)))
-      lockedSlice = { top, height: Math.max(120, Math.min(920, bottom - top)) }
+      lockedSlice = { top, height: Math.max(120, Math.min(maxSliceH, bottom - top)) }
       return
     }
 
@@ -510,7 +521,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const minY = Math.max(0, Math.floor(Math.min(fromY, toY) - padHalf))
     const maxY = Math.min(totalH, Math.ceil(Math.max(fromY, toY) + padHalf))
     const top = Math.max(0, Math.min(minY, totalH - 120))
-    const height = Math.max(120, Math.min(920, maxY - top))
+    const height = Math.max(120, Math.min(maxSliceH, maxY - top))
     lockedSlice = { top, height }
   }
 
@@ -679,7 +690,11 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       } else if (apart) {
         goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r }
       }
-      const spring = dragging ? SPRINGS.drag : SPRINGS.slide
+      const spring = dragging
+        ? isTouchFinger
+          ? { omega: 62, zeta: 0.98 }
+          : SPRINGS.drag
+        : SPRINGS.slide
       const a = stepSpring(mx, goal.x, spring, dt)
       const b = stepSpring(my, goal.y, spring, dt)
       const c = stepSpring(mw, goal.w, spring, dt)
@@ -756,6 +771,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
         top: sliceTop - padTop,
         width: cssW,
         height: cssH,
+        maxDpr: isAndroidFastPath ? (isGrid ? 1 : 1.25) : 2,
         unit,
         cx,
         cy,
@@ -801,9 +817,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
         },
         cursorLight: true,
         pointerLight: false,
-        reflection: isGrid
-          ? undefined
-          : {
+        reflection:
+          isGrid || isAndroidFastPath
+            ? undefined
+            : {
               height: tall,
               paint: (around, reach) => {
                 drawAround(
@@ -838,10 +855,19 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       root.dataset.glassTraveling = ''
     },
     lost: () => {
+      contextDied = true
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
       pressed = false
       finger = -1
+      isTouchFinger = false
+      touchScrollLocked = false
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('touchmove', onTouchMove)
+      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchcancel', onTouchEnd)
       dragX = dragY = null
       stop()
     }
@@ -878,6 +904,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   }
 
   const sync = (slide: boolean) => {
+    const hostRect = root.getBoundingClientRect()
+    if (hostRect.width > 1 && hostRect.height > 1) {
+      view.visible = true
+    }
     const keepColor = selectedColor
     const old = target
     const next = measure()
@@ -916,8 +946,19 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let downX = 0
   let downY = 0
   let moved = false
+  const localXYFromClient = (clientX: number, clientY: number) => {
+    const rect = root.getBoundingClientRect()
+    return { x: clientX - rect.left, y: clientY - rect.top }
+  }
   const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
   const localY = (e: PointerEvent) => e.clientY - root.getBoundingClientRect().top
+
+  const engageTouchGridLock = () => {
+    if (isTouchFinger && isGrid) {
+      touchScrollLocked = true
+      void triggerMobileHaptic('light')
+    }
+  }
 
   const appear = () => {
     holdTimer = 0
@@ -928,6 +969,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const y = dragY ?? downY
     const near = nearest(x, y, all)
     if (!near) return
+    engageTouchGridLock()
     const goalBox = clampGoal(x, y, all, near, target.r)
     place(goalBox)
     computeGridSlice(goalBox.y, goalBox.y, goalBox.h, true)
@@ -950,6 +992,18 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     engine.wake()
   }
 
+  const activateSelectedTouchGrid = () => {
+    holdTimer = 0
+    if (!pressed || !target || !view.visible) return
+    engageTouchGridLock()
+    start()
+    computeGridSlice(target.y, target.y, target.h, true)
+    dragX = downX
+    dragY = downY
+    view.dirty = true
+    engine.wake()
+  }
+
   const leave = () => {
     graceTimer = 0
     if (!apart || pressed) return
@@ -958,12 +1012,33 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     engine.wake()
   }
 
-  const onMove = (e: PointerEvent) => {
-    if (e.pointerId !== finger) return
-    const x = localX(e)
-    const y = localY(e)
+  const abortTouchForScroll = () => {
+    clearTimeout(holdTimer)
+    holdTimer = 0
+    finger = -1
+    isTouchFinger = false
+    touchScrollLocked = false
+    pressed = false
+    dragX = dragY = null
+    cachedOptions = null
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    window.removeEventListener('touchmove', onTouchMove)
+    window.removeEventListener('touchend', onTouchEnd)
+    window.removeEventListener('touchcancel', onTouchEnd)
+  }
+
+  const applyDragCoords = (x: number, y: number) => {
+    // On touch in a 2D scrollable grid, quick swipe before long-press activates lets native scrolling win
+    if (isTouchFinger && isGrid && !touchScrollLocked) {
+      if (Math.hypot(x - downX, y - downY) > 10) {
+        abortTouchForScroll()
+      }
+      return
+    }
     const distMoved = isGrid ? Math.hypot(x - downX, y - downY) : Math.abs(vertical ? y - downY : x - downX)
-    if (!moved && distMoved < 5) return
+    if (!moved && distMoved < (isTouchFinger ? 3 : 5)) return
     moved = true
     if (isGrid) {
       dragX = x
@@ -973,23 +1048,57 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     } else {
       dragX = x
     }
-    if (holdTimer) {
+    if (holdTimer && !(isTouchFinger && isGrid)) {
       clearTimeout(holdTimer)
       appear()
     }
     engine.wake()
   }
 
-  const onUp = (e: PointerEvent) => {
+  const onMove = (e: PointerEvent) => {
     if (e.pointerId !== finger) return
+    applyDragCoords(localX(e), localY(e))
+  }
+
+  const onTouchMove = (e: TouchEvent) => {
+    if (!isTouchFinger || finger === -1 || e.touches.length === 0) return
+    const touch = e.touches[0]
+    const { x, y } = localXYFromClient(touch.clientX, touch.clientY)
+
+    if (isGrid) {
+      if (touchScrollLocked) {
+        if (e.cancelable) e.preventDefault()
+        applyDragCoords(x, y)
+      } else if (Math.hypot(x - downX, y - downY) > 10) {
+        abortTouchForScroll()
+      }
+      return
+    }
+
+    // Horizontal / vertical pill bar: lock scroll when moving along primary drag axis or while lens is active
+    const dx = Math.abs(x - downX)
+    const dy = Math.abs(y - downY)
+    const alongAxis = vertical ? dy >= dx : dx >= dy
+    if ((active || alongAxis) && e.cancelable) {
+      e.preventDefault()
+    }
+    applyDragCoords(x, y)
+  }
+
+  const finishInteraction = (commit: boolean) => {
     finger = -1
+    isTouchFinger = false
+    touchScrollLocked = false
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
+    window.removeEventListener('touchmove', onTouchMove)
+    window.removeEventListener('touchend', onTouchEnd)
+    window.removeEventListener('touchcancel', onTouchEnd)
     clearTimeout(holdTimer)
     holdTimer = 0
     pressed = false
-    if (moved && (dragX !== null || dragY !== null) && e.type === 'pointerup') {
+    if (moved && (dragX !== null || dragY !== null) && commit) {
       const near = nearest(dragX ?? mx.x, dragY ?? my.x, cachedOptions ?? undefined)
       if (near && !near.el.querySelector('[data-glass-highlight]')) {
         near.el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
@@ -1000,15 +1109,35 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     }
     cachedOptions = null
     if (apart) {
-      if (e.type === 'pointercancel') leave()
+      if (!commit) leave()
       else graceTimer = window.setTimeout(leave, GRACE_MS)
     }
     dragX = dragY = null
     engine.wake()
   }
 
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId !== finger) return
+    finishInteraction(e.type === 'pointerup')
+  }
+
+  const onTouchEnd = (e: TouchEvent) => {
+    if (!isTouchFinger || finger === -1) return
+    finishInteraction(e.type === 'touchend')
+  }
+
+  const onContextMenu = (e: MouseEvent) => {
+    if (finger !== -1 || touchScrollLocked) {
+      e.preventDefault()
+    }
+  }
+
   const onDown = (e: PointerEvent) => {
     byKey = false
+    const hostRect = root.getBoundingClientRect()
+    if (hostRect.width > 1 && hostRect.height > 1) {
+      view.visible = true
+    }
     // Refresh live theme/accent colors before opening the lens
     if (!active) {
       const fresh = measure()
@@ -1025,6 +1154,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     syncOrientation()
     pressed = true
     finger = e.pointerId
+    isTouchFinger = e.pointerType === 'touch'
+    touchScrollLocked = false
     moved = false
     downX = localX(e)
     downY = localY(e)
@@ -1033,7 +1164,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       !active &&
       !option.querySelector('[data-glass-highlight]') &&
       !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
-    if (other) {
+    if (isTouchFinger && isGrid) {
+      // On touch in 2D grids: wait 150ms hold to distinguish long-press glass scrub from fast list scroll
+      holdTimer = window.setTimeout(other ? appear : activateSelectedTouchGrid, TOUCH_GRID_HOLD_MS)
+    } else if (other) {
       holdTimer = window.setTimeout(appear, HOLD_MS)
     } else {
       start()
@@ -1042,6 +1176,11 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+    if (isTouchFinger) {
+      window.addEventListener('touchmove', onTouchMove, { passive: false })
+      window.addEventListener('touchend', onTouchEnd)
+      window.addEventListener('touchcancel', onTouchEnd)
+    }
     view.dirty = true
     engine.wake()
   }
@@ -1054,9 +1193,34 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     if (finger !== -1) e.preventDefault()
   }
 
+  const onVisibilityOrBlur = () => {
+    if (document.visibilityState === 'hidden' || finger !== -1) {
+      abortTouchForScroll()
+      if (active) stop()
+    }
+  }
+
+  const onAppResume = () => {
+    abortTouchForScroll()
+    if (contextDied && mounted && !props.disabled) {
+      teardownRuntime()
+      attachLazyTriggers()
+      return
+    }
+    const r = root.getBoundingClientRect()
+    if (r.width > 1 && r.height > 1) {
+      view.visible = true
+      sync(false)
+    }
+  }
+
   root.addEventListener('pointerdown', onDown)
   root.addEventListener('keydown', onKey, { capture: true })
   root.addEventListener('dragstart', onDragStart)
+  root.addEventListener('contextmenu', onContextMenu)
+  document.addEventListener('visibilitychange', onVisibilityOrBlur)
+  window.addEventListener('blur', onVisibilityOrBlur)
+  window.addEventListener('sumo:app-resume', onAppResume)
   const prevTouchAction = root.style.touchAction
   syncOrientation()
 
@@ -1094,9 +1258,16 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     root.removeEventListener('pointerdown', onDown)
     root.removeEventListener('keydown', onKey, { capture: true })
     root.removeEventListener('dragstart', onDragStart)
+    root.removeEventListener('contextmenu', onContextMenu)
+    document.removeEventListener('visibilitychange', onVisibilityOrBlur)
+    window.removeEventListener('blur', onVisibilityOrBlur)
+    window.removeEventListener('sumo:app-resume', onAppResume)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
+    window.removeEventListener('touchmove', onTouchMove)
+    window.removeEventListener('touchend', onTouchEnd)
+    window.removeEventListener('touchcancel', onTouchEnd)
     clearTimeout(holdTimer)
     clearTimeout(graceTimer)
     fade?.cancel()
@@ -1123,9 +1294,20 @@ function attachLazyTriggers() {
     void bootRuntime(e)
   }
 
+  // Pre-apply touch-action and warm runtime briefly after mount so first touch never misses a drag
+  if (props.dragSelect && props.orientation && props.orientation !== 'grid') {
+    root.style.touchAction = props.orientation === 'vertical' ? 'pan-x' : 'pan-y'
+  }
+  const warmTimer = window.setTimeout(() => {
+    if (mounted && !props.disabled && !isRuntimeReady && !isBooting) {
+      void bootRuntime()
+    }
+  }, 120)
+
   root.addEventListener('pointerenter', onEnter, { passive: true })
   root.addEventListener('pointerdown', onDown, { passive: true })
   triggerCleanup = () => {
+    window.clearTimeout(warmTimer)
     root.removeEventListener('pointerenter', onEnter)
     root.removeEventListener('pointerdown', onDown)
   }

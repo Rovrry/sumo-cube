@@ -55,6 +55,8 @@ const props = withDefaults(
     crossOnTop?: boolean
     /** Beginner LBL Step 1 Daisy mode hint */
     daisyMode?: boolean
+    /** Dedicated touch-first layout for Android phones & tablets (pinch zoom, spacious touch controls, adaptive height). */
+    mobileNative?: boolean
   }>(),
   {
     isScramble: false,
@@ -62,7 +64,8 @@ const props = withDefaults(
     moduleName: '',
     stageMask: 'full',
     crossOnTop: false,
-    daisyMode: false
+    daisyMode: false,
+    mobileNative: false
   }
 )
 
@@ -134,6 +137,10 @@ let resizeObserver: ResizeObserver | null = null
 let draggingOrbit = false
 let lastPointerX = 0
 let lastPointerY = 0
+const activePointers = new Map<number, { x: number; y: number }>()
+let pinchStartDist = 0
+let pinchStartZoom = 1
+let lastTouchTapTs = 0
 
 function stopCameraResetAnim() {
   if (cameraResetRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
@@ -629,28 +636,82 @@ function adjustZoom(delta: number) {
   renderCanvas()
 }
 
+function getPinchDistance(): number {
+  const pts = Array.from(activePointers.values())
+  if (pts.length < 2) return 0
+  return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+}
+
 function onPointerDown(e: PointerEvent) {
-  if (lockReferenceView.value) return
+  if (e.pointerType === 'touch') {
+    e.preventDefault()
+  }
   stopCameraResetAnim()
-  draggingOrbit = true
-  lastPointerX = e.clientX
-  lastPointerY = e.clientY
   ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+  if (activePointers.size === 1) {
+    if (e.pointerType === 'touch') {
+      const now = performance.now()
+      if (now - lastTouchTapTs < 280) {
+        lastTouchTapTs = 0
+        resetReferenceView(true)
+        return
+      }
+      lastTouchTapTs = now
+    }
+    if (!lockReferenceView.value) {
+      draggingOrbit = true
+      lastPointerX = e.clientX
+      lastPointerY = e.clientY
+    }
+  } else if (activePointers.size === 2) {
+    draggingOrbit = false
+    pinchStartDist = getPinchDistance()
+    pinchStartZoom = settings.cube3dZoom
+  }
 }
 
 function onPointerMove(e: PointerEvent) {
+  if (!activePointers.has(e.pointerId)) return
+  if (e.pointerType === 'touch') {
+    e.preventDefault()
+  }
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+  if (activePointers.size >= 2 && pinchStartDist > 8) {
+    const dist = getPinchDistance()
+    if (dist > 0) {
+      const nextZoom = Math.max(0.6, Math.min(1.8, Number((pinchStartZoom * (dist / pinchStartDist)).toFixed(2))))
+      settings.setCube3dZoom(nextZoom)
+      scheduleInteractiveRender()
+    }
+    return
+  }
+
   if (!draggingOrbit || lockReferenceView.value) return
   const dx = e.clientX - lastPointerX
   const dy = e.clientY - lastPointerY
   lastPointerX = e.clientX
   lastPointerY = e.clientY
-  viewQuat.value = quatApplyScreenTrackballDrag(viewQuat.value, dx, dy, 0.011)
+  const sensitivity = e.pointerType === 'touch' ? 0.0135 : 0.011
+  viewQuat.value = quatApplyScreenTrackballDrag(viewQuat.value, dx, dy, sensitivity)
   scheduleInteractiveRender()
 }
 
 function onPointerUp(e: PointerEvent) {
-  draggingOrbit = false
+  activePointers.delete(e.pointerId)
   ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
+  if (activePointers.size === 1 && !lockReferenceView.value) {
+    const remaining = Array.from(activePointers.values())[0]
+    draggingOrbit = true
+    lastPointerX = remaining.x
+    lastPointerY = remaining.y
+    pinchStartDist = 0
+  } else {
+    draggingOrbit = false
+    pinchStartDist = 0
+  }
 }
 
 function onWheelZoom(e: WheelEvent) {
@@ -730,17 +791,27 @@ defineExpose({
 </script>
 
 <template>
-  <div class="cb-surface cb-cube3d-surface overflow-hidden rounded-2xl">
+  <div
+    class="cb-surface cb-cube3d-surface overflow-hidden rounded-2xl"
+    :class="mobileNative ? 'flex h-full min-h-0 flex-col' : ''"
+  >
     <!-- Top Header -->
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
-      <div class="flex min-w-0 items-center gap-2">
+    <div
+      class="flex shrink-0 items-center justify-between gap-2 border-b"
+      :class="mobileNative ? 'flex-nowrap overflow-x-auto px-3 py-2' : 'flex-wrap px-4 py-2.5'"
+    >
+      <div v-if="!mobileNative" class="flex min-w-0 items-center gap-2">
         <Box class="h-4 w-4 shrink-0" style="color: var(--accent)" />
         <span class="truncate text-xs font-semibold" style="color: var(--text-primary)">
           3D 魔方动画演练{{ title ? ` · ${title}` : '' }}
         </span>
       </div>
 
-      <div v-if="isSupported3D" class="flex flex-wrap items-center gap-1.5">
+      <div
+        v-if="isSupported3D"
+        class="flex items-center gap-1.5"
+        :class="mobileNative ? 'flex-nowrap shrink-0' : 'flex-wrap'"
+      >
         <button
           type="button"
           data-testid="cube3d-ref-toggle"
@@ -856,6 +927,7 @@ defineExpose({
         </button>
 
         <div
+          v-if="!mobileNative"
           role="radiogroup"
           aria-orientation="horizontal"
           aria-label="3D 舞台尺寸"
@@ -904,7 +976,7 @@ defineExpose({
       当前 3D 实时动画引擎支持 2×2 与 3×3 魔方公式演练；四阶（4×4）可使用下方高清动作图谱逐拍对照。
     </div>
 
-    <div v-else class="p-3.5">
+    <div v-else :class="mobileNative ? 'flex min-h-0 flex-1 flex-col p-2.5 sm:p-3' : 'p-3.5'">
       <!-- Beginner LBL Step 1 Orientation Guidance Banner -->
       <div
         v-if="crossOnTop || daisyMode"
@@ -932,17 +1004,21 @@ defineExpose({
       <!-- Interactive 3D Canvas Stage -->
       <div
         ref="stageWrapRef"
-        class="relative w-full select-none overflow-hidden rounded-xl border transition-[height] duration-200"
+        class="relative w-full touch-none select-none overflow-hidden rounded-xl border transition-[height] duration-200"
+        :class="mobileNative ? 'min-h-[220px] flex-1' : ''"
         :style="{
-          height: `${stageHeight}px`,
-          background: 'var(--bg-surface-muted)',
-          borderColor: 'var(--border-subtle)'
+          height: mobileNative ? undefined : `${stageHeight}px`,
+          background: mobileNative ? 'color-mix(in srgb, var(--bg-surface-muted) 26%, transparent)' : 'var(--bg-surface-muted)',
+          borderColor: 'var(--border-subtle)',
+          touchAction: 'none',
+          overscrollBehavior: 'contain'
         }"
       >
         <canvas
           ref="canvasRef"
           data-testid="cube3d-canvas"
-          class="h-full w-full"
+          class="h-full w-full touch-none"
+          style="touch-action: none"
           :class="lockReferenceView ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
@@ -1071,11 +1147,12 @@ defineExpose({
       </div>
 
       <!-- Playback Controls + Speed -->
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <button
             type="button"
-            class="cb-btn-ghost rounded-lg p-1.5"
+            class="cb-btn-ghost flex items-center justify-center rounded-lg"
+            :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             title="重置到起点"
             @click="resetPlayback"
           >
@@ -1083,7 +1160,8 @@ defineExpose({
           </button>
           <button
             type="button"
-            class="cb-btn-ghost rounded-lg p-1.5"
+            class="cb-btn-ghost flex items-center justify-center rounded-lg"
+            :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             title="上一步"
             :disabled="stepIndex <= 0 || Boolean(activeAnim)"
             @click="stepBackward"
@@ -1093,7 +1171,8 @@ defineExpose({
           <button
             type="button"
             data-testid="cube3d-play-btn"
-            class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+            class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg font-semibold"
+            :class="mobileNative ? 'h-9 px-4 text-xs' : 'px-3.5 py-1.5 text-xs'"
             :disabled="moves.length === 0"
             @click="togglePlay"
           >
@@ -1103,7 +1182,8 @@ defineExpose({
           </button>
           <button
             type="button"
-            class="cb-btn-ghost rounded-lg p-1.5"
+            class="cb-btn-ghost flex items-center justify-center rounded-lg"
+            :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             title="下一步"
             :disabled="stepIndex >= moves.length || Boolean(activeAnim)"
             @click="stepForward"
@@ -1112,7 +1192,8 @@ defineExpose({
           </button>
           <button
             type="button"
-            class="rounded-lg border p-1.5 transition-colors"
+            class="flex items-center justify-center rounded-lg border transition-colors"
+            :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             :title="loopEnabled ? '关闭循环播放' : '开启循环播放'"
             :style="
               loopEnabled
@@ -1168,8 +1249,12 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Fine Sliders Row (Speed + Zoom) -->
-      <div class="mt-2.5 grid grid-cols-2 gap-3 rounded-lg border px-3 py-2 text-[11px]" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
+      <!-- Fine Sliders Row (Speed + Zoom, desktop only; Android uses pinch-to-zoom + speed pills) -->
+      <div
+        v-if="!mobileNative"
+        class="mt-2.5 grid grid-cols-2 gap-3 rounded-lg border px-3 py-2 text-[11px]"
+        style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+      >
         <label class="flex items-center gap-2">
           <span class="shrink-0" style="color: var(--text-muted)">播速 {{ settings.cube3dSpeed.toFixed(2) }}x</span>
           <input

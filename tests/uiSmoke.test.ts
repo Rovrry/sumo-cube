@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import App from '@/App.vue'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import FormulaCard from '@/components/formula/FormulaCard.vue'
@@ -16,6 +17,7 @@ import SmartCubeView from '@/views/SmartCubeView.vue'
 import AboutView from '@/views/AboutView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import TimerView from '@/views/TimerView.vue'
+import WorkspaceView from '@/views/WorkspaceView.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -1120,5 +1122,89 @@ describe('UI component smoke tests', () => {
     cubeWrapper.unmount()
     svgWrapper.unmount()
     barWrapper.unmount()
+  })
+
+  it('Android/mobile viewport renders MobileTabBar, single-pane Workspace detail back button, and Android uninstall guide in AboutView', async () => {
+    const prevWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 412 })
+    window.dispatchEvent(new Event('resize'))
+
+    try {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const mobileRouter = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/', component: { template: '<div />' } },
+          { path: '/timer', component: { template: '<div />' } },
+          { path: '/smart-cube', component: { template: '<div />' } },
+          { path: '/settings', component: { template: '<div />' } },
+          { path: '/about', component: { template: '<div />' } }
+        ]
+      })
+      await mobileRouter.push('/')
+      await mobileRouter.isReady()
+
+      const appWrapper = mount(App, {
+        global: { plugins: [pinia, mobileRouter], stubs: { teleport: true } }
+      })
+      await flushPromises()
+      expect(appWrapper.find('[data-testid="mobile-tab-bar"]').exists()).toBe(true)
+      expect(appWrapper.find('[data-testid="sidebar-drawer-slot"]').exists()).toBe(false)
+      appWrapper.unmount()
+
+      const wsMobileWrapper = mount(StateWorkspace, {
+        global: { plugins: [pinia, mobileRouter], stubs: { teleport: true } }
+      })
+      await flushPromises()
+      expect(wsMobileWrapper.find('[data-testid="mobile-library-header"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-methods-strip"]').exists()).toBe(true)
+      wsMobileWrapper.unmount()
+
+      const touchCubeWrapper = mount(Cube3DPlayer, {
+        props: { formula: "R U R' U'", mode: '3x3', mobileNative: true },
+        global: { plugins: [pinia] }
+      })
+      expect(touchCubeWrapper.find('[data-testid="cube3d-canvas"]').classes()).toContain('touch-none')
+      touchCubeWrapper.unmount()
+
+      // Secondary modal popup & edge-particle dissolve close flow on mobile/Android
+      const uiStore = useUiStore()
+      const workspaceViewWrapper = mount(WorkspaceView, {
+        global: { plugins: [pinia, mobileRouter], stubs: { teleport: true } }
+      })
+      await flushPromises()
+      expect(workspaceViewWrapper.find('[data-testid="mobile-detail-modal"]').exists()).toBe(false)
+      uiStore.openMobileDetail({ left: 20, top: 120, width: 160, height: 140 })
+      await flushPromises()
+      expect(workspaceViewWrapper.find('[data-testid="mobile-detail-modal"]').exists()).toBe(true)
+      expect(workspaceViewWrapper.find('[data-testid="modal-water-glass-canvas"]').exists()).toBe(true)
+      uiStore.requestCloseMobileDetail()
+      await flushPromises()
+      expect(uiStore.mobileDetailOpen).toBe(false)
+      workspaceViewWrapper.unmount()
+
+      const prevApi = window.cubebaseAPI
+      window.cubebaseAPI = {
+        ...(prevApi as NonNullable<typeof window.cubebaseAPI>),
+        getAppInfo: async () => ({
+          appName: '素魔 (SuMo)',
+          version: '1.11.0',
+          platform: 'android',
+          isElectron: false
+        })
+      }
+      const aboutAndroidWrapper = mount(AboutView, {
+        global: { plugins: [pinia] }
+      })
+      await flushPromises()
+      expect(aboutAndroidWrapper.find('[data-testid="uninstall-guide"]').text()).toContain('Android 彻底卸载')
+      expect(aboutAndroidWrapper.find('[data-testid="uninstall-command"]').exists()).toBe(false)
+      aboutAndroidWrapper.unmount()
+      window.cubebaseAPI = prevApi
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: prevWidth })
+      window.dispatchEvent(new Event('resize'))
+    }
   })
 })

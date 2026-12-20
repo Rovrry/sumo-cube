@@ -8,10 +8,40 @@ const IGNORED_DIRS = new Set([
   'dist',
   'dist-electron',
   'release',
-  '.superpowers'
+  '.superpowers',
+  '.gradle',
+  'captures'
 ])
 
-const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.icns', '.deb', '.exe', '.woff', '.woff2'])
+const IGNORED_REL_PREFIXES = [
+  'android/app/build',
+  'android/build',
+  'android/app/src/main/assets/public',
+  'android/capacitor-cordova-android-plugins/build'
+]
+
+const BINARY_EXTS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.ico',
+  '.icns',
+  '.deb',
+  '.exe',
+  '.apk',
+  '.aab',
+  '.jar',
+  '.keystore',
+  '.jks',
+  '.so',
+  '.dex',
+  '.flat',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.otf'
+])
 
 const ALLOWED_EMAIL_DOMAINS = new Set([
   'sumo-cube.invalid',
@@ -85,6 +115,9 @@ function walkFiles(rootDir, currentDir = rootDir, out = []) {
   for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
     if (IGNORED_DIRS.has(entry.name)) continue
     const fullPath = path.join(currentDir, entry.name)
+    const relNorm = path.relative(rootDir, fullPath).replace(/\\/g, '/')
+    if (IGNORED_REL_PREFIXES.some((prefix) => relNorm === prefix || relNorm.startsWith(`${prefix}/`))) continue
+    if (relNorm === 'android/local.properties') continue
     if (entry.isDirectory()) {
       walkFiles(rootDir, fullPath, out)
     } else if (entry.isFile()) {

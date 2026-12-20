@@ -7,8 +7,22 @@ dist/
 dist-electron/
 release/
 *.deb
+*.exe
+*.apk
+*.aab
 *.AppImage
 *.tar.gz
+
+# Android native build caches & signing secrets
+android/.gradle/
+android/app/build/
+android/build/
+android/captures/
+android/local.properties
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/build/
+*.keystore
+*.jks
 
 # Superpowers scratch ledger & internal development docs
 .superpowers/

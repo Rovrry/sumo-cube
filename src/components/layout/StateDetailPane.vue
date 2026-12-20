@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2, X } from 'lucide-vue-next'
+import { ArrowLeft, Box, CheckCircle2, Edit3, FolderPlus, Maximize2, Minimize2, Paintbrush, Plus, Trash2, X } from 'lucide-vue-next'
 import { isCrossOnTopCase, isDaisyCrossCase, remapColorTermsInText } from '@/core/cubeColorScheme'
 import { resolveStageMaskForCase } from '@/core/cubeStageMask'
 import { useI18n } from '@/i18n'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
+import { useViewportLayout } from '@/utils/mobileEnv'
 import type { FormulaRecord, GraphicScale, GripHand, StateRecord } from '@/types/domain'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import LegendPainterModal from '@/components/legend/LegendPainterModal.vue'
@@ -20,9 +21,11 @@ const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isAndroidTouchMode, isLandscapeWide } = useViewportLayout()
 
 defineProps<{
   resizing?: boolean
+  mobileFullWidth?: boolean
 }>()
 
 const SCALE_OPTIONS: Array<{ id: GraphicScale; label: string }> = [
@@ -263,13 +266,13 @@ async function dropFormula(targetId: number) {
   <aside
     class="flex h-full flex-col overflow-hidden"
     :class="[
-      settings.detailExpanded ? 'min-w-0 flex-1' : 'shrink-0',
+      mobileFullWidth || settings.detailExpanded ? 'min-w-0 flex-1 w-full' : 'shrink-0',
       resizing ? '' : 'transition-[width] duration-200 ease-out'
     ]"
     :style="
-      settings.detailExpanded
+      mobileFullWidth || settings.detailExpanded
         ? undefined
-        : { width: `${settings.detailPaneWidth}px` }
+        : { width: `${settings.detailPaneWidth}px`, maxWidth: '52%' }
     "
   >
     <div v-if="!currentState" class="flex flex-1 items-center justify-center p-6">
@@ -281,8 +284,19 @@ async function dropFormula(targetId: number) {
 
     <div v-else class="flex min-h-0 flex-1 flex-col">
       <!-- Unified 52px macOS Inspector Header Bar -->
-      <div class="cb-toolbar flex h-[52px] shrink-0 items-center justify-between gap-2 px-5">
+      <div class="cb-toolbar flex h-[52px] shrink-0 items-center justify-between gap-2 px-3.5 sm:px-5">
         <div class="flex min-w-0 items-center gap-2">
+          <button
+            v-if="mobileFullWidth"
+            type="button"
+            data-testid="mobile-detail-back-btn"
+            class="cb-btn-ghost inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold"
+            @click="ui.requestCloseMobileDetail()"
+          >
+            <ArrowLeft class="h-3.5 w-3.5" />
+            <span>{{ isEn ? 'Back' : '返回' }}</span>
+            <kbd v-if="!isAndroidTouchMode" class="ml-0.5 rounded border px-1 font-mono text-[10px] opacity-65">Esc</kbd>
+          </button>
           <span class="shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold" style="background: var(--accent-soft); color: var(--accent)">
             {{ currentState.code }}
           </span>
@@ -301,6 +315,7 @@ async function dropFormula(targetId: number) {
             <span>{{ show3dPlayer ? (isEn ? 'Hide 3D' : '隐藏 3D') : (isEn ? 'Show 3D' : '显示 3D') }}</span>
           </button>
           <button
+            v-if="!mobileFullWidth"
             type="button"
             class="cb-btn-ghost inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
             :title="settings.detailExpanded ? (isEn ? 'Restore Split View' : '恢复三栏分栏视图') : (isEn ? 'Expand Detail Pane' : '放大右侧详情区，方便新手对照图表复原')"
@@ -313,8 +328,182 @@ async function dropFormula(targetId: number) {
         </div>
       </div>
 
-      <!-- Scrollable Inspector Body -->
-      <div class="cb-scroll flex-1 overflow-y-auto">
+      <!-- Android / Touch Dedicated Layout: Independent Non-Scrolling 3D Stage + Scrollable Formulas -->
+      <div
+        v-if="mobileFullWidth"
+        data-testid="android-detail-layout"
+        class="min-h-0 flex-1 overflow-hidden p-3"
+        :class="
+          isLandscapeWide && show3dPlayer && effective3dFormulaText
+            ? 'grid grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] gap-3.5'
+            : 'flex flex-col gap-3'
+        "
+      >
+        <!-- Dedicated Locked 3D Practice Stage (Zero scroll hijacking when rotating cube!) -->
+        <div
+          v-if="show3dPlayer && effective3dFormulaText"
+          class="flex min-h-0 flex-col gap-2"
+          :class="isLandscapeWide ? 'h-full' : 'h-[45dvh] min-h-[295px] max-h-[440px] shrink-0'"
+        >
+          <div
+            v-if="derivedPreview"
+            class="flex shrink-0 items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs"
+            style="background: var(--accent-soft); border-color: var(--accent); color: var(--accent)"
+          >
+            <span class="truncate font-medium">
+              {{ derivedPreview.kind === 'inverse' ? '派生逆公式 / Setup' : '左右镜像公式' }}
+            </span>
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold"
+              @click="derivedPreview = null"
+            >
+              <X class="h-3 w-3" />回到主公式
+            </button>
+          </div>
+
+          <Cube3DPlayer
+            ref="player3dRef"
+            :formula="effective3dFormulaText"
+            :mode="library.activeMode"
+            :is-scramble="effective3dIsScramble"
+            :title="effective3dTitle"
+            :module-name="currentModule?.name"
+            :stage-mask="currentStageMask"
+            :cross-on-top="isCrossOnTopCase(currentState)"
+            :daisy-mode="isDaisyCrossCase(currentState)"
+            :mobile-native="true"
+            @step-change="active3dStepIndex = $event"
+          />
+        </div>
+
+        <!-- Independent Scrollable Formula List + Case Overview -->
+        <div class="cb-scroll min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
+          <!-- Formulas Header + Graphic Scale Switcher -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h4 class="text-sm font-semibold" style="color: var(--text-primary)">
+                公式列表（{{ stateFormulas.length }}）
+              </h4>
+              <div
+                role="radiogroup"
+                aria-orientation="horizontal"
+                aria-label="图谱大小"
+                data-glass-host=""
+                class="cb-glass-pill flex items-center gap-0.5 rounded-xl p-0.5"
+                style="--cb-segmented-inactive-color: var(--text-secondary)"
+              >
+                <GlassLens
+                  :value="settings.graphicScale"
+                  orientation="horizontal"
+                  :disabled="settings.themeTransitionStyle === 'classic'"
+                />
+                <button
+                  v-for="opt in SCALE_OPTIONS"
+                  :key="opt.id"
+                  type="button"
+                  role="radio"
+                  :aria-checked="settings.graphicScale === opt.id"
+                  class="relative cursor-pointer select-none rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors"
+                  :style="
+                    settings.graphicScale === opt.id
+                      ? { color: 'var(--accent)', fontWeight: 600 }
+                      : { color: 'var(--text-secondary)' }
+                  "
+                  @click="settings.setGraphicScale(opt.id)"
+                >
+                  <span
+                    v-if="settings.graphicScale === opt.id"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-md"
+                  />
+                  <span class="relative z-20">{{ opt.label }}</span>
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="cb-btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-medium"
+              @click="openAddFormula"
+            >
+              <Plus class="h-3.5 w-3.5" />添加公式
+            </button>
+          </div>
+
+          <div v-if="stateFormulas.length === 0">
+            <EmptyState title="暂无公式" description="点击“添加公式”录入字母公式，系统会自动生成对应的图形动作序列。" />
+          </div>
+          <div v-else class="space-y-3">
+            <div v-for="formula in stateFormulas" :key="formula.id">
+              <FormulaCard
+                :formula="formula"
+                :mode="library.activeMode"
+                :active3d="show3dPlayer && !derivedPreview && active3dFormula?.id === formula.id"
+                :synced-step="show3dPlayer && !derivedPreview && active3dFormula?.id === formula.id ? active3dStepIndex : null"
+                @toggle-mastered="library.toggleFormulaMastered(formula.id!)"
+                @edit="openEditFormula(formula)"
+                @delete="removeFormula(formula)"
+                @copy="copyFormulaText"
+                @preview-3d="previewFormulaIn3D(formula)"
+                @select-step="handleSelectFormulaStep(formula, $event)"
+                @preview-derived-3d="handlePreviewDerived3d"
+                @save-derived="handleSaveDerivedFormula"
+              />
+            </div>
+          </div>
+
+          <!-- Compact State Info & Actions Card -->
+          <div class="cb-surface rounded-xl p-3.5">
+            <div class="flex items-start gap-3">
+              <div
+                class="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border p-1"
+                style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+                @click="showPainter = true"
+              >
+                <SafeSvgViewer :image="currentState.image" :image-type="currentState.imageType" :alt="currentState.name" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold" style="background: var(--accent-soft); color: var(--accent)">
+                    {{ currentState.code }}
+                  </span>
+                  <span
+                    v-if="library.isStateMastered(currentState.id!)"
+                    class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+                  >
+                    <CheckCircle2 class="h-3 w-3" />{{ t('common.mastered') }}
+                  </span>
+                </div>
+                <h3 class="mt-1 text-sm font-bold leading-snug" style="color: var(--text-primary)">
+                  {{ currentState.name }}
+                </h3>
+                <p class="mt-0.5 text-xs leading-relaxed" style="color: var(--text-secondary)">
+                  {{ displayCurrentDesc || '暂无识别描述' }}
+                </p>
+              </div>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-2.5" style="border-color: var(--border-subtle)">
+              <button type="button" class="cb-btn-ghost inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs" @click="showPainter = true">
+                <Paintbrush class="h-3.5 w-3.5" />编辑图例
+              </button>
+              <button type="button" class="cb-btn-ghost inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs" @click="openMetaEditor">
+                <Edit3 class="h-3.5 w-3.5" />编辑信息
+              </button>
+              <button
+                type="button"
+                class="ml-auto inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs text-red-500 hover:bg-red-500/10"
+                @click="deleteStateForever"
+              >
+                <Trash2 class="h-3.5 w-3.5" />删除
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Scrollable Inspector Body -->
+      <div v-else class="cb-scroll flex-1 overflow-y-auto">
         <div class="space-y-4 p-5" :class="settings.detailExpanded ? 'mx-auto w-full max-w-5xl' : ''">
 
       <!-- State Overview Card -->

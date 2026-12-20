@@ -26,6 +26,8 @@ export type GlassLens = {
   top: number
   width: number
   height: number
+  /** Optional upper cap for internal backing DPR (defaults to 2; mobile devices can pass 1–1.25 to avoid WebGL->2D copy stalls). */
+  maxDpr?: number
   /** CSS px per design unit (the shading is designed for a 120-unit-tall lens). */
   unit: number
   /** Body centre and half size. */
@@ -2651,7 +2653,7 @@ function createEngine(): GlassEngine | null {
       st.width = `${m.width}px`
       st.height = `${m.height}px`
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(window.devicePixelRatio || 1, m.maxDpr ?? 2)
     const devW = Math.max(2, Math.round(m.width * dpr))
     const devH = Math.max(2, Math.round(m.height * dpr))
     if (v.canvas.width !== devW || v.canvas.height !== devH) {
@@ -3490,7 +3492,8 @@ function createEngine(): GlassEngine | null {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
   // A radial bend scales with the viewport.
   window.addEventListener('resize', invalidateAll, { passive: true })
-  glCanvas.addEventListener('webglcontextlost', () => {
+  glCanvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault()
     dead = true
     for (const v of views) {
       v.lost()

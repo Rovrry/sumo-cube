@@ -9,6 +9,7 @@ import {
   type CubeColorPalette
 } from '@/core/cubeColorScheme'
 import { getBundledMoveSvg } from '@/core/moveAssets'
+import { syncNativeStatusBar } from '@/utils/mobileEnv'
 import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
 import type {
   AccentTheme,
@@ -213,6 +214,7 @@ export const useSettingStore = defineStore('setting', () => {
     root.style.setProperty('--cb-formula-font-size', `${formulaFontSize.value}px`)
     root.style.setProperty('--cb-font-sans', family.sans)
     root.style.setProperty('--cb-font-mono', family.mono)
+    void syncNativeStatusBar(themeMode.value)
   }
 
   function setThemeMode(mode: ThemeMode) {

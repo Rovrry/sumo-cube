@@ -37,8 +37,10 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import GlassDateReel from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import OdometerNumber from '@/components/common/OdometerNumber.vue'
 import TimerStatsDashboard from '@/components/timer/TimerStatsDashboard.vue'
 import { useUiStore } from '@/stores/uiStore'
+import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
 type TimerState = 'idle' | 'holding' | 'ready' | 'running'
@@ -54,6 +56,7 @@ const celebration = useCelebrationStore()
 const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
+const { isAndroidTouchMode } = useViewportLayout()
 
 const activeTimerTab = ref<'timer' | 'stats'>('timer')
 const activeMode = ref<CubeMode>(modeStore.currentMode)
@@ -74,6 +77,8 @@ const glassEnabled = computed(() => settings.themeTransitionStyle !== 'classic')
 const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
 const holdProgress = ref<number>(0)
+const holdAbortFlash = ref<boolean>(false)
+let holdAbortTimer: ReturnType<typeof setTimeout> | null = null
 const isRecordingKey = ref<boolean>(false)
 const pbFlashActive = ref<boolean>(false)
 const pbFlashDelta = ref<string>('')
@@ -262,6 +267,7 @@ function stopRaf() {
 function startRunning() {
   clearHoldTimer()
   timerState.value = 'running'
+  void triggerMobileHaptic('light')
   startTimestamp = performance.now()
   elapsedMs.value = 0
 
@@ -308,6 +314,7 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
   solves.value = [rec, ...solves.value]
 
   if (isNewBest) {
+    void triggerMobileHaptic('success')
     const timeText = `${formatTimerMs(finalMs)}s`
     const deltaMs = prevBest !== null ? prevBest - finalMs : 0
     const deltaText = deltaMs > 0 ? `-${(deltaMs / 1000).toFixed(2)}s` : undefined
@@ -415,6 +422,7 @@ function beginTriggerDown(source: 'key' | 'mouse') {
     if (timerState.value === 'holding' && activeHoldSource === source) {
       holdProgress.value = 100
       timerState.value = 'ready'
+      void triggerMobileHaptic('medium')
     }
   }, HOLD_THRESHOLD_MS)
 }
@@ -426,8 +434,18 @@ function finishTriggerUp(source: 'key' | 'mouse') {
   if (timerState.value === 'ready') {
     startRunning()
   } else if (timerState.value === 'holding') {
+    const abortedMidHold = holdProgress.value >= 12
     clearHoldTimer()
     timerState.value = 'idle'
+    if (abortedMidHold) {
+      holdAbortFlash.value = true
+      if (holdAbortTimer) clearTimeout(holdAbortTimer)
+      holdAbortTimer = setTimeout(() => {
+        holdAbortFlash.value = false
+        holdAbortTimer = null
+      }, 280)
+      void triggerMobileHaptic('light')
+    }
   }
 }
 
@@ -625,7 +643,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-1 overflow-hidden p-5 lg:p-6">
+  <div class="cb-scroll flex h-full flex-1 overflow-y-auto p-3.5 sm:p-5 lg:overflow-hidden lg:p-6">
     <div
       class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5"
       :class="activeTimerTab === 'timer' ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1'"
@@ -849,8 +867,12 @@ onBeforeUnmount(() => {
           data-testid="timer-pad"
           data-glass-host=""
           :data-state="timerState"
-          class="cb-glass-stage flex min-h-[260px] flex-1 select-none flex-col items-center justify-center rounded-2xl px-8 py-10"
-          :class="[settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default', pbFlashActive && timerState === 'idle' ? 'cb-pb-glow' : '']"
+          class="cb-glass-stage flex flex-1 touch-none select-none flex-col items-center justify-center rounded-2xl px-4 py-8 sm:px-8 sm:py-10"
+          :class="[
+            isAndroidTouchMode ? 'min-h-[300px] sm:min-h-[340px]' : 'min-h-[240px] sm:min-h-[260px]',
+            settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default',
+            pbFlashActive && timerState === 'idle' ? 'cb-pb-glow' : ''
+          ]"
           @pointerdown="handlePadPointerDown"
           @pointerup="handlePadPointerUp"
           @pointercancel="handlePadPointerCancel"
@@ -878,7 +900,12 @@ onBeforeUnmount(() => {
 
           <div
             data-testid="timer-display"
-            class="relative z-10 font-mono text-7xl font-bold tracking-tight tabular-nums xl:text-[5.75rem]"
+            class="relative z-10 font-mono text-6xl font-bold tracking-tight tabular-nums sm:text-7xl xl:text-[5.75rem]"
+            :class="[
+              timerState === 'holding' && holdProgress >= 75 ? 'cb-timer-tremble' : '',
+              timerState === 'ready' ? 'cb-timer-ready-pop' : '',
+              holdAbortFlash && timerState === 'idle' ? 'cb-timer-hold-abort' : ''
+            ]"
             :style="{ color: pbFlashActive && timerState === 'idle' ? '#F59E0B' : displayColor }"
           >
             {{ displayText }}
@@ -890,23 +917,32 @@ onBeforeUnmount(() => {
             data-testid="timer-hold-progress"
             class="relative z-10 mt-4 w-56 max-w-full"
           >
-            <div class="h-1.5 w-full overflow-hidden rounded-full" style="background: color-mix(in srgb, var(--border-strong) 55%, transparent)">
+            <div
+              class="h-2 w-full overflow-hidden rounded-full"
+              :class="timerState === 'holding' && holdProgress >= 75 ? 'cb-timer-tremble' : ''"
+              style="background: color-mix(in srgb, var(--border-strong) 55%, transparent)"
+            >
               <div
-                class="h-full rounded-full transition-[width] duration-75"
+                class="h-full rounded-full transition-[width,background-color] duration-75"
                 :style="{
                   width: `${timerState === 'ready' ? 100 : holdProgress}%`,
-                  backgroundColor: timerState === 'ready' ? '#10B981' : '#F59E0B'
+                  backgroundColor: timerState === 'ready' ? '#10B981' : '#F59E0B',
+                  boxShadow: timerState === 'ready' ? '0 0 12px rgba(16, 185, 129, 0.65)' : '0 0 8px rgba(245, 158, 11, 0.45)'
                 }"
               />
             </div>
           </div>
 
-          <p class="relative z-10 mt-4 text-xs font-medium" style="color: var(--text-muted)">
+          <p class="relative z-10 mt-4 text-center text-xs font-medium" style="color: var(--text-muted)">
             <template v-if="timerState === 'running'">
               {{
-                isEn
-                  ? `Timing · Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to stop (Esc to cancel)`
-                  : `计时中 · 再按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}停止（Esc 取消）`
+                isAndroidTouchMode
+                  ? isEn
+                    ? 'Timing · Tap anywhere here to stop'
+                    : '计时中 · 轻触此处任意位置停止'
+                  : isEn
+                    ? `Timing · Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to stop (Esc to cancel)`
+                    : `计时中 · 再按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}停止（Esc 取消）`
               }}
             </template>
             <template v-else-if="timerState === 'holding'">
@@ -921,16 +957,24 @@ onBeforeUnmount(() => {
             </template>
             <template v-else-if="settings.timerStartMode === 'hold'">
               {{
-                isEn
-                  ? `Hold "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or press here' : ''} for 1.0s until green, release to start`
-                  : `长按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或按住此处' : ''} 1.0 秒变绿，松手开始计时`
+                isAndroidTouchMode
+                  ? isEn
+                    ? 'Hold here for 1.0s until green, release to start'
+                    : '按住此处 1.0 秒变绿并震动，松手开始计时'
+                  : isEn
+                    ? `Hold "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or press here' : ''} for 1.0s until green, release to start`
+                    : `长按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或按住此处' : ''} 1.0 秒变绿，松手开始计时`
               }}
             </template>
             <template v-else>
               {{
-                isEn
-                  ? `Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to start / stop`
-                  : `按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}立即开始 / 停止计时`
+                isAndroidTouchMode
+                  ? isEn
+                    ? 'Tap here to start / stop'
+                    : '轻触此处立即开始 / 停止计时'
+                  : isEn
+                    ? `Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to start / stop`
+                    : `按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}立即开始 / 停止计时`
               }}
             </template>
           </p>
@@ -1022,8 +1066,11 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- Compact Bottom Liquid Glass Keybinding & Trigger Mode Bar -->
-        <section class="cb-glass-panel flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-2.5">
-          <div class="flex flex-wrap items-center gap-2">
+        <section
+          class="cb-glass-panel flex flex-wrap items-center gap-2.5 rounded-xl px-4 py-2.5"
+          :class="isAndroidTouchMode ? 'justify-center' : 'justify-between'"
+        >
+          <div v-if="!isAndroidTouchMode" class="flex flex-wrap items-center gap-2">
             <div data-glass-host="" class="inline-flex">
               <button
                 type="button"
@@ -1061,7 +1108,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <div data-glass-host="" class="inline-flex">
+            <div v-if="!isAndroidTouchMode" data-glass-host="" class="inline-flex">
               <button
                 type="button"
                 data-testid="timer-mouse-toggle"
@@ -1140,32 +1187,32 @@ onBeforeUnmount(() => {
 
       <!-- Right Column: Liquid Glass WCA Stats + Full-Height Dated Solve History -->
       <aside v-if="activeTimerTab === 'timer'" class="flex min-h-0 flex-col gap-4">
-        <!-- 2x2 Liquid Glass Stats Grid -->
+        <!-- 2x2 Liquid Glass Stats Grid (with Odometer Rolling Digits) -->
         <section class="grid grid-cols-2 gap-2.5">
           <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="flex items-center gap-1 text-[11px]" style="color: var(--text-muted)">
               <Trophy class="h-3.5 w-3.5 text-amber-500" />{{ t('timer.best') }}
             </div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
-              {{ formatTimerMs(stats.best) }}
+              <OdometerNumber :value="formatTimerMs(stats.best)" />
             </div>
           </div>
           <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.mean') }} ({{ stats.count }})</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
-              {{ formatTimerMs(stats.mean) }}
+              <OdometerNumber :value="formatTimerMs(stats.mean)" />
             </div>
           </div>
           <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao5') }} {{ formatTimerMs(stats.bestAo5) }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--accent)">
-              {{ formatTimerMs(stats.ao5) }}
+              <OdometerNumber :value="formatTimerMs(stats.ao5)" />
             </div>
           </div>
           <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao12') }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
-              {{ formatTimerMs(stats.ao12) }}
+              <OdometerNumber :value="formatTimerMs(stats.ao12)" />
             </div>
           </div>
         </section>

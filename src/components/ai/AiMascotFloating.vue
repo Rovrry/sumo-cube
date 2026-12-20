@@ -30,6 +30,8 @@ import {
 } from '@/stores/aiMascotStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
+import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
+import { createVelocityTracker, rubberBand, runAnalyticalSpring2D } from '@/utils/touchPhysics'
 import mascotPlayImg from '@/assets/mascot/girl-play.png'
 import mascotTadaImg from '@/assets/mascot/girl-tada.png'
 import mascotYayImg from '@/assets/mascot/girl-yay.png'
@@ -39,6 +41,14 @@ const { isEn } = useI18n()
 const mascot = useAiMascotStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
+const { isAndroidTouchMode } = useViewportLayout()
+
+const PET_SCALE_PRESETS = [
+  { labelZh: '小', labelEn: 'S', value: 0.7 },
+  { labelZh: '标准', labelEn: 'M', value: 1.0 },
+  { labelZh: '大', labelEn: 'L', value: 1.4 },
+  { labelZh: '超大', labelEn: 'XL', value: 1.8 }
+] as const
 
 const BASE_W = 108
 const BASE_H = 110
@@ -48,6 +58,7 @@ const AUTO_IDLE_ACTIONS: readonly Exclude<MascotIdleAction, 'none'>[] = ['spin',
 
 const EYE_TRACKING_MOODS = new Set<MascotMood>(['idle', 'surprised', 'confused', 'angry', 'sad', 'love'])
 
+const rootRef = ref<HTMLDivElement | null>(null)
 const avatarBtnRef = ref<HTMLButtonElement | null>(null)
 const posX = ref(0)
 const posY = ref(0)
@@ -66,6 +77,15 @@ let pointerStartY = 0
 let dragOriginX = 0
 let dragOriginY = 0
 let lastMoveX = 0
+let liveDragX = 0
+let liveDragY = 0
+let dragRafId = 0
+let dragPointerId = -1
+let cancelInertiaSpring: (() => void) | null = null
+const dragVelocity = createVelocityTracker(100)
+let isPetPinching = false
+let petPinchStartDist = 0
+let petPinchStartScale = 1
 let didMoveSignificantly = false
 let dizzyTriggeredThisDrag = false
 let blinkIntervalId: ReturnType<typeof setInterval> | null = null
@@ -350,8 +370,31 @@ watch(
   }
 )
 
+function flushDragFrame(): void {
+  dragRafId = 0
+  if (!isDragging.value) return
+  if (rootRef.value) {
+    const offsetX = liveDragX - dragOriginX
+    const offsetY = liveDragY - dragOriginY
+    rootRef.value.style.transform = `translate3d(${offsetX}px, ${offsetY}px, 0)`
+  }
+}
+
+function handleDragTouchMove(e: TouchEvent): void {
+  if (!isDragging.value) return
+  if (e.cancelable) e.preventDefault()
+}
+
+function stopInertiaSpring(): void {
+  if (cancelInertiaSpring) {
+    cancelInertiaSpring()
+    cancelInertiaSpring = null
+  }
+}
+
 function handleWindowPointerMove(e: PointerEvent): void {
   if (isDragging.value) {
+    if (dragPointerId !== -1 && e.pointerId !== dragPointerId) return
     const dx = e.clientX - pointerStartX
     const dy = e.clientY - pointerStartY
     if (!didMoveSignificantly && Math.hypot(dx, dy) > 5) {
@@ -359,12 +402,32 @@ function handleWindowPointerMove(e: PointerEvent): void {
       mascot.stopIdleAction()
       playPetSound('dragStart', mascot.soundEnabled)
     }
-    const next = clampToViewport(dragOriginX + dx, dragOriginY + dy)
+    const bounds = viewportBounds()
+    const rawX = dragOriginX + dx
+    const rawY = dragOriginY + dy
+    // Soft rubber-band resistance past viewport edges instead of a hard brick-wall clamp
+    const elasticX = rubberBand(rawX, bounds.minX, bounds.maxX, 34)
+    const elasticY = rubberBand(rawY, bounds.minY, bounds.maxY, 34)
     const vx = e.clientX - lastMoveX
     lastMoveX = e.clientX
-    posX.value = next.x
-    posY.value = next.y
-    dragTilt.value = Math.max(-24, Math.min(24, Math.round(vx * 1.5)))
+    liveDragX = elasticX
+    liveDragY = elasticY
+    dragVelocity.push(elasticX, elasticY)
+
+    if (rootRef.value && typeof requestAnimationFrame !== 'undefined') {
+      if (!dragRafId) {
+        dragRafId = requestAnimationFrame(flushDragFrame)
+      }
+    } else {
+      const clamped = clampToViewport(rawX, rawY)
+      posX.value = clamped.x
+      posY.value = clamped.y
+    }
+
+    const nextTilt = Math.max(-24, Math.min(24, Math.round(vx * 1.25)))
+    if (Math.abs(nextTilt - dragTilt.value) >= 2) {
+      dragTilt.value = nextTilt
+    }
 
     if (didMoveSignificantly && !dizzyTriggeredThisDrag && (Math.abs(vx) > 9 || Math.hypot(dx, dy) > 36)) {
       dizzyTriggeredThisDrag = true
@@ -373,7 +436,7 @@ function handleWindowPointerMove(e: PointerEvent): void {
     return
   }
 
-  if (!mascot.visible) return
+  if (!mascot.visible || e.pointerType === 'touch') return
 
   // Compute vector from head center to cursor for lively eye + head + ear tracking
   const cx = posX.value + scaledW.value * 0.46
@@ -413,10 +476,26 @@ function handleWindowPointerMove(e: PointerEvent): void {
 
 function finishDrag(): void {
   if (!isDragging.value) return
+  if (dragRafId && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(dragRafId)
+    dragRafId = 0
+  }
+  if (dragPointerId !== -1) {
+    try {
+      avatarBtnRef.value?.releasePointerCapture?.(dragPointerId)
+    } catch {
+      // Ignore if pointer capture already released
+    }
+    dragPointerId = -1
+  }
   isDragging.value = false
   dragTilt.value = 0
+  if (rootRef.value) {
+    rootRef.value.style.transform = ''
+  }
   window.removeEventListener('pointerup', finishDrag)
   window.removeEventListener('pointercancel', finishDrag)
+  window.removeEventListener('touchmove', handleDragTouchMove)
   blurAvatar()
 
   if (!didMoveSignificantly) {
@@ -425,11 +504,59 @@ function finishDrag(): void {
     return
   }
 
-  // Stay exactly where dropped (clamped within viewport bounds — no edge snapping!)
-  const landed = clampToViewport(posX.value, posY.value)
-  posX.value = landed.x
-  posY.value = landed.y
-  mascot.setPosition(landed)
+  // Compute inertial glide target + elastic edge rebound when flicked or pulled past bounds
+  const { vx, vy } = dragVelocity.velocity()
+  dragVelocity.reset()
+  const bounds = viewportBounds()
+  const outOfBounds =
+    liveDragX < bounds.minX || liveDragX > bounds.maxX || liveDragY < bounds.minY || liveDragY > bounds.maxY
+  const speed = Math.hypot(vx, vy)
+  const useSpringGlide = Boolean(rootRef.value) && (outOfBounds || speed > 140)
+  const targetRawX = useSpringGlide ? liveDragX + vx * 0.14 : liveDragX
+  const targetRawY = useSpringGlide ? liveDragY + vy * 0.14 : liveDragY
+  const landed = clampToViewport(targetRawX, targetRawY)
+
+  if (useSpringGlide && rootRef.value && Math.hypot(landed.x - liveDragX, landed.y - liveDragY) > 1.5) {
+    const startX = liveDragX
+    const startY = liveDragY
+    const baseLeft = posX.value
+    const baseTop = posY.value
+    stopInertiaSpring()
+    cancelInertiaSpring = runAnalyticalSpring2D({
+      fromX: startX,
+      fromY: startY,
+      toX: landed.x,
+      toY: landed.y,
+      vx: vx * 0.65,
+      vy: vy * 0.65,
+      decay: 11,
+      freq: 10.5,
+      maxDurationSec: 0.54,
+      onUpdate: (x, y) => {
+        liveDragX = x
+        liveDragY = y
+        if (rootRef.value) {
+          rootRef.value.style.transform = `translate3d(${x - baseLeft}px, ${y - baseTop}px, 0)`
+        }
+      },
+      onComplete: (x, y) => {
+        cancelInertiaSpring = null
+        if (rootRef.value) {
+          rootRef.value.style.transform = ''
+        }
+        posX.value = Math.round(x)
+        posY.value = Math.round(y)
+        mascot.setPosition({ x: posX.value, y: posY.value })
+      }
+    })
+    mascot.triggerDragLanded()
+    resetSleepTimer()
+    return
+  }
+
+  posX.value = Math.round(landed.x)
+  posY.value = Math.round(landed.y)
+  mascot.setPosition({ x: posX.value, y: posY.value })
   mascot.triggerDragLanded()
   resetSleepTimer()
 }
@@ -439,6 +566,13 @@ function handlePointerDown(e: PointerEvent): void {
   e.preventDefault()
   blurAvatar()
   if (e.button !== 0) return
+  if (cancelInertiaSpring) {
+    stopInertiaSpring()
+    if (rootRef.value) rootRef.value.style.transform = ''
+    const mid = clampToViewport(liveDragX, liveDragY)
+    posX.value = Math.round(mid.x)
+    posY.value = Math.round(mid.y)
+  }
   resetSleepTimer()
   isDragging.value = true
   didMoveSignificantly = false
@@ -448,8 +582,23 @@ function handlePointerDown(e: PointerEvent): void {
   lastMoveX = e.clientX
   dragOriginX = posX.value
   dragOriginY = posY.value
+  liveDragX = posX.value
+  liveDragY = posY.value
+  dragVelocity.reset()
+  dragVelocity.push(posX.value, posY.value)
+  dragPointerId = typeof e.pointerId === 'number' ? e.pointerId : -1
+  if (dragPointerId !== -1) {
+    try {
+      ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(dragPointerId)
+    } catch {
+      // Ignore synthetic MouseEvent / unsupported pointer capture
+    }
+  }
   window.addEventListener('pointerup', finishDrag)
   window.addEventListener('pointercancel', finishDrag)
+  if (e.pointerType === 'touch') {
+    window.addEventListener('touchmove', handleDragTouchMove, { passive: false })
+  }
 }
 
 function handleContextMenu(e: MouseEvent): void {
@@ -476,7 +625,76 @@ function handleButtonScale(delta: number): void {
 function handleResetScale(): void {
   resetSleepTimer()
   mascot.resetScale()
+  void triggerMobileHaptic('light')
   flashScaleBadge()
+}
+
+function handlePresetScale(scale: number): void {
+  resetSleepTimer()
+  mascot.setScale(scale)
+  void triggerMobileHaptic('light')
+  flashScaleBadge()
+}
+
+function handleSliderScale(e: Event): void {
+  resetSleepTimer()
+  const val = Number((e.target as HTMLInputElement).value)
+  if (Number.isFinite(val)) {
+    mascot.setScale(val)
+    flashScaleBadge()
+  }
+}
+
+function handleAvatarTouchStart(e: TouchEvent): void {
+  if (e.touches.length === 2) {
+    if (e.cancelable) e.preventDefault()
+    if (isDragging.value) {
+      if (dragRafId && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(dragRafId)
+        dragRafId = 0
+      }
+      isDragging.value = false
+      dragTilt.value = 0
+      if (rootRef.value) rootRef.value.style.transform = ''
+      const landed = clampToViewport(liveDragX, liveDragY)
+      posX.value = landed.x
+      posY.value = landed.y
+      window.removeEventListener('pointerup', finishDrag)
+      window.removeEventListener('pointercancel', finishDrag)
+      window.removeEventListener('touchmove', handleDragTouchMove)
+    }
+    isPetPinching = true
+    didMoveSignificantly = true
+    const t0 = e.touches[0]
+    const t1 = e.touches[1]
+    petPinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+    petPinchStartScale = mascot.scale
+    flashScaleBadge()
+  }
+}
+
+function handleAvatarTouchMove(e: TouchEvent): void {
+  if (!isPetPinching || e.touches.length < 2 || petPinchStartDist < 8) return
+  if (e.cancelable) e.preventDefault()
+  const t0 = e.touches[0]
+  const t1 = e.touches[1]
+  const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+  const raw = petPinchStartScale * (dist / petPinchStartDist)
+  const stepped = Math.round(raw * 20) / 20
+  const clamped = Math.max(MASCOT_MIN_SCALE, Math.min(MASCOT_MAX_SCALE, stepped))
+  if (Math.abs(clamped - mascot.scale) >= 0.04) {
+    mascot.setScale(clamped)
+    flashScaleBadge()
+  }
+}
+
+function handleAvatarTouchEnd(e: TouchEvent): void {
+  if (!isPetPinching) return
+  if (e.touches.length < 2) {
+    isPetPinching = false
+    petPinchStartDist = 0
+    void triggerMobileHaptic('light')
+  }
 }
 
 function handleKeyActivate(): void {
@@ -506,14 +724,27 @@ function handleResize(): void {
   posY.value = clamped.y
 }
 
+function handleMascotVisibility() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    stopInertiaSpring()
+    isPetPinching = false
+    if (isDragging.value) {
+      finishDrag()
+    }
+  }
+}
+
 onMounted(() => {
   initPosition()
   resetSleepTimer()
   scheduleNextAutoIdle()
   window.addEventListener('pointermove', handleWindowPointerMove, { passive: true })
   window.addEventListener('resize', handleResize)
+  document.addEventListener('visibilitychange', handleMascotVisibility)
+  window.addEventListener('blur', handleMascotVisibility)
   blinkIntervalId = setInterval(() => {
-    if (mascot.mood === 'idle' && mascot.idleAction === 'none' && !isDragging.value) {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (mascot.visible && mascot.mood === 'idle' && mascot.idleAction === 'none' && !isDragging.value) {
       isBlinking.value = true
       blinkResetTimer = setTimeout(() => {
         isBlinking.value = false
@@ -523,10 +754,18 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopInertiaSpring()
+  if (dragRafId && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(dragRafId)
+    dragRafId = 0
+  }
   window.removeEventListener('pointermove', handleWindowPointerMove)
   window.removeEventListener('pointerup', finishDrag)
   window.removeEventListener('pointercancel', finishDrag)
+  window.removeEventListener('touchmove', handleDragTouchMove)
   window.removeEventListener('resize', handleResize)
+  document.removeEventListener('visibilitychange', handleMascotVisibility)
+  window.removeEventListener('blur', handleMascotVisibility)
   if (blinkIntervalId !== null) clearInterval(blinkIntervalId)
   if (blinkResetTimer !== null) clearTimeout(blinkResetTimer)
   if (scaleBadgeTimer !== null) clearTimeout(scaleBadgeTimer)
@@ -540,9 +779,10 @@ onBeforeUnmount(() => {
 <template>
   <div
     v-if="mascot.visible"
+    ref="rootRef"
     data-testid="ai-mascot-root"
-    class="fixed z-40 select-none"
-    :style="{ left: `${posX}px`, top: `${posY}px` }"
+    class="fixed z-40 touch-none select-none will-change-transform"
+    :style="{ left: `${posX}px`, top: `${posY}px`, touchAction: 'none' }"
   >
     <!-- Temporary Scale Percentage Pill during Wheel / Button Zoom -->
     <div
@@ -610,44 +850,85 @@ onBeforeUnmount(() => {
 
         <!-- Self-Controlled Pet Size Controls + Expression Theater -->
         <template v-if="mascot.menuOpen">
-          <!-- Size / Scale Row -->
+          <!-- Size / Scale Row (Touch Slider + Quick Presets + +/-) -->
           <div
-            class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5"
+            class="mt-2.5 space-y-2 rounded-xl border px-2.5 py-2"
             style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
           >
-            <span class="text-[11px] font-medium" style="color: var(--text-secondary)">
-              {{ isEn ? 'Pet Size (Wheel)' : '宠物大小（支持滚轮）' }}
-            </span>
-            <div class="flex items-center gap-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-medium" style="color: var(--text-secondary)">
+                {{
+                  isAndroidTouchMode
+                    ? isEn
+                      ? 'Pet Size (Pinch / Slide)'
+                      : '宠物大小（支持双指缩放）'
+                    : isEn
+                      ? 'Pet Size (Wheel)'
+                      : '宠物大小（支持滚轮）'
+                }}
+              </span>
+              <div class="flex items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="mascot-scale-down"
+                  :disabled="mascot.scale <= MASCOT_MIN_SCALE"
+                  :aria-label="isEn ? 'Shrink CubeNeko' : '缩小宠物'"
+                  class="cb-btn-ghost flex items-center justify-center rounded-md disabled:opacity-40"
+                  :class="isAndroidTouchMode ? 'h-8 w-8' : 'h-6 w-6'"
+                  @click="handleButtonScale(-MASCOT_SCALE_STEP)"
+                >
+                  <Minus class="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="mascot-scale-reset"
+                  :title="isEn ? 'Click to reset to 100%' : '点击恢复 100% 默认大小'"
+                  class="min-w-[46px] rounded-md px-1.5 py-0.5 text-center font-mono text-[11px] font-semibold hover:bg-[var(--bg-hover)]"
+                  style="color: var(--accent)"
+                  @click="handleResetScale"
+                >
+                  {{ scalePercent }}%
+                </button>
+                <button
+                  type="button"
+                  data-testid="mascot-scale-up"
+                  :disabled="mascot.scale >= MASCOT_MAX_SCALE"
+                  :aria-label="isEn ? 'Enlarge CubeNeko' : '放大宠物'"
+                  class="cb-btn-ghost flex items-center justify-center rounded-md disabled:opacity-40"
+                  :class="isAndroidTouchMode ? 'h-8 w-8' : 'h-6 w-6'"
+                  @click="handleButtonScale(MASCOT_SCALE_STEP)"
+                >
+                  <Plus class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <input
+              type="range"
+              data-testid="mascot-scale-slider"
+              :min="MASCOT_MIN_SCALE"
+              :max="MASCOT_MAX_SCALE"
+              step="0.05"
+              :value="mascot.scale"
+              class="h-2 w-full cursor-pointer accent-current"
+              style="color: var(--accent)"
+              @input="handleSliderScale"
+            />
+
+            <div class="grid grid-cols-4 gap-1">
               <button
+                v-for="preset in PET_SCALE_PRESETS"
+                :key="preset.value"
                 type="button"
-                data-testid="mascot-scale-down"
-                :disabled="mascot.scale <= MASCOT_MIN_SCALE"
-                :aria-label="isEn ? 'Shrink CubeNeko' : '缩小宠物'"
-                class="cb-btn-ghost flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-40"
-                @click="handleButtonScale(-MASCOT_SCALE_STEP)"
+                class="rounded-lg border py-1 text-[10.5px] font-medium transition-colors"
+                :style="
+                  Math.abs(mascot.scale - preset.value) < 0.06
+                    ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                    : { background: 'var(--bg-surface)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                "
+                @click="handlePresetScale(preset.value)"
               >
-                <Minus class="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                data-testid="mascot-scale-reset"
-                :title="isEn ? 'Click to reset to 100%' : '点击恢复 100% 默认大小'"
-                class="min-w-[44px] rounded-md px-1.5 py-0.5 text-center font-mono text-[11px] font-semibold hover:bg-[var(--bg-hover)]"
-                style="color: var(--accent)"
-                @click="handleResetScale"
-              >
-                {{ scalePercent }}%
-              </button>
-              <button
-                type="button"
-                data-testid="mascot-scale-up"
-                :disabled="mascot.scale >= MASCOT_MAX_SCALE"
-                :aria-label="isEn ? 'Enlarge CubeNeko' : '放大宠物'"
-                class="cb-btn-ghost flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-40"
-                @click="handleButtonScale(MASCOT_SCALE_STEP)"
-              >
-                <Plus class="h-3 w-3" />
+                {{ isEn ? preset.labelEn : preset.labelZh }}
               </button>
             </div>
           </div>
@@ -794,11 +1075,12 @@ onBeforeUnmount(() => {
           ? 'Click: Panel & 14 Expressions · Drag: Move freely · Wheel: Resize · Right-click: Random mood'
           : '左键打开表情剧场与大小调节 · 拖拽停驻原地 · 滚轮放大缩小 · 右键随机表演表情'
       "
-      class="cb-mascot-btn group relative flex items-center justify-center rounded-2xl outline-none"
+      class="cb-mascot-btn group relative flex touch-none items-center justify-center rounded-2xl outline-none"
       :class="[isDragging ? 'cursor-grabbing' : 'cursor-grab hover:brightness-105', avatarMotionClass]"
       :style="{
         width: `${scaledW}px`,
         height: `${scaledH}px`,
+        touchAction: 'none',
         transform: isDragging
           ? `rotate(${dragTilt}deg) scale(1.06)`
           : headTiltDeg !== 0
@@ -806,6 +1088,10 @@ onBeforeUnmount(() => {
             : undefined
       }"
       @pointerdown="handlePointerDown"
+      @touchstart="handleAvatarTouchStart"
+      @touchmove="handleAvatarTouchMove"
+      @touchend="handleAvatarTouchEnd"
+      @touchcancel="handleAvatarTouchEnd"
       @mousedown.prevent
       @wheel.prevent="handleWheelScale"
       @keydown.enter.prevent="handleKeyActivate"

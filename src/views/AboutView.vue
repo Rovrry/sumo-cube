@@ -24,6 +24,7 @@ const WIN_CLEANUP_CMD =
   'Stop-Process -Name "SuMo-Cube" -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force "$env:APPDATA\\SuMo-Cube","$env:APPDATA\\sumo-cube","$env:LOCALAPPDATA\\SuMo-Cube","$env:LOCALAPPDATA\\sumo-cube-updater" -ErrorAction SilentlyContinue'
 
 const isWindows = computed(() => info.value.platform === 'win32')
+const isAndroid = computed(() => info.value.platform === 'android')
 const activeUninstallCmd = computed(() => (isWindows.value ? WIN_CLEANUP_CMD : LINUX_UNINSTALL_CMD))
 
 onMounted(async () => {
@@ -90,14 +91,32 @@ async function copyUninstallCmd() {
         </div>
       </div>
 
-      <!-- Platform-Adaptive Zero-Residual Uninstall (Linux / Windows) -->
+      <!-- Platform-Adaptive Zero-Residual Uninstall (Linux / Windows / Android) -->
       <section data-testid="uninstall-guide" class="cb-pref-group p-5">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Trash2 class="h-4 w-4 text-red-500" />
-          <span>{{ isWindows ? (isEn ? 'Windows Complete Uninstall' : 'Windows 彻底卸载') : t('about.uninstallTitle') }}</span>
+          <span>{{
+            isAndroid
+              ? isEn
+                ? 'Android Complete Uninstall'
+                : 'Android 彻底卸载'
+              : isWindows
+                ? isEn
+                  ? 'Windows Complete Uninstall'
+                  : 'Windows 彻底卸载'
+                : t('about.uninstallTitle')
+          }}</span>
         </div>
         <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary)">
-          <template v-if="isWindows">
+          <template v-if="isAndroid">
+            <template v-if="isEn">
+              Long-press the <strong>SuMo (素魔)</strong> icon on your home screen or open Android <strong>Settings → Apps → SuMo</strong> and tap <strong>Uninstall</strong>. All offline databases and local preferences are removed automatically with zero residue.
+            </template>
+            <template v-else>
+              长按桌面 <strong>素魔 (SuMo)</strong> 图标，或进入系统 <strong>「设置 → 应用管理 → 素魔 SuMo」</strong> 点击 <strong>卸载</strong> 即可彻底清除所有本地公式库与计时数据，无任何残留（卸载前可在设置页导出 JSON 备份）。
+            </template>
+          </template>
+          <template v-else-if="isWindows">
             <template v-if="isEn">
               Uninstall <strong>SuMo (素魔)</strong> in Windows <strong>Settings → Apps → Installed apps</strong> (or delete the Portable exe), then run the PowerShell command below to clear local app data:
             </template>
@@ -113,7 +132,7 @@ async function copyUninstallCmd() {
           </template>
         </p>
 
-        <div class="cb-glass-pill mt-3 flex items-center justify-between gap-2 rounded-lg px-3 py-2">
+        <div v-if="!isAndroid" class="cb-glass-pill mt-3 flex items-center justify-between gap-2 rounded-lg px-3 py-2">
           <code
             data-testid="uninstall-command"
             class="select-all overflow-x-auto whitespace-nowrap font-mono text-xs"

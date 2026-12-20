@@ -305,25 +305,69 @@ function drawStageFrame(now: number): void {
   }
 }
 
+const smartPointers = new Map<number, { x: number; y: number }>()
+let smartPinchDist = 0
+let smartPinchZoom = 1.04
+
+function getSmartPinchDistance(): number {
+  const pts = Array.from(smartPointers.values())
+  if (pts.length < 2) return 0
+  return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+}
+
 function handlePointerDown(e: PointerEvent): void {
+  if (e.pointerType === 'touch') e.preventDefault()
   resetViewAnim = null
-  isDragging.value = true
-  lastDragX = e.clientX
-  lastDragY = e.clientY
   ;(e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId)
+  smartPointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (smartPointers.size === 1) {
+    isDragging.value = true
+    lastDragX = e.clientX
+    lastDragY = e.clientY
+  } else if (smartPointers.size === 2) {
+    isDragging.value = false
+    smartPinchDist = getSmartPinchDistance()
+    smartPinchZoom = zoom.value
+  }
 }
 
 function handlePointerMove(e: PointerEvent): void {
+  if (!smartPointers.has(e.pointerId)) return
+  if (e.pointerType === 'touch') e.preventDefault()
+  smartPointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (smartPointers.size >= 2 && smartPinchDist > 8) {
+    const dist = getSmartPinchDistance()
+    if (dist > 0) {
+      zoom.value = Math.max(0.65, Math.min(1.7, Number((smartPinchZoom * (dist / smartPinchDist)).toFixed(2))))
+    }
+    return
+  }
   if (!isDragging.value) return
   const dx = e.clientX - lastDragX
   const dy = e.clientY - lastDragY
   lastDragX = e.clientX
   lastDragY = e.clientY
-  viewQuat.value = quatApplyScreenTrackballDrag(viewQuat.value, dx, dy, 0.0095)
+  const sensitivity = e.pointerType === 'touch' ? 0.013 : 0.0095
+  viewQuat.value = quatApplyScreenTrackballDrag(viewQuat.value, dx, dy, sensitivity)
 }
 
-function handlePointerUp(): void {
-  isDragging.value = false
+function handlePointerUp(e?: PointerEvent): void {
+  if (e) {
+    smartPointers.delete(e.pointerId)
+    ;(e.currentTarget as HTMLElement)?.releasePointerCapture?.(e.pointerId)
+  } else {
+    smartPointers.clear()
+  }
+  if (smartPointers.size === 1) {
+    const rem = Array.from(smartPointers.values())[0]
+    isDragging.value = true
+    lastDragX = rem.x
+    lastDragY = rem.y
+    smartPinchDist = 0
+  } else {
+    isDragging.value = false
+    smartPinchDist = 0
+  }
 }
 
 function handleWheel(e: WheelEvent): void {
@@ -827,11 +871,15 @@ onUnmounted(() => {
             </div>
 
             <!-- Interactive 3D Canvas Stage (Spacious Hero Focal Point) -->
-            <div class="relative h-[425px] sm:h-[465px] bg-[var(--bg-canvas)] select-none">
+            <div
+              class="relative h-[340px] sm:h-[425px] lg:h-[465px] touch-none bg-[var(--bg-canvas)] select-none"
+              style="touch-action: none; overscroll-behavior: contain"
+            >
               <canvas
                 ref="canvasRef"
                 data-testid="smartcube-3d-canvas"
-                class="w-full h-full block cursor-grab active:cursor-grabbing"
+                class="w-full h-full block touch-none cursor-grab active:cursor-grabbing"
+                style="touch-action: none"
                 @pointerdown="handlePointerDown"
                 @pointermove="handlePointerMove"
                 @pointerup="handlePointerUp"

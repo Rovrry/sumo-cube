@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
+import { App as CapApp } from '@capacitor/app'
 import { PanelLeftOpen } from 'lucide-vue-next'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
+import MobileTabBar from '@/components/layout/MobileTabBar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
@@ -13,6 +15,8 @@ import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
+import { isCapacitorNative, useViewportLayout } from '@/utils/mobileEnv'
+import { cancelActiveThemeSweep } from '@/utils/themeTransition'
 
 const router = useRouter()
 const { isEn } = useI18n()
@@ -20,6 +24,33 @@ const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isCompactNav } = useViewportLayout()
+
+let lastAndroidBackTs = 0
+let removeAndroidBackListener: (() => Promise<void>) | null = null
+let removeAndroidStateListener: (() => Promise<void>) | null = null
+
+function recoverUiAfterWake() {
+  cancelActiveThemeSweep()
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.pointerEvents = ''
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sumo:app-resume'))
+  }
+}
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    recoverUiAfterWake()
+  }
+}
+
+function handlePageShow() {
+  recoverUiAfterWake()
+}
 
 type SidebarDrawerStage = 'open' | 'unfolding' | 'folding' | 'folded'
 
@@ -117,6 +148,9 @@ function handleGlobalKeydown(e: KeyboardEvent) {
     void router.push('/smart-cube')
   } else if (e.key === 'Escape' && ui.searchOpen) {
     ui.searchOpen = false
+  } else if (e.key === 'Escape' && ui.mobileDetailOpen) {
+    e.preventDefault()
+    ui.requestCloseMobileDetail()
   }
 }
 
@@ -125,20 +159,79 @@ onMounted(async () => {
   await settings.loadLetterImages()
   await library.loadMode(modeStore.currentMode)
   window.addEventListener('keydown', handleGlobalKeydown)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('pageshow', handlePageShow)
+
+  if (isCapacitorNative()) {
+    try {
+      const handle = await CapApp.addListener('backButton', () => {
+        if (ui.confirmState.visible) {
+          ui.resolveConfirm(false)
+          return
+        }
+        if (ui.searchOpen) {
+          ui.searchOpen = false
+          return
+        }
+        if (ui.mobileDrawerOpen) {
+          ui.closeMobileDrawer()
+          return
+        }
+        if (router.currentRoute.value.path === '/' && ui.mobileDetailOpen) {
+          ui.requestCloseMobileDetail()
+          return
+        }
+        if (router.currentRoute.value.path !== '/') {
+          void router.push('/')
+          return
+        }
+        const now = Date.now()
+        if (now - lastAndroidBackTs < 2000) {
+          void CapApp.exitApp()
+        } else {
+          lastAndroidBackTs = now
+          ui.notify(isEn.value ? 'Press back again to exit SuMo' : '再按一次返回键退出素魔', 'info', 2000)
+        }
+      })
+      removeAndroidBackListener = () => handle.remove()
+
+      const stateHandle = await CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          recoverUiAfterWake()
+        }
+      })
+      removeAndroidStateListener = () => stateHandle.remove()
+    } catch {
+      // Ignore if running outside native Capacitor bridge
+    }
+  }
 })
 
 onBeforeUnmount(() => {
   clearSidebarTimers()
   window.removeEventListener('keydown', handleGlobalKeydown)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('pageshow', handlePageShow)
+  if (removeAndroidBackListener) {
+    void removeAndroidBackListener()
+    removeAndroidBackListener = null
+  }
+  if (removeAndroidStateListener) {
+    void removeAndroidStateListener()
+    removeAndroidStateListener = null
+  }
 })
 </script>
 
 <template>
   <div
-    class="cb-app-shell flex h-screen w-screen overflow-hidden"
+    class="cb-app-shell flex h-[100dvh] w-screen overflow-hidden"
+    :class="isCompactNav ? 'flex-col' : 'flex-row'"
     :data-sidebar-collapsed="shellCollapsed ? 'true' : 'false'"
+    :data-mobile-layout="isCompactNav ? 'true' : 'false'"
   >
     <div
+      v-if="!isCompactNav"
       data-testid="sidebar-drawer-slot"
       class="cb-sidebar-drawer-slot relative h-full shrink-0"
       :class="shellCollapsed ? 'is-collapsed' : 'is-expanded'"
@@ -153,10 +246,25 @@ onBeforeUnmount(() => {
         <DesktopSidebar :drawer-stage="drawerStage" />
       </div>
     </div>
-    <main class="relative flex h-full min-w-0 flex-1 overflow-hidden">
+
+    <!-- Mobile / Portrait Tablet Slide-Over Drawer -->
+    <Transition name="cb-modal">
+      <div
+        v-if="isCompactNav && ui.mobileDrawerOpen"
+        data-testid="mobile-sidebar-backdrop"
+        class="fixed inset-0 z-40 flex bg-black/50"
+        @click.self="ui.closeMobileDrawer()"
+      >
+        <div class="h-full w-[280px] max-w-[84vw] shadow-2xl">
+          <DesktopSidebar drawer-stage="open" :mobile-drawer="true" />
+        </div>
+      </div>
+    </Transition>
+
+    <main class="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <Transition name="cb-expand-fade">
         <button
-          v-if="shellCollapsed"
+          v-if="!isCompactNav && shellCollapsed"
           type="button"
           data-testid="sidebar-expand-btn"
           :aria-label="isEn ? 'Show Sidebar (Ctrl+\\)' : '展开侧边栏 (Ctrl+\\)'"
@@ -173,6 +281,8 @@ onBeforeUnmount(() => {
         </Transition>
       </RouterView>
     </main>
+
+    <MobileTabBar v-if="isCompactNav" />
     <SearchModal />
     <ConfirmDialog />
     <ToastContainer />

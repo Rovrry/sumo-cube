@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   CheckCircle2,
   CheckSquare,
@@ -16,8 +16,11 @@ import { remapColorTermsInText } from '@/core/cubeColorScheme'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
+import { useViewportLayout } from '@/utils/mobileEnv'
+import { captureFlipRects, playFlipTransitions } from '@/utils/touchPhysics'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import MobileLibraryHeader from '@/components/layout/MobileLibraryHeader.vue'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
@@ -27,6 +30,7 @@ const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isAndroidTouchMode } = useViewportLayout()
 
 const CARD_SCALE_OPTIONS: ReadonlyArray<{ id: CaseCardScale; label: string; labelEn: string }> = [
   { id: 'compact', label: '紧凑', labelEn: 'Compact' },
@@ -160,8 +164,23 @@ const filteredStates = computed(() => {
 })
 
 const filteredOrderKey = computed(() => filteredStates.value.map((s) => s.id ?? '').join(','))
+const cardsScrollRef = ref<HTMLDivElement | null>(null)
 
-function handleCardClick(stateId: number) {
+// P1 FLIP smooth layout reorder when marking formulas mastered/unmastered or switching filters
+watch(
+  filteredOrderKey,
+  (nextKey, prevKey) => {
+    if (!prevKey || nextKey === prevKey) return
+    const prevRects = captureFlipRects(cardsScrollRef.value)
+    if (prevRects.size === 0) return
+    void nextTick(() => {
+      playFlipTransitions(cardsScrollRef.value, prevRects, { durationMs: 360 })
+    })
+  },
+  { flush: 'pre' }
+)
+
+function handleCardClick(stateId: number, event?: MouseEvent) {
   if (multiSelect.value) {
     if (selectedIds.value.includes(stateId)) {
       selectedIds.value = selectedIds.value.filter((id) => id !== stateId)
@@ -171,6 +190,13 @@ function handleCardClick(stateId: number) {
     return
   }
   library.selectedStateId = stateId
+  const el = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const rect = el ? el.getBoundingClientRect() : null
+  ui.openMobileDetail(
+    rect && rect.width > 0 && rect.height > 0
+      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      : null
+  )
 }
 
 async function createNewState() {
@@ -229,23 +255,28 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
 
 <template>
   <section class="flex h-full min-w-0 flex-1 flex-col">
-    <!-- Unified macOS Pane Header Bar -->
-    <div class="cb-toolbar shrink-0 px-5 py-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="flex items-baseline gap-2">
-            <h2 class="truncate text-[15px] font-semibold tracking-tight" style="color: var(--text-primary)">
-              {{ currentModule ? entityName(currentModule.name) : isEn ? 'Select a Method' : '请选择模块' }}
-            </h2>
-            <span v-if="currentSet" class="truncate text-xs" style="color: var(--text-muted)">/ {{ entityName(currentSet.name) }}</span>
+    <!-- Dedicated Android / Touch Top Bar (1-Tap Cube Mode, Methods & Sets Strips) -->
+    <MobileLibraryHeader v-if="isAndroidTouchMode" />
+
+    <!-- Unified Pane Toolbar (Desktop full header; Android compact filter & bottom color row) -->
+    <div class="cb-toolbar shrink-0" :class="isAndroidTouchMode ? 'px-3.5 py-2' : 'px-5 py-3'">
+      <div v-if="!isAndroidTouchMode" class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex min-w-0 items-center gap-2">
+          <div class="min-w-0">
+            <div class="flex items-baseline gap-2">
+              <h2 class="truncate text-[15px] font-semibold tracking-tight" style="color: var(--text-primary)">
+                {{ currentModule ? entityName(currentModule.name) : isEn ? 'Select a Method' : '请选择模块' }}
+              </h2>
+              <span v-if="currentSet" class="truncate text-xs" style="color: var(--text-muted)">/ {{ entityName(currentSet.name) }}</span>
+            </div>
+            <p class="mt-0.5 text-[11.5px] tabular-nums" style="color: var(--text-muted)">
+              {{
+                isEn
+                  ? `${filteredStates.length} cases shown (${rawStates.length} total in group)`
+                  : `共 ${filteredStates.length} 个状态（当前集合总计 ${rawStates.length}）`
+              }}
+            </p>
           </div>
-          <p class="mt-0.5 text-[11.5px] tabular-nums" style="color: var(--text-muted)">
-            {{
-              isEn
-                ? `${filteredStates.length} cases shown (${rawStates.length} total in group)`
-                : `共 ${filteredStates.length} 个状态（当前集合总计 ${rawStates.length}）`
-            }}
-          </p>
         </div>
 
         <div class="flex items-center gap-2">
@@ -272,7 +303,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
       </div>
 
       <!-- Filter & View Row -->
-      <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2" :class="isAndroidTouchMode ? '' : 'mt-2.5'">
         <div
           role="radiogroup"
           aria-orientation="horizontal"
@@ -446,7 +477,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
     </div>
 
     <!-- States Grid / List -->
-    <div class="cb-scroll flex-1 overflow-y-auto p-4">
+    <div ref="cardsScrollRef" class="cb-scroll flex-1 overflow-y-auto p-4">
       <EmptyState
         v-if="filteredStates.length === 0"
         title="当前视图下暂无魔方状态"
@@ -473,6 +504,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
         <div
           v-for="st in filteredStates"
           :key="st.id"
+          :data-flip-id="String(st.id)"
           role="radio"
           :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-card"
@@ -484,7 +516,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
               : 'false'
           "
           :data-mastered="library.isStateMastered(st.id!) ? 'true' : 'false'"
-          @click="handleCardClick(st.id!)"
+          @click="handleCardClick(st.id!, $event)"
         >
           <span
             v-if="!multiSelect && library.selectedStateId === st.id"
@@ -565,6 +597,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
         <div
           v-for="st in filteredStates"
           :key="st.id"
+          :data-flip-id="String(st.id)"
           role="radio"
           :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-list-row"
@@ -575,7 +608,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
               : 'false'
           "
           :data-mastered="library.isStateMastered(st.id!) ? 'true' : 'false'"
-          @click="handleCardClick(st.id!)"
+          @click="handleCardClick(st.id!, $event)"
         >
           <span
             v-if="!multiSelect && library.selectedStateId === st.id"
