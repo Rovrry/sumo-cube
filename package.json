@@ -12,7 +12,7 @@
     "dev": "concurrently -k \"pnpm run dev:vite\" \"wait-on http://127.0.0.1:5173 && pnpm run build:electron && electron .\"",
     "build:electron": "esbuild electron/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.cjs",
     "build": "vite build && pnpm run build:electron",
-    "build:deb": "pnpm run check:privacy && pnpm run validate:presets && pnpm run build && electron-builder --linux deb --x64",
+    "build:deb": "pnpm run check:privacy && pnpm run validate:presets && pnpm run build && electron-builder --linux deb --x64 --publish never",
     "build:win": "pnpm run check:privacy && pnpm run validate:presets && pnpm run build && electron-builder --win nsis portable --x64 --publish never",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",

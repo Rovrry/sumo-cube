@@ -43,12 +43,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run quality & privacy gates
-        run: |
-          pnpm run check:privacy
-          pnpm run validate:presets
-          pnpm run typecheck
-          pnpm run test
+      - name: Check privacy
+        run: pnpm run check:privacy
+
+      - name: Validate presets
+        run: pnpm run validate:presets
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Run unit tests
+        run: pnpm run test
 
       - name: Build Windows NSIS Setup & Portable
         env:
@@ -87,12 +92,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run quality & privacy gates
-        run: |
-          pnpm run check:privacy
-          pnpm run validate:presets
-          pnpm run typecheck
-          pnpm run test
+      - name: Check privacy
+        run: pnpm run check:privacy
+
+      - name: Validate presets
+        run: pnpm run validate:presets
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Run unit tests
+        run: pnpm run test
 
       - name: Build Linux .deb package
         env:

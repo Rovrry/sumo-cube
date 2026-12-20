@@ -11,7 +11,7 @@ const IGNORED_DIRS = new Set([
   '.superpowers'
 ])
 
-const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.icns', '.deb', '.woff', '.woff2'])
+const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.icns', '.deb', '.exe', '.woff', '.woff2'])
 
 const ALLOWED_EMAIL_DOMAINS = new Set([
   'sumo-cube.invalid',
@@ -117,7 +117,10 @@ export function scanRepository(rootDir) {
   return { fileCount: files.length, violations }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = Boolean(
+  process.argv[1] &&
+    path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase()
+)
 if (isMain) {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const { fileCount, violations } = scanRepository(repoRoot)
