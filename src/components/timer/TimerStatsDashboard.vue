@@ -5,6 +5,8 @@ import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { computeTimerStats, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
 import GlassLens from '@/components/common/GlassLens.vue'
+import StatsFloppyDeck from '@/components/timer/StatsFloppyDeck.vue'
+import { useViewportLayout } from '@/utils/mobileEnv'
 import type { CubeMode, SolveRecord } from '@/types/domain'
 
 type TimeRangeKey = '24h' | '7d' | '30d' | 'all'
@@ -23,6 +25,7 @@ const props = withDefaults(
 )
 
 const { isEn } = useI18n()
+const { isAndroidTouchMode } = useViewportLayout()
 
 const timeRange = ref<TimeRangeKey>('30d')
 const modeFilter = ref<ModeFilterKey>('all')
@@ -451,7 +454,7 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
 </script>
 
 <template>
-  <div data-testid="timer-stats-dashboard" class="cb-scroll flex-1 space-y-4 overflow-y-auto pr-1 pb-4">
+  <div data-testid="timer-stats-dashboard" class="cb-scroll min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden pr-0.5 pb-4">
     <!-- Top Filter Toolbar (Time Range + Cube Mode + Demo/Live Indicator) -->
     <div class="flex flex-wrap items-center justify-between gap-2.5">
       <div class="flex flex-wrap items-center gap-2">
@@ -520,8 +523,17 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
       </div>
     </div>
 
-    <!-- Row 1: 3 Hero KPI Sparkline Cards -->
-    <section class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+    <!-- Row 1: 3 Hero KPI Sparkline Cards (Android Fanned 3.5" Floppy Deck / Desktop 3-col Grid) -->
+    <StatsFloppyDeck
+      v-if="isAndroidTouchMode"
+      :penalty-counts="penaltyCounts"
+      :core-stats="coreStats"
+      :std-dev-ms="stdDevMs"
+      :kpi-sparklines="kpiSparklines"
+      :is-en="isEn"
+    />
+
+    <section v-else class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
       <!-- KPI 1: Total Solves -->
       <div class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
         <div class="flex items-start justify-between gap-2">

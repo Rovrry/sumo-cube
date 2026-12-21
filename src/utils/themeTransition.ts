@@ -35,7 +35,19 @@ export const ACCENT_SWEEP_PALETTES: Record<AccentTheme, readonly [string, string
   cobalt: ['#1E3A8A', '#2563EB', '#38BDF8', '#DBEAFE'],
   teal: ['#115E59', '#0D9488', '#2DD4BF', '#CCFBF1'],
   indigo: ['#312E81', '#4F46E5', '#818CF8', '#E0E7FF'],
-  amber: ['#92400E', '#D97706', '#FBBF24', '#FEF3C7']
+  amber: ['#92400E', '#D97706', '#FBBF24', '#FEF3C7'],
+  custom: ['#312E81', '#6366F1', '#A855F7', '#F59E0B']
+}
+
+export function buildHueSweepPalette(hue: number): readonly [string, string, string, string] {
+  const h = ((Math.round(hue) % 360) + 360) % 360
+  const h2 = (h + 18) % 360
+  return [
+    `hsl(${h} 78% 28%)`,
+    `hsl(${h} 86% 52%)`,
+    `hsl(${h2} 90% 68%)`,
+    `hsl(${h2} 92% 90%)`
+  ]
 }
 
 /** Desktop-tuned WebGL2 Distortion Wave timing & optical dispersion (snappy ~1.25s, iGPU-friendly 44 particles). */
@@ -319,7 +331,7 @@ export function runLiquidThemeSweep(
     }
   }
 
-  if (style === 'classic' || typeof document === 'undefined' || typeof window === 'undefined') {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
     return runThemeRevealTransition(runApply, { ...fallbackOrigin, durationMs: 920 })
   }
 

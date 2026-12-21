@@ -6,11 +6,11 @@ export type EntityType = 'builtIn' | 'custom'
 
 export type ThemeMode = 'light' | 'dark'
 
-export type ThemeTransitionStyle = 'wave' | 'band' | 'classic'
+export type ThemeTransitionStyle = 'wave' | 'band'
 
 export type GlassEdgeEffect = 'clean' | 'accent' | 'wca'
 
-export type AccentTheme = 'mono' | 'cobalt' | 'teal' | 'indigo' | 'amber'
+export type AccentTheme = 'mono' | 'cobalt' | 'teal' | 'indigo' | 'amber' | 'custom'
 
 export type GraphicScale = 'sm' | 'md' | 'lg' | 'xl'
 

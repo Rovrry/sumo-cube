@@ -76,7 +76,7 @@ describe('themeTransition top-left reveal animation', () => {
   it('exposes 4-stop palettes for light/dark themes and all accent themes', () => {
     expect(THEME_SWEEP_PALETTES.light).toHaveLength(4)
     expect(THEME_SWEEP_PALETTES.dark).toHaveLength(4)
-    expect(Object.keys(ACCENT_SWEEP_PALETTES).sort()).toEqual(['amber', 'cobalt', 'indigo', 'mono', 'teal'])
+    expect(Object.keys(ACCENT_SWEEP_PALETTES).sort()).toEqual(['amber', 'cobalt', 'custom', 'indigo', 'mono', 'teal'])
     for (const stops of Object.values(ACCENT_SWEEP_PALETTES)) {
       expect(stops).toHaveLength(4)
     }
@@ -87,9 +87,9 @@ describe('themeTransition top-left reveal animation', () => {
     await runLiquidThemeSweep(apply, { targetMode: 'dark', style: 'wave' })
     expect(apply).toHaveBeenCalledTimes(1)
 
-    const applyClassic = vi.fn()
-    await runLiquidThemeSweep(applyClassic, { targetMode: 'light', style: 'classic' })
-    expect(applyClassic).toHaveBeenCalledTimes(1)
+    const applyBand = vi.fn()
+    await runLiquidThemeSweep(applyBand, { targetMode: 'light', style: 'band' })
+    expect(applyBand).toHaveBeenCalledTimes(1)
   })
 
   it('preempts an in-flight classic transition without prematurely clearing data-theme-transitioning', async () => {
@@ -145,12 +145,12 @@ describe('themeTransition top-left reveal animation', () => {
     expect(firstTarget).toBe('dark')
     const firstRun = runLiquidThemeSweep(async () => {
       await firstPending
-    }, { targetMode: firstTarget, style: 'classic' })
+    }, { targetMode: firstTarget, style: 'wave' })
 
     // Second rapid click before first commit sees pending 'dark' and flips back to 'light'
     const secondTarget = resolveNextThemeMode('light')
     expect(secondTarget).toBe('light')
-    const secondRun = runLiquidThemeSweep(async () => {}, { targetMode: secondTarget, style: 'classic' })
+    const secondRun = runLiquidThemeSweep(async () => {}, { targetMode: secondTarget, style: 'wave' })
 
     releaseFirst()
     await Promise.all([firstRun, secondRun])

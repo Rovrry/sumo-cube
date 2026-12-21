@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { OriginCardRect } from '@/stores/uiStore'
 
 const props = defineProps<{
@@ -9,6 +9,10 @@ const props = defineProps<{
   originRect?: OriginCardRect | null
   /** Active theme mode for light/dark glass tint & specular balance */
   isDark?: boolean
+  /** Use pure ambient frosted liquid-glass backdrop (ideal for embedded pads like TimerView so foreground text never double-ghosts) */
+  ambientOnly?: boolean
+  /** Optional reactive accent key so embedded pads refresh water highlight tint immediately on accent switch */
+  accentKey?: string
 }>()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -623,6 +627,18 @@ onMounted(() => {
   uploadAmbientBackdropImmediate()
   renderOnce(1)
 
+  if (props.ambientOnly) {
+    // Embedded surface mode (e.g. Timer Pad): skip heavy DOM snapshot & initial burst to stay crisp and ghost-free
+    if (canvas && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        refreshCachedRect()
+        if (gl && !rafId) renderOnce(1)
+      })
+      resizeObserver.observe(canvas)
+    }
+    return
+  }
+
   // Initial graceful splash ripple from the tapped card's origin as the glass modal blooms open
   let sx = 0.5
   let sy = 0.5
@@ -675,7 +691,23 @@ onBeforeUnmount(() => {
   vao = null
 })
 
-defineExpose({ handleTrail, resetTrail })
+function triggerRipple(normX = 0.5, normY = 0.5, strength = 0.85, radius = 3.8) {
+  if (!gl || glLost) return
+  disturbPoint(Math.max(0.08, Math.min(0.92, normX)), Math.max(0.08, Math.min(0.92, normY)), radius, strength)
+}
+
+watch(
+  () => [props.isDark, props.accentKey] as const,
+  () => {
+    isDarkCached = props.isDark ?? document.documentElement.getAttribute('data-theme-mode') === 'dark'
+    accentRgb = resolveAccentRgb()
+    if (!gl || glLost) return
+    uploadAmbientBackdropImmediate()
+    renderOnce(1)
+  }
+)
+
+defineExpose({ handleTrail, resetTrail, triggerRipple })
 </script>
 
 <template>

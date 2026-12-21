@@ -6,6 +6,7 @@ import { remapColorTermsInText } from '@/core/cubeColorScheme'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
+import { useViewportLayout } from '@/utils/mobileEnv'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 
 const route = useRoute()
@@ -13,6 +14,7 @@ const router = useRouter()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isNarrowPhone } = useViewportLayout()
 const query = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
 
@@ -53,6 +55,9 @@ function selectState(stateId: number) {
   }
   library.selectedStateId = stateId
   ui.searchOpen = false
+  if (isNarrowPhone.value) {
+    ui.openMobileDetail()
+  }
   if (route.path !== '/') {
     void router.push('/')
   }
@@ -64,7 +69,8 @@ function selectState(stateId: number) {
     <Transition name="cb-modal">
       <div
         v-if="ui.searchOpen"
-        class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4 pt-20"
+        class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4"
+        style="padding-top: max(4.5rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 1.25rem))"
         @click.self="ui.searchOpen = false"
       >
       <div class="cb-glass-modal w-full max-w-xl overflow-hidden rounded-2xl">

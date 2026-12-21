@@ -67,12 +67,14 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { AiThinkingDepth } from '@/types/domain'
+import { useViewportLayout } from '@/utils/mobileEnv'
 import { platformBridge } from '@/utils/platformBridge'
 
 type RightStudioTab = 'records' | 'ai' | 'export' | 'phone'
 
 const router = useRouter()
 const { t, isEn } = useI18n()
+const { isNarrowPhone } = useViewportLayout()
 const modeStore = useCubeModeStore()
 const libraryStore = useLibraryStore()
 const smartStore = useSmartCubeStore()
@@ -565,9 +567,15 @@ onUnmounted(() => {
 
 <template>
   <section class="cb-scroll flex-1 h-full overflow-y-auto bg-[var(--bg-canvas)]">
-    <div class="max-w-[1440px] mx-auto px-5 lg:px-6 py-4 flex flex-col gap-3.5">
+    <div
+      class="max-w-[1440px] mx-auto flex flex-col"
+      :class="isNarrowPhone ? 'px-3 pt-3 pb-24 gap-2.5' : 'px-5 lg:px-6 py-4 gap-3.5'"
+    >
       <!-- Slim, Balanced Top Control Header -->
-      <header class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5 flex flex-col gap-2.5">
+      <header
+        class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col"
+        :class="isNarrowPhone ? 'px-3 py-2.5 gap-2' : 'px-4 py-3.5 gap-2.5'"
+      >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-9 h-9 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
@@ -604,7 +612,7 @@ onUnmounted(() => {
                   {{ isEn ? 'Battery' : '电量' }} {{ smartStore.batteryLevel }}%
                 </span>
               </div>
-              <p class="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+              <p v-if="!isNarrowPhone" class="text-[11.5px] text-[var(--text-muted)] mt-0.5">
                 {{ t('smart.subtitle') }}
               </p>
             </div>
@@ -670,13 +678,20 @@ onUnmounted(() => {
         </div>
 
         <!-- Protocol Strip + Optional MAC Input -->
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] font-medium text-[var(--text-muted)] mr-0.5">支持协议：</span>
+        <div
+          class="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]"
+          :class="isNarrowPhone ? 'flex-col items-stretch' : 'flex-wrap'"
+        >
+          <div
+            class="flex items-center gap-1.5"
+            :class="isNarrowPhone ? 'flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap'"
+            :style="isNarrowPhone ? { scrollbarWidth: 'none' } : undefined"
+          >
+            <span class="shrink-0 whitespace-nowrap text-[11px] font-medium text-[var(--text-muted)] mr-0.5">支持协议：</span>
             <span
               v-for="prof in SMART_CUBE_PROFILES"
               :key="prof.id"
-              class="text-[11px] px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]"
+              class="shrink-0 whitespace-nowrap text-[11px] px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]"
               :title="prof.notes"
             >
               {{ prof.shortLabel }}
@@ -872,7 +887,8 @@ onUnmounted(() => {
 
             <!-- Interactive 3D Canvas Stage (Spacious Hero Focal Point) -->
             <div
-              class="relative h-[340px] sm:h-[425px] lg:h-[465px] touch-none bg-[var(--bg-canvas)] select-none"
+              class="relative touch-none bg-[var(--bg-canvas)] select-none"
+              :class="isNarrowPhone ? 'h-[240px]' : 'h-[340px] sm:h-[425px] lg:h-[465px]'"
               style="touch-action: none; overscroll-behavior: contain"
             >
               <canvas
@@ -1010,7 +1026,7 @@ onUnmounted(() => {
               <GlassLens
                 :value="activeRightTab"
                 orientation="horizontal"
-                :disabled="settingStore.themeTransitionStyle === 'classic'"
+                :disabled="false"
               />
               <button
                 type="button"
@@ -1199,7 +1215,7 @@ onUnmounted(() => {
                 <GlassLens
                   :value="smartStore.simulationSpeed"
                   orientation="horizontal"
-                  :disabled="settingStore.themeTransitionStyle === 'classic'"
+                  :disabled="false"
                 />
                 <button
                   v-for="spd in SIM_SPEED_OPTIONS"
@@ -1477,7 +1493,7 @@ onUnmounted(() => {
                 <GlassLens
                   :value="videoAspect"
                   orientation="horizontal"
-                  :disabled="settingStore.themeTransitionStyle === 'classic'"
+                  :disabled="false"
                 />
                 <button
                   type="button"
@@ -1539,7 +1555,7 @@ onUnmounted(() => {
                   <GlassLens
                     :value="videoSpeed"
                     orientation="horizontal"
-                    :disabled="settingStore.themeTransitionStyle === 'classic'"
+                    :disabled="false"
                   />
                   <button
                     v-for="spd in [0.5, 1, 1.5, 2]"

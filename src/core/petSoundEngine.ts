@@ -41,6 +41,46 @@ function getAudioContext(): AudioContextLike | null {
   }
 }
 
+export function unlockAudioContext(): void {
+  void getAudioContext()
+}
+
+export function playWheelTickSound(): void {
+  const ctx = getAudioContext()
+  if (!ctx) return
+  const start = ctx.currentTime + 0.002
+  try {
+    // Crisp tactile mechanical wheel detent click (dual micro-transient, ~14ms)
+    const bodyOsc = ctx.createOscillator()
+    const bodyGain = ctx.createGain()
+    bodyOsc.type = 'triangle'
+    bodyOsc.frequency.setValueAtTime(1680, start)
+    bodyOsc.frequency.exponentialRampToValueAtTime(520, start + 0.015)
+    bodyGain.gain.setValueAtTime(0.0001, start)
+    bodyGain.gain.exponentialRampToValueAtTime(0.11, start + 0.002)
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.016)
+    bodyOsc.connect(bodyGain)
+    bodyGain.connect(ctx.destination)
+    bodyOsc.start(start)
+    bodyOsc.stop(start + 0.02)
+
+    const clickOsc = ctx.createOscillator()
+    const clickGain = ctx.createGain()
+    clickOsc.type = 'sine'
+    clickOsc.frequency.setValueAtTime(3200, start)
+    clickOsc.frequency.exponentialRampToValueAtTime(1350, start + 0.008)
+    clickGain.gain.setValueAtTime(0.0001, start)
+    clickGain.gain.exponentialRampToValueAtTime(0.055, start + 0.0012)
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.009)
+    clickOsc.connect(clickGain)
+    clickGain.connect(ctx.destination)
+    clickOsc.start(start)
+    clickOsc.stop(start + 0.012)
+  } catch {
+    // Gracefully ignore audio errors in restricted environments
+  }
+}
+
 interface ToneSpec {
   freq: number
   endFreq?: number

@@ -24,6 +24,8 @@ export interface GlassLensProps {
   dragSelect?: boolean
   /** Optional order/layout signature; changing it silently re-measures target coordinates without sliding. */
   layoutKey?: string | number
+  /** Custom touch long-press delay (ms) before glass drag engages in grid/list mode (default 150ms). */
+  touchHoldMs?: number
   /** Disables the WebGL2 glass lens cleanly (falls back to native flat pill). */
   disabled?: boolean
 }
@@ -32,6 +34,7 @@ const props = withDefaults(defineProps<GlassLensProps>(), {
   orientation: undefined,
   dragSelect: true,
   layoutKey: undefined,
+  touchHoldMs: undefined,
   disabled: false
 })
 
@@ -168,6 +171,24 @@ function paintOptions(
       }
     }
 
+    const needsClip =
+      el !== root &&
+      r.width > 1 &&
+      r.height > 1 &&
+      (st.overflowX !== 'visible' || st.overflowY !== 'visible')
+    if (needsClip) {
+      back.save()
+      back.beginPath()
+      back.rect(x, y, r.width, r.height)
+      back.clip()
+      if (front) {
+        front.save()
+        front.beginPath()
+        front.rect(x, y, r.width, r.height)
+        front.clip()
+      }
+    }
+
     for (const n of el.childNodes) {
       if (n instanceof Element) {
         walk(n)
@@ -204,6 +225,11 @@ function paintOptions(
         }
       }
     }
+
+    if (needsClip) {
+      back.restore()
+      if (front) front.restore()
+    }
   }
 
   walk(root)
@@ -231,14 +257,18 @@ let lifecycleGen = 0
 let runtimeCleanup: (() => void) | null = null
 let triggerCleanup: (() => void) | null = null
 let syncFn: ((slide: boolean) => void) | null = null
+let invalidateLayoutFn: (() => void) | null = null
 let isBooting = false
 let isRuntimeReady = false
+let pendingDownEvent: PointerEvent | null = null
+let pendingDownStillActive = false
 
 function teardownRuntime() {
   lifecycleGen++
   isBooting = false
   isRuntimeReady = false
   syncFn = null
+  invalidateLayoutFn = null
   if (runtimeCleanup) {
     runtimeCleanup()
     runtimeCleanup = null
@@ -253,7 +283,14 @@ function teardownTriggers() {
 }
 
 async function bootRuntime(initialDownEvent?: PointerEvent) {
-  if (isRuntimeReady || isBooting || props.disabled || !mounted) return
+  if (isRuntimeReady || props.disabled || !mounted) return
+  if (isBooting) {
+    if (initialDownEvent) {
+      pendingDownEvent = initialDownEvent
+      pendingDownStillActive = true
+    }
+    return
+  }
   if (typeof window === 'undefined' || typeof document === 'undefined') return
   const canvas = canvasRef.value
   const root = canvas?.parentElement
@@ -267,34 +304,39 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   isBooting = true
   const gen = ++lifecycleGen
-  let pointerStillDown = Boolean(initialDownEvent)
+  pendingDownEvent = initialDownEvent ?? null
+  pendingDownStillActive = Boolean(initialDownEvent)
   const onEarlyUp = () => {
-    pointerStillDown = false
+    pendingDownStillActive = false
   }
-  if (pointerStillDown) {
-    window.addEventListener('pointerup', onEarlyUp, { once: true })
-    window.addEventListener('pointercancel', onEarlyUp, { once: true })
-  }
+  window.addEventListener('pointerup', onEarlyUp)
+  window.addEventListener('touchend', onEarlyUp)
+  window.addEventListener('touchcancel', onEarlyUp)
 
   let modules: GlassRuntimeModules
   try {
     modules = await loadGlassModules()
   } catch {
     window.removeEventListener('pointerup', onEarlyUp)
-    window.removeEventListener('pointercancel', onEarlyUp)
+    window.removeEventListener('touchend', onEarlyUp)
+    window.removeEventListener('touchcancel', onEarlyUp)
+    pendingDownEvent = null
+    pendingDownStillActive = false
     if (gen === lifecycleGen) isBooting = false
     return
   }
   window.removeEventListener('pointerup', onEarlyUp)
-  window.removeEventListener('pointercancel', onEarlyUp)
+  window.removeEventListener('touchend', onEarlyUp)
+  window.removeEventListener('touchcancel', onEarlyUp)
 
   if (gen !== lifecycleGen || !mounted || props.disabled || !canvas.isConnected || !root.isConnected) {
+    pendingDownEvent = null
+    pendingDownStillActive = false
     return
   }
 
   const ctx = canvas.getContext('2d')
   const { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf } = modules.engineMod
-  const { drawAround } = modules.snapshotMod
   const engine = getGlassEngine()
   if (!ctx || !engine) {
     isBooting = false
@@ -313,11 +355,28 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let isGrid = false
   let pressed = false
   let finger = -1
+  let activeTouchId: number | null = null
+  let downOptionEl: HTMLElement | null = null
   let isTouchFinger = false
   let touchScrollLocked = false
   let byKey = false
   let dragX: number | null = null
   let dragY: number | null = null
+  let lastClientX = 0
+  let lastClientY = 0
+  let activeScrollHost: HTMLElement | null = null
+
+  const findVerticalScrollHost = (startEl: HTMLElement): HTMLElement | null => {
+    let cur: HTMLElement | null = startEl.parentElement
+    while (cur && cur !== document.documentElement) {
+      const st = getComputedStyle(cur)
+      if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 4) {
+        return cur
+      }
+      cur = cur.parentElement
+    }
+    return null
+  }
   let apart = false
   let leaving = false
   let holdTimer = 0
@@ -332,6 +391,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let lockedSlice: { top: number; height: number } | null = null
   let snapshotDirty = true
   let paintedSliceKey = ''
+  let paintedThemeSig = ''
   let cachedRootRect = { left: 0, top: 0, width: 0, height: 0 }
   let cachedGlassStyle = 'wave'
   let cachedEdgeMode = 'wca'
@@ -356,6 +416,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const cssAccent = getComputedStyle(rootDoc).getPropertyValue('--accent').trim() || '#2563EB'
     const [ar, ag, ab] = engine.resolveColor(cssAccent)
     cachedAccentRgb = [Math.round(ar * 255), Math.round(ag * 255), Math.round(ab * 255)]
+    const nextThemeSig = `${cachedIsDark ? 1 : 0}|${cssAccent}|${cachedEdgeMode}`
+    if (paintedThemeSig && paintedThemeSig !== nextThemeSig) {
+      snapshotDirty = true
+    }
   }
 
   let lastFrameGeom: {
@@ -528,25 +592,37 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     }
     const box = root.getBoundingClientRect()
     const scrollHost = root.closest('.cb-scroll')
-    const viewRect = scrollHost ? scrollHost.getBoundingClientRect() : { top: 0, bottom: window.innerHeight || 900 }
-    const visTop = Math.max(0, Math.floor(viewRect.top - box.top) - 24)
-    const visBottom = Math.min(totalH, Math.ceil(viewRect.bottom - box.top) + 24)
-    const padHalf = Math.ceil(tall * 0.65) + 12
+    const winH = window.innerHeight || 900
+    const hostRect = scrollHost ? scrollHost.getBoundingClientRect() : null
+    // Always intersect with the actual physical viewport so tall mobile containers never pin top=0
+    const clipTop = hostRect ? Math.max(0, hostRect.top) : 0
+    const clipBottom = hostRect ? Math.min(winH, hostRect.bottom) : winH
+    const visTop = Math.max(0, Math.floor(clipTop - box.top) - 24)
+    const visBottom = Math.min(totalH, Math.ceil(clipBottom - box.top) + 24)
+    const padHalf = Math.ceil(tall * 0.75) + 18
 
-    const maxSliceH = isAndroidFastPath ? 600 : 920
+    const maxSliceH = isAndroidFastPath ? 720 : 960
     if (forDrag) {
-      // Lock once to the visible scroll viewport so dragging never resizes or repaints the texture mid-drag
-      const top = Math.max(0, Math.min(visTop, Math.floor(fromY - padHalf)))
-      const bottom = Math.min(totalH, Math.max(visBottom, Math.ceil(fromY + padHalf)))
-      lockedSlice = { top, height: Math.max(120, Math.min(maxSliceH, bottom - top)) }
+      let top = Math.max(0, Math.min(visTop, Math.floor(fromY - padHalf)))
+      let bottom = Math.min(totalH, Math.max(visBottom, Math.ceil(fromY + padHalf)))
+      if (bottom - top > maxSliceH) {
+        // Center slice symmetrically around the active drag row so the lens is NEVER clipped at top/bottom!
+        top = Math.max(0, Math.min(totalH - maxSliceH, Math.round(fromY - maxSliceH / 2)))
+        bottom = Math.min(totalH, top + maxSliceH)
+      }
+      lockedSlice = { top, height: Math.max(140, bottom - top) }
       return
     }
 
     // Tight vertical bounding slice covering ONLY the start and destination cards (cuts pixel count ~60-80%)
     const minY = Math.max(0, Math.floor(Math.min(fromY, toY) - padHalf))
     const maxY = Math.min(totalH, Math.ceil(Math.max(fromY, toY) + padHalf))
-    const top = Math.max(0, Math.min(minY, totalH - 120))
-    const height = Math.max(120, Math.min(maxSliceH, maxY - top))
+    let top = Math.max(0, Math.min(minY, totalH - 140))
+    let height = Math.max(140, maxY - top)
+    if (height > maxSliceH) {
+      top = Math.max(0, Math.min(totalH - maxSliceH, Math.round(toY - maxSliceH / 2)))
+      height = Math.min(maxSliceH, totalH - top)
+    }
     lockedSlice = { top, height }
   }
 
@@ -609,7 +685,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       vertical = attr === 'vertical' || attr === 'horizontal' ? attr === 'vertical' : isColumn(options())
     }
     if (!isGrid && props.dragSelect) {
-      root.style.touchAction = vertical ? 'pan-x' : 'pan-y'
+      // Multi-row wrapped hosts must always allow vertical page scrolling; compact single-row horizontal bars
+      // keep pan-y so vertical scroll passes through while intentional horizontal drags lock cleanly in onTouchMove.
+      const isWrapped = root.classList.contains('flex-wrap')
+      root.style.touchAction = vertical ? 'pan-x' : isWrapped ? 'pan-y' : 'pan-y'
     }
   }
 
@@ -666,10 +745,18 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     fade?.cancel()
     fade = null
     cachedOptions = null
+    activeScrollHost = null
     lockedSlice = null
     lastFrameGeom = null
-    snapshotDirty = true
     canvas.style.visibility = 'hidden'
+    // Only collapse canvas geometry inside mobile horizontal scroll strips to prevent vertical scroll inflation;
+    // on desktop toolbars/sidebars, keeping box dimensions steady avoids style/layout churn on rapid switches.
+    if (root.closest('.cb-hstrip-scroll')) {
+      canvas.style.width = '0px'
+      canvas.style.height = '0px'
+      canvas.style.top = '0px'
+      canvas.style.left = '0px'
+    }
     if (target) place(target)
     // Align resting CSS marquee phase to the exact live clock before revealing [data-glass-highlight] (0ms / 0deg seamless handoff)
     syncHighlightMarqueePhase(root)
@@ -686,7 +773,6 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     if (active || !target) return
     refreshRootRect()
     refreshOpticalThemeCache()
-    snapshotDirty = true
     place(target)
     active = true
   }
@@ -708,6 +794,43 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       if (still) {
         stop()
         return false
+      }
+      // Edge auto-scroll when dragging the liquid glass lens near top/bottom of a scrollable grid or list
+      if (pressed && active && isGrid && (touchScrollLocked || !isTouchFinger)) {
+        const scroller = activeScrollHost ?? (activeScrollHost = findVerticalScrollHost(root))
+        if (scroller) {
+          const sRect = scroller.getBoundingClientRect()
+          const winH = window.innerHeight || 900
+          const topEdge = Math.max(0, sRect.top)
+          const dockClearance = isAndroidFastPath && sRect.bottom > winH - 40 ? 78 : 0
+          const botEdge = Math.min(winH - dockClearance, sRect.bottom)
+          const edgeZone = Math.min(108, Math.max(64, (botEdge - topEdge) * 0.22))
+
+          let scrollVel = 0
+          const distTop = lastClientY - topEdge
+          const distBot = botEdge - lastClientY
+          if (distBot < edgeZone && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1) {
+            const ratio = clamp(1 - Math.max(0, distBot) / edgeZone, 0, 1)
+            scrollVel = 130 + 460 * ratio * ratio
+          } else if (distTop < edgeZone && scroller.scrollTop > 0) {
+            const ratio = clamp(1 - Math.max(0, distTop) / edgeZone, 0, 1)
+            scrollVel = -(130 + 460 * ratio * ratio)
+          }
+
+          if (scrollVel !== 0) {
+            const prevTop = scroller.scrollTop
+            scroller.scrollTop = Math.max(
+              0,
+              Math.min(scroller.scrollHeight - scroller.clientHeight, prevTop + scrollVel * dt)
+            )
+            if (scroller.scrollTop !== prevTop) {
+              refreshRootRect()
+              dragX = lastClientX - cachedRootRect.left
+              dragY = lastClientY - cachedRootRect.top
+              view.dirty = true
+            }
+          }
+        }
       }
       let goal: Box = target
       const dragging = dragX !== null || dragY !== null
@@ -771,17 +894,28 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const pc = clamp(press.x)
       const padX = isGrid ? 12 : vertical ? 10 : 16
       const tall = Math.max(target.h, mh.x)
-      const padTop = isGrid ? 18 : Math.round(tall * 0.3 + 6)
-      const padBottom = isGrid ? 26 : Math.round(tall * 1.1 + 8)
+      const inHStrip = Boolean(root.closest('.cb-hstrip-scroll'))
+      const padTop = inHStrip ? 4 : isGrid ? 18 : Math.round(tall * 0.3 + 6)
+      const padBottom = inHStrip ? 4 : isGrid ? 26 : Math.round(tall * 1.1 + 8)
       if (cachedRootRect.width < 1 || cachedRootRect.height < 1) {
         refreshRootRect()
       }
       const box = cachedRootRect
       const totalH = box.height
 
-      // Use the locked compact slice so canvas dimensions stay stable across every frame of a slide/drag
+      // Use the locked compact slice so canvas dimensions stay stable across every frame of a slide/drag;
+      // if an extended drag approaches the slice boundary, re-center cleanly so the lens is never clipped.
       if (!lockedSlice && (isGrid || totalH > 820)) {
         computeGridSlice(my.x, target.y, tall, pressed)
+      } else if (
+        lockedSlice &&
+        (isGrid || totalH > 820) &&
+        ((lockedSlice.top > 0 && my.x - tall * 0.65 < lockedSlice.top + 8) ||
+          (lockedSlice.top + lockedSlice.height < totalH &&
+            my.x + tall * 0.65 > lockedSlice.top + lockedSlice.height - 8))
+      ) {
+        computeGridSlice(my.x, my.x, tall, true)
+        snapshotDirty = true
       }
       const sliceTop = lockedSlice ? lockedSlice.top : 0
       const sliceHeight = lockedSlice ? lockedSlice.height : totalH
@@ -793,7 +927,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const swell = 1 + swellH * p
       const hx = (mw.x / 2) * (1 + swellW * p) * s
       const hy = (mh.x / 2) * swell * s
-      const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
+      const bevel = isGrid
+        ? lerp(10, 22 * OPTICS, pc)
+        : lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
       const pill = target.r === null
       const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
       const cssW = box.width + 2 * padX
@@ -806,7 +942,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
         top: sliceTop - padTop,
         width: cssW,
         height: cssH,
-        maxDpr: isAndroidFastPath ? (isGrid ? 1 : 1.25) : 2,
+        maxDpr: isAndroidFastPath ? (isGrid ? 1 : 1.25) : isGrid ? 1.5 : 2,
         unit,
         cx,
         cy,
@@ -828,6 +964,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
           paint: (back, front) => {
             snapshotDirty = false
             paintedSliceKey = curSliceKey
+            const rootDoc = document.documentElement
+            const cssAccent = getComputedStyle(rootDoc).getPropertyValue('--accent').trim() || '#2563EB'
+            paintedThemeSig = `${cachedIsDark ? 1 : 0}|${cssAccent}|${cachedEdgeMode}`
             back.translate(padX, padTop - sliceTop)
             if (!isGrid) front.translate(padX, padTop - sliceTop)
             paintOptions(
@@ -846,42 +985,19 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
             )
           },
           refract: isGrid
-            ? lerp(0, 22, pc) * OPTICS
+            ? lerp(0, 7.5, pc) * OPTICS
             : lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
-          magnify: (isGrid ? 0.055 : 0.12) * pc,
-          dispersion: (isGrid ? 0.15 : 0.21) * pc,
-          blurCenter: 0.12 * pc,
-          blurEdge: (isGrid ? 1.65 : 2.1) * pc,
+          magnify: (isGrid ? 0.024 : 0.12) * pc,
+          dispersion: (isGrid ? 0.08 : 0.21) * pc,
+          blurCenter: (isGrid ? 0.04 : 0.12) * pc,
+          blurEdge: (isGrid ? 0.65 : 2.1) * pc,
           frost: 0
         },
         cursorLight: true,
         pointerLight: false,
-        reflection:
-          isGrid || isAndroidFastPath
-            ? undefined
-            : {
-              height: tall,
-              paint: (around, reach) => {
-                drawAround(
-                  around,
-                  document.body,
-                  {
-                    left: box.left - padX,
-                    top: box.top + sliceTop - padTop,
-                    width: cssW,
-                    height: cssH
-                  },
-                  reach,
-                  {
-                    skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
-                    onStale: () => {
-                      view.dirty = true
-                      engine.wake()
-                    }
-                  }
-                )
-              }
-            },
+        // Skip synchronous document.body drawAround DOM traversal on desktop switches:
+        // drawGlassEdgeOptics() already renders crisp optical rims with zero Frame-0 main-thread stall.
+        reflection: undefined,
         screenX: box.left + mx.x,
         screenY: box.top + my.x
       }
@@ -911,6 +1027,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       window.removeEventListener('touchend', onTouchEnd)
       window.removeEventListener('touchcancel', onTouchEnd)
       dragX = dragY = null
+      activeScrollHost = null
       stop()
     }
   }
@@ -977,7 +1094,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     selectedColor = keepColor
     refreshRootRect()
     refreshOpticalThemeCache()
-    snapshotDirty = true
+    if (!paintedSliceKey) snapshotDirty = true
     start()
     target = next
     computeGridSlice(old.y, next.y, Math.max(old.h, next.h), false)
@@ -986,6 +1103,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   }
 
   syncFn = sync
+  invalidateLayoutFn = () => {
+    snapshotDirty = true
+  }
   sync(false)
 
   let downX = 0
@@ -1044,6 +1164,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     holdTimer = 0
     if (!pressed || !target || !view.visible) return
     engageTouchGridLock()
+    snapshotDirty = true
     start()
     computeGridSlice(target.y, target.y, target.h, true)
     dragX = downX
@@ -1064,10 +1185,13 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     clearTimeout(holdTimer)
     holdTimer = 0
     finger = -1
+    activeTouchId = null
+    downOptionEl = null
     isTouchFinger = false
     touchScrollLocked = false
     pressed = false
     dragX = dragY = null
+    activeScrollHost = null
     cachedOptions = null
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
@@ -1075,6 +1199,28 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     window.removeEventListener('touchmove', onTouchMove)
     window.removeEventListener('touchend', onTouchEnd)
     window.removeEventListener('touchcancel', onTouchEnd)
+  }
+
+  const findTrackedTouch = (list: TouchList): Touch | null => {
+    if (list.length === 0) return null
+    if (activeTouchId !== null) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].identifier === activeTouchId) return list[i]
+      }
+      return null
+    }
+    let best = list[0]
+    let bestDist = Infinity
+    for (let i = 0; i < list.length; i++) {
+      const pt = localXYFromClient(list[i].clientX, list[i].clientY)
+      const d = Math.hypot(pt.x - downX, pt.y - downY)
+      if (d < bestDist) {
+        bestDist = d
+        best = list[i]
+      }
+    }
+    activeTouchId = best.identifier
+    return best
   }
 
   const applyDragCoords = (x: number, y: number) => {
@@ -1086,7 +1232,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       return
     }
     const distMoved = isGrid ? Math.hypot(x - downX, y - downY) : Math.abs(vertical ? y - downY : x - downX)
-    if (!moved && distMoved < (isTouchFinger ? 3 : 5)) return
+    if (!moved && distMoved < (isTouchFinger ? 2 : 5)) return
     moved = true
     if (isGrid) {
       dragX = x
@@ -1105,12 +1251,17 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   const onMove = (e: PointerEvent) => {
     if (e.pointerId !== finger || isTouchFinger) return
+    lastClientX = e.clientX
+    lastClientY = e.clientY
     applyDragCoords(localX(e), localY(e))
   }
 
   const onTouchMove = (e: TouchEvent) => {
-    if (!isTouchFinger || finger === -1 || e.touches.length === 0) return
-    const touch = e.touches[0]
+    if (!isTouchFinger || finger === -1) return
+    const touch = findTrackedTouch(e.touches)
+    if (!touch) return
+    lastClientX = touch.clientX
+    lastClientY = touch.clientY
     const { x, y } = localXYFromClient(touch.clientX, touch.clientY)
 
     if (isGrid) {
@@ -1123,18 +1274,69 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       return
     }
 
-    // Horizontal / vertical pill bar: lock scroll when moving along primary drag axis or while lens is active
+    // Horizontal / vertical pill bar: yield immediately to vertical page scrolling on touch so scrolling never commits options!
     const dx = Math.abs(x - downX)
     const dy = Math.abs(y - downY)
-    const alongAxis = vertical ? dy >= dx : dx >= dy
+    if (!vertical) {
+      if (!touchScrollLocked) {
+        if (dy > 10 && dy > dx * 1.25) {
+          abortTouchForScroll()
+          if (active) stop()
+          return
+        }
+        if (dx > 6 && dx >= dy) {
+          touchScrollLocked = true
+        } else {
+          return
+        }
+      }
+      if (e.cancelable) e.preventDefault()
+      applyDragCoords(x, y)
+      return
+    }
+
+    const alongAxis = dy >= dx
     if ((active || alongAxis) && e.cancelable) {
       e.preventDefault()
     }
     applyDragCoords(x, y)
   }
 
-  const finishInteraction = (commit: boolean) => {
+  const finishInteraction = (
+    commit: boolean,
+    endCoords?: { x: number; y: number } | null,
+    sourceTouchEvent?: TouchEvent
+  ) => {
+    const startOption = downOptionEl
+    let wasMoved = moved
+    if (endCoords && commit) {
+      const dist = isGrid
+        ? Math.hypot(endCoords.x - downX, endCoords.y - downY)
+        : Math.abs(vertical ? endCoords.y - downY : endCoords.x - downX)
+      if (dist >= (isTouchFinger ? 2 : 5)) {
+        wasMoved = true
+      }
+      if (wasMoved) {
+        if (isGrid) {
+          dragX = endCoords.x
+          dragY = endCoords.y
+        } else if (vertical) {
+          dragY = endCoords.y
+        } else {
+          dragX = endCoords.x
+        }
+      }
+    }
+
+    const releaseX = endCoords?.x ?? dragX ?? mx.x
+    const releaseY = endCoords?.y ?? dragY ?? my.x
+    const opts = cachedOptions ?? options()
+    const near = nearest(releaseX, releaseY, opts)
+    const landedOnDifferentOption = Boolean(near && startOption && near.el !== startOption)
+
     finger = -1
+    activeTouchId = null
+    downOptionEl = null
     isTouchFinger = false
     touchScrollLocked = false
     window.removeEventListener('pointermove', onMove)
@@ -1146,8 +1348,11 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     clearTimeout(holdTimer)
     holdTimer = 0
     pressed = false
-    if (moved && (dragX !== null || dragY !== null) && commit) {
-      const near = nearest(dragX ?? mx.x, dragY ?? my.x, cachedOptions ?? undefined)
+    if ((wasMoved || landedOnDifferentOption) && commit) {
+      // Suppress browser's delayed compatibility click on the original start button after a touch scrub
+      if (sourceTouchEvent?.cancelable) {
+        sourceTouchEvent.preventDefault()
+      }
       if (near && !near.el.querySelector('[data-glass-highlight]')) {
         near.el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
         near.el.click()
@@ -1156,6 +1361,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       }
     }
     cachedOptions = null
+    activeScrollHost = null
     if (apart) {
       if (!commit) leave()
       else graceTimer = window.setTimeout(leave, GRACE_MS)
@@ -1165,13 +1371,16 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   }
 
   const onUp = (e: PointerEvent) => {
-    if (e.pointerId !== finger) return
-    finishInteraction(e.type === 'pointerup')
+    if (e.pointerId !== finger || isTouchFinger) return
+    finishInteraction(e.type === 'pointerup', { x: localX(e), y: localY(e) })
   }
 
   const onTouchEnd = (e: TouchEvent) => {
     if (!isTouchFinger || finger === -1) return
-    finishInteraction(e.type === 'touchend')
+    const ended = findTrackedTouch(e.changedTouches)
+    if (!ended && e.touches.length > 0) return
+    const endCoords = ended ? localXYFromClient(ended.clientX, ended.clientY) : null
+    finishInteraction(e.type === 'touchend', endCoords, e)
   }
 
   const onContextMenu = (e: MouseEvent) => {
@@ -1195,43 +1404,59 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     if (!props.dragSelect) return
     if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
     if (e.target instanceof Element && e.target.closest('[data-glass-no-drag]')) return
-    const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
+    syncOrientation()
+    const opts = options()
+    let option: HTMLElement | null =
+      e.target instanceof Element ? e.target.closest<HTMLElement>('[role="radio"], [role="tab"]') : null
+    if (!option && !isGrid && opts.length > 0) {
+      option = nearest(localX(e), localY(e), opts)?.el ?? null
+    }
     if (!option || option.closest('[data-open="false"]')) return
     clearTimeout(holdTimer)
     clearTimeout(graceTimer)
     if (leaving) stop()
-    syncOrientation()
     pressed = true
     finger = e.pointerId
+    activeTouchId = null
+    downOptionEl = option
     isTouchFinger = e.pointerType === 'touch'
     touchScrollLocked = false
     moved = false
+    lastClientX = e.clientX
+    lastClientY = e.clientY
+    activeScrollHost = isGrid ? findVerticalScrollHost(root) : null
     downX = localX(e)
     downY = localY(e)
-    cachedOptions = options()
+    cachedOptions = opts
     const other =
       !active &&
       !option.querySelector('[data-glass-highlight]') &&
       !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
     if (isTouchFinger && isGrid) {
-      // On touch in 2D grids: wait 150ms hold to distinguish long-press glass scrub from fast list scroll
-      holdTimer = window.setTimeout(other ? appear : activateSelectedTouchGrid, TOUCH_GRID_HOLD_MS)
+      // On touch in scrollable 2D grids / long vertical lists: wait for intentional long-press
+      // before summoning the liquid glass lens so quick vertical scrolling is never obstructed.
+      const holdDelay = props.touchHoldMs ?? TOUCH_GRID_HOLD_MS
+      holdTimer = window.setTimeout(other ? appear : activateSelectedTouchGrid, holdDelay)
     } else if (other) {
       holdTimer = window.setTimeout(appear, HOLD_MS)
     } else {
       start()
       computeGridSlice(target.y, target.y, target.h, true)
     }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
     if (isTouchFinger) {
+      // Touch uses touchmove/touchend/touchcancel exclusively so Android WebView pointercancel never aborts an active scrub
       window.addEventListener('touchmove', onTouchMove, { passive: false })
-      window.addEventListener('touchend', onTouchEnd)
+      window.addEventListener('touchend', onTouchEnd, { passive: false })
       window.addEventListener('touchcancel', onTouchEnd)
+    } else {
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onUp)
     }
-    view.dirty = true
-    engine.wake()
+    if (!(isTouchFinger && isGrid)) {
+      view.dirty = true
+      engine.wake()
+    }
   }
 
   const onKey = () => {
@@ -1327,8 +1552,12 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     delete root.dataset.glassTraveling
   }
 
-  if (initialDownEvent && pointerStillDown) {
-    onDown(initialDownEvent)
+  const replayDown = pendingDownEvent
+  const replayStillActive = pendingDownStillActive
+  pendingDownEvent = null
+  pendingDownStillActive = false
+  if (replayDown && replayStillActive) {
+    onDown(replayDown)
   }
 }
 
@@ -1338,6 +1567,16 @@ function attachLazyTriggers() {
   const root = canvasRef.value?.parentElement
   if (!root) return
 
+  if (props.dragSelect && props.orientation && props.orientation !== 'grid') {
+    root.style.touchAction = props.orientation === 'vertical' ? 'pan-x' : 'pan-y'
+  }
+
+  // Once glass modules are already loaded in memory, boot immediately so re-mounted segmented pills never miss a first drag
+  if (sharedModulesPromise) {
+    void bootRuntime()
+    return
+  }
+
   const onEnter = () => {
     void bootRuntime()
   }
@@ -1345,15 +1584,11 @@ function attachLazyTriggers() {
     void bootRuntime(e)
   }
 
-  // Pre-apply touch-action and warm runtime briefly after mount so first touch never misses a drag
-  if (props.dragSelect && props.orientation && props.orientation !== 'grid') {
-    root.style.touchAction = props.orientation === 'vertical' ? 'pan-x' : 'pan-y'
-  }
   const warmTimer = window.setTimeout(() => {
     if (mounted && !props.disabled && !isRuntimeReady && !isBooting) {
       void bootRuntime()
     }
-  }, 120)
+  }, 60)
 
   root.addEventListener('pointerenter', onEnter, { passive: true })
   root.addEventListener('pointerdown', onDown, { passive: true })
@@ -1404,6 +1639,7 @@ watch(
 watch(
   () => props.layoutKey,
   () => {
+    invalidateLayoutFn?.()
     syncFn?.(false)
   },
   { flush: 'post' }

@@ -31,6 +31,7 @@ const THEME_MODE_KEY = 'cubebase-theme-mode'
 const THEME_TRANSITION_STYLE_KEY = 'cubebase-theme-transition-style'
 const GLASS_EDGE_EFFECT_KEY = 'cubebase-glass-edge-effect'
 const ACCENT_KEY = 'cubebase-accent-theme'
+const ACCENT_HUE_KEY = 'cubebase-accent-hue'
 const GRAPHIC_SCALE_KEY = 'cubebase-graphic-scale'
 const DETAIL_WIDTH_KEY = 'cubebase-detail-width'
 const CUBE3D_SPEED_KEY = 'cubebase-3d-speed'
@@ -49,8 +50,59 @@ const FORMULA_FRONT_COLOR_KEY = 'cubebase-formula-front-color'
 const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-stage-mask'
 const CASE_CARD_SCALE_KEY = 'cubebase-case-card-scale'
 
-const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber']
-const VALID_THEME_TRANSITION_STYLES: ThemeTransitionStyle[] = ['wave', 'band', 'classic']
+const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber', 'custom']
+const VALID_THEME_TRANSITION_STYLES: ThemeTransitionStyle[] = ['wave', 'band']
+
+export const ACCENT_PRESET_HUES: Record<Exclude<AccentTheme, 'custom'>, number> = {
+  mono: 211,
+  cobalt: 211,
+  teal: 174,
+  indigo: 241,
+  amber: 35
+}
+
+function normalizeHue(hue: number): number {
+  if (!Number.isFinite(hue)) return 211
+  return ((Math.round(hue) % 360) + 360) % 360
+}
+
+function computeCalibratedAccentTokens(hue: number, mode: ThemeMode): {
+  accent: string
+  hover: string
+  fg: string
+  soft: string
+  ring: string
+} {
+  const h = normalizeHue(hue)
+  // Perceptual luminance compensation: yellow/lime/cyan hues (42°..188°) look naturally brighter
+  const isBrightHue = h >= 42 && h <= 188
+  const isVeryBrightYellow = h >= 46 && h <= 88
+
+  if (mode === 'dark') {
+    const s = isVeryBrightYellow ? 92 : 88
+    const l = isVeryBrightYellow ? 56 : isBrightHue ? 54 : 62
+    const hoverL = Math.min(76, l + 7)
+    const fg = isBrightHue ? '#0b0f19' : '#ffffff'
+    return {
+      accent: `hsl(${h} ${s}% ${l}%)`,
+      hover: `hsl(${h} ${s}% ${hoverL}%)`,
+      fg,
+      soft: `hsla(${h}, ${s}%, ${l}%, 0.19)`,
+      ring: `hsla(${h}, ${s}%, ${l}%, 0.65)`
+    }
+  }
+
+  const s = isVeryBrightYellow ? 88 : 84
+  const l = isVeryBrightYellow ? 40 : isBrightHue ? 40 : 48
+  const hoverL = Math.max(28, l - 7)
+  return {
+    accent: `hsl(${h} ${s}% ${l}%)`,
+    hover: `hsl(${h} ${s}% ${hoverL}%)`,
+    fg: '#ffffff',
+    soft: `hsla(${h}, ${s}%, ${l}%, 0.13)`,
+    ring: `hsla(${h}, ${s}%, ${l}%, 0.55)`
+  }
+}
 const VALID_GLASS_EDGE_EFFECTS: GlassEdgeEffect[] = ['clean', 'accent', 'wca']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_CASE_CARD_SCALES: CaseCardScale[] = ['compact', 'comfortable', 'large']
@@ -133,7 +185,9 @@ function readStoredWidth(): number {
 
 function readStoredNumber(key: string, min: number, max: number, fallback: number): number {
   if (typeof localStorage === 'undefined') return fallback
-  const parsed = Number(localStorage.getItem(key))
+  const raw = localStorage.getItem(key)
+  if (raw === null || raw.trim() === '') return fallback
+  const parsed = Number(raw)
   if (!Number.isFinite(parsed)) return fallback
   return Math.min(max, Math.max(min, parsed))
 }
@@ -147,6 +201,16 @@ export const useSettingStore = defineStore('setting', () => {
     readStored(GLASS_EDGE_EFFECT_KEY, VALID_GLASS_EDGE_EFFECTS, 'wca')
   )
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
+  const accentHue = ref<number>(
+    normalizeHue(
+      readStoredNumber(
+        ACCENT_HUE_KEY,
+        0,
+        359,
+        accentTheme.value === 'custom' ? 211 : ACCENT_PRESET_HUES[accentTheme.value]
+      )
+    )
+  )
   const graphicScale = ref<GraphicScale>(readStored(GRAPHIC_SCALE_KEY, VALID_SCALES, 'md'))
   const caseCardScale = ref<CaseCardScale>(readStored(CASE_CARD_SCALE_KEY, VALID_CASE_CARD_SCALES, 'comfortable'))
   const detailPaneWidth = ref<number>(readStoredWidth())
@@ -215,6 +279,22 @@ export const useSettingStore = defineStore('setting', () => {
     root.style.setProperty('--cb-formula-font-size', `${formulaFontSize.value}px`)
     root.style.setProperty('--cb-font-sans', family.sans)
     root.style.setProperty('--cb-font-mono', family.mono)
+
+    if (accentTheme.value === 'custom') {
+      const tokens = computeCalibratedAccentTokens(accentHue.value, themeMode.value)
+      root.style.setProperty('--accent', tokens.accent)
+      root.style.setProperty('--accent-hover', tokens.hover)
+      root.style.setProperty('--accent-fg', tokens.fg)
+      root.style.setProperty('--accent-soft', tokens.soft)
+      root.style.setProperty('--focus-ring', tokens.ring)
+    } else {
+      root.style.removeProperty('--accent')
+      root.style.removeProperty('--accent-hover')
+      root.style.removeProperty('--accent-fg')
+      root.style.removeProperty('--accent-soft')
+      root.style.removeProperty('--focus-ring')
+    }
+
     void syncNativeStatusBar(themeMode.value)
   }
 
@@ -244,7 +324,22 @@ export const useSettingStore = defineStore('setting', () => {
 
   function setAccentTheme(accent: AccentTheme) {
     accentTheme.value = accent
+    if (accent !== 'custom' && accent !== 'mono') {
+      accentHue.value = ACCENT_PRESET_HUES[accent]
+      if (typeof localStorage !== 'undefined') localStorage.setItem(ACCENT_HUE_KEY, String(accentHue.value))
+    }
     if (typeof localStorage !== 'undefined') localStorage.setItem(ACCENT_KEY, accent)
+    applyThemeToDocument()
+  }
+
+  function setAccentHue(hue: number) {
+    const normalized = normalizeHue(hue)
+    accentHue.value = normalized
+    accentTheme.value = 'custom'
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACCENT_HUE_KEY, String(normalized))
+      localStorage.setItem(ACCENT_KEY, 'custom')
+    }
     applyThemeToDocument()
   }
 
@@ -459,6 +554,7 @@ export const useSettingStore = defineStore('setting', () => {
     themeTransitionStyle,
     glassEdgeEffect,
     accentTheme,
+    accentHue,
     graphicScale,
     caseCardScale,
     detailPaneWidth,
@@ -485,6 +581,7 @@ export const useSettingStore = defineStore('setting', () => {
     setThemeTransitionStyle,
     setGlassEdgeEffect,
     setAccentTheme,
+    setAccentHue,
     applyMonochromePreset,
     setGraphicScale,
     setCaseCardScale,

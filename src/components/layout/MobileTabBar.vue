@@ -7,7 +7,7 @@ import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
-import { triggerMobileHaptic } from '@/utils/mobileEnv'
+import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,6 +15,7 @@ const { t, isEn } = useI18n()
 const settings = useSettingStore()
 const ui = useUiStore()
 const smartCube = useSmartCubeStore()
+const { isNarrowPhone } = useViewportLayout()
 
 const dockRef = ref<HTMLElement | null>(null)
 const scrubClientX = ref<number | null>(null)
@@ -209,7 +210,8 @@ onBeforeUnmount(() => {
   <nav
     data-testid="mobile-tab-bar"
     :aria-label="isEn ? 'Primary Navigation' : '主导航'"
-    class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center bg-transparent px-4"
+    class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center bg-transparent"
+    :class="isNarrowPhone ? 'px-2.5' : 'px-4'"
     style="padding-bottom: max(0.85rem, var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)))"
   >
     <div
@@ -217,7 +219,8 @@ onBeforeUnmount(() => {
       role="radiogroup"
       aria-orientation="horizontal"
       :aria-label="isEn ? 'Primary Navigation' : '主导航'"
-      class="cb-floating-dock pointer-events-auto relative mx-auto flex w-full max-w-[432px] touch-pan-y items-center justify-around gap-1 rounded-[26px] p-1.5"
+      class="cb-floating-dock pointer-events-auto relative mx-auto flex w-full max-w-[432px] touch-pan-y items-center justify-around gap-1"
+      :class="isNarrowPhone ? 'rounded-[22px] p-1' : 'rounded-[26px] p-1.5'"
       @pointerdown="onDockPointerDown"
     >
       <DockCometOverlay
@@ -235,7 +238,8 @@ onBeforeUnmount(() => {
         role="radio"
         :aria-checked="isTabActive(tab.path)"
         :data-testid="tab.testId"
-        class="cb-floating-dock-tab relative z-20 flex min-h-[48px] flex-1 cursor-pointer select-none flex-col items-center justify-center gap-0.5 rounded-[20px] px-2 py-1 text-[11px] font-medium transition-colors duration-200"
+        class="cb-floating-dock-tab relative z-20 flex flex-1 cursor-pointer select-none flex-col items-center justify-center gap-0.5 font-medium transition-colors duration-200"
+        :class="isNarrowPhone ? 'min-h-[46px] rounded-[18px] px-1.5 py-1 text-[10.5px]' : 'min-h-[48px] rounded-[20px] px-2 py-1 text-[11px]'"
         :style="
           isTabActive(tab.path)
             ? { color: tabActiveColor(tab), fontWeight: 600 }

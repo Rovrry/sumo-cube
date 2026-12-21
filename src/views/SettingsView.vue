@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
-import { Download, Languages, Moon, RefreshCw, RotateCcw, Save, Sparkles, Sun, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { Download, Info, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import LiquidGlassSlider from '@/components/common/LiquidGlassSlider.vue'
+import LiquidHueSlider from '@/components/common/LiquidHueSlider.vue'
+import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
 import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
@@ -22,16 +26,46 @@ import {
 import { useUiStore } from '@/stores/uiStore'
 import { createLocalSnapshot, exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
 import { processUploadedImage } from '@/utils/imageHandler'
+import { useViewportLayout } from '@/utils/mobileEnv'
+import { useCylinderScroll } from '@/utils/useCylinderScroll'
 import { platformBridge } from '@/utils/platformBridge'
-import { ACCENT_SWEEP_PALETTES, resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
-import type { AccentTheme, AppLocale, BackupRecord, CubeMode, GlassEdgeEffect, ThemeTransitionStyle } from '@/types/domain'
+import { ACCENT_SWEEP_PALETTES, buildHueSweepPalette, resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
+import type { AppLocale, BackupRecord, CubeMode, GlassEdgeEffect, ThemeTransitionStyle } from '@/types/domain'
 
+const router = useRouter()
 const { t, isEn } = useI18n()
 const mascot = useAiMascotStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isNarrowPhone, isAndroidTouchMode } = useViewportLayout()
+
+// Draft font sizes during slider drag: keeps the entire Settings page layout rock-steady
+// while dragging (no jarring rem reflow under the finger), updating Live Preview in real time
+// and committing globally only on release / preset tap.
+const draftUiFontSize = ref<number>(settings.uiFontSize)
+const draftFormulaFontSize = ref<number>(settings.formulaFontSize)
+
+watch(
+  () => settings.uiFontSize,
+  (val) => {
+    draftUiFontSize.value = val
+  }
+)
+watch(
+  () => settings.formulaFontSize,
+  (val) => {
+    draftFormulaFontSize.value = val
+  }
+)
+
+// 3D Vertical Cylinder Perspective Scroll Controller for Settings Cards
+const settingsScrollRef = ref<HTMLDivElement | null>(null)
+const { updateNow: updateCylinderCards, scheduleUpdate: scheduleCylinderUpdate } = useCylinderScroll(
+  settingsScrollRef,
+  { itemSelector: '.cb-pref-group' }
+)
 
 type SettingsPaneId = 'all' | 'appearance' | 'ai' | 'data' | 'notation'
 
@@ -50,22 +84,13 @@ const busy = ref(false)
 
 const letters = computed(() => getModeLetters(activeLetterMode.value))
 
-const ACCENTS: Array<{ id: AccentTheme; label: string; labelEn: string; color: string }> = [
-  { id: 'mono', label: '极简黑白 Mono', labelEn: 'Minimal Mono', color: '#111111' },
-  { id: 'cobalt', label: '钴蓝 Cobalt', labelEn: 'Cobalt Blue', color: '#2563EB' },
-  { id: 'teal', label: '海盐青 Teal', labelEn: 'Sea Teal', color: '#0D9488' },
-  { id: 'indigo', label: '靛紫 Indigo', labelEn: 'Indigo', color: '#4F46E5' },
-  { id: 'amber', label: '琥珀 Amber', labelEn: 'Amber', color: '#D97706' }
-]
-
 const TRANSITION_STYLES: ReadonlyArray<{
   id: ThemeTransitionStyle
   label: string
   labelEn: string
 }> = [
   { id: 'wave', label: '液态折射波', labelEn: 'Distortion Wave' },
-  { id: 'band', label: '液态光幕', labelEn: 'Luminous Band' },
-  { id: 'classic', label: '经典圆形', labelEn: 'Classic Circle' }
+  { id: 'band', label: '液态光幕', labelEn: 'Luminous Band' }
 ]
 
 const GLASS_EDGE_EFFECTS: ReadonlyArray<{
@@ -94,19 +119,38 @@ const GLASS_EDGE_EFFECTS: ReadonlyArray<{
   }
 ]
 
-function selectAccentTheme(accent: AccentTheme, event?: MouseEvent) {
-  if (settings.accentTheme === accent) return
+function handleLiveHueUpdate(hue: number) {
+  settings.setAccentHue(hue)
+}
+
+function handleToggleMonoAccent(event?: MouseEvent) {
   const control = (event?.currentTarget as Element | null) ?? null
+  if (settings.accentTheme === 'mono') {
+    void runLiquidThemeSweep(
+      async () => {
+        settings.setAccentHue(settings.accentHue)
+        await nextTick()
+      },
+      {
+        control,
+        targetMode: settings.themeMode,
+        targetAccent: 'custom',
+        colors: buildHueSweepPalette(settings.accentHue),
+        style: settings.themeTransitionStyle
+      }
+    )
+    return
+  }
   void runLiquidThemeSweep(
     async () => {
-      settings.setAccentTheme(accent)
+      settings.setAccentTheme('mono')
       await nextTick()
     },
     {
       control,
       targetMode: settings.themeMode,
-      targetAccent: accent,
-      colors: ACCENT_SWEEP_PALETTES[accent],
+      targetAccent: 'mono',
+      colors: ACCENT_SWEEP_PALETTES.mono,
       style: settings.themeTransitionStyle
     }
   )
@@ -153,6 +197,15 @@ async function refreshBackups() {
 onMounted(async () => {
   await settings.loadLetterImages()
   await refreshBackups()
+  await nextTick()
+  updateCylinderCards()
+})
+
+watch(activePane, () => {
+  void nextTick(() => {
+    if (settingsScrollRef.value) settingsScrollRef.value.scrollTop = 0
+    updateCylinderCards()
+  })
 })
 
 async function handleExportJson() {
@@ -297,51 +350,82 @@ async function handleResetLetterIcon(letter: string) {
 <template>
   <div class="flex h-full flex-1 flex-col overflow-hidden">
     <!-- macOS System Settings Sticky Top Toolbar with Pane Switcher -->
-    <header class="cb-toolbar shrink-0 px-6 py-3">
-      <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h1 class="text-[17px] font-semibold tracking-tight" style="color: var(--text-primary)">{{ t('settings.title') }}</h1>
+    <header class="cb-toolbar shrink-0" :class="isNarrowPhone ? 'px-3 py-2.5' : 'px-6 py-3'">
+      <div
+        class="mx-auto flex max-w-4xl justify-between"
+        :class="isNarrowPhone ? 'flex-col items-stretch gap-2' : 'flex-wrap items-center gap-3'"
+      >
+        <div class="flex min-w-0 items-center justify-between gap-2">
+          <h1
+            class="truncate font-semibold tracking-tight"
+            :class="isNarrowPhone ? 'text-[15.5px]' : 'text-[17px]'"
+            style="color: var(--text-primary)"
+          >
+            {{ t('settings.title') }}
+          </h1>
+          <button
+            v-if="isNarrowPhone"
+            type="button"
+            class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-secondary)"
+            @click="router.push('/about')"
+          >
+            <Info class="h-3.5 w-3.5" />
+            <span>{{ isEn ? 'About' : '关于' }}</span>
+          </button>
         </div>
 
-        <nav
-          role="radiogroup"
-          aria-orientation="horizontal"
-          data-testid="settings-pane-nav"
-          data-glass-host=""
-          :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
-          class="cb-segmented flex flex-wrap items-center gap-0.5"
-          style="--cb-segmented-inactive-color: var(--text-secondary)"
+        <div
+          :class="isNarrowPhone ? 'cb-hstrip-scroll touch-pan-x overflow-x-auto overflow-y-hidden py-0.5' : ''"
+          :style="isNarrowPhone ? { scrollbarWidth: 'none' } : undefined"
         >
-          <GlassLens
-            :value="activePane"
-            orientation="horizontal"
-            :disabled="settings.themeTransitionStyle === 'classic'"
-          />
-          <button
-            v-for="pane in SETTINGS_PANES"
-            :key="pane.id"
-            type="button"
-            role="radio"
-            :aria-checked="activePane === pane.id"
-            :data-testid="`settings-pane-${pane.id}`"
-            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-all"
-            :style="activePane === pane.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
-            @click="activePane = pane.id"
+          <nav
+            role="radiogroup"
+            aria-orientation="horizontal"
+            data-testid="settings-pane-nav"
+            data-glass-host=""
+            :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
+            class="cb-segmented flex items-center gap-0.5"
+            :class="isNarrowPhone ? 'inline-flex w-max flex-nowrap' : 'flex-wrap'"
+            style="--cb-segmented-inactive-color: var(--text-secondary)"
           >
-            <span
-              v-if="activePane === pane.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+            <GlassLens
+              :value="activePane"
+              orientation="horizontal"
+              :disabled="isNarrowPhone"
             />
-            <span class="relative z-20">{{ isEn ? pane.labelEn : pane.label }}</span>
-          </button>
-        </nav>
+            <button
+              v-for="pane in SETTINGS_PANES"
+              :key="pane.id"
+              type="button"
+              role="radio"
+              :aria-checked="activePane === pane.id"
+              :data-testid="`settings-pane-${pane.id}`"
+              class="relative shrink-0 cursor-pointer select-none whitespace-nowrap rounded-[7px] px-2.5 py-1 text-xs font-medium transition-all"
+              :style="activePane === pane.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+              @click="activePane = pane.id"
+            >
+              <span
+                v-if="activePane === pane.id"
+                aria-hidden="true"
+                data-glass-highlight=""
+                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+              />
+              <span class="relative z-20">{{ isEn ? pane.labelEn : pane.label }}</span>
+            </button>
+          </nav>
+        </div>
       </div>
     </header>
 
-    <div class="cb-scroll flex-1 overflow-y-auto px-6 py-6">
-      <div class="mx-auto max-w-4xl space-y-6">
+    <div
+      ref="settingsScrollRef"
+      data-testid="settings-cylinder-scroll"
+      class="cb-scroll cb-settings-cylinder-scroll relative flex-1 overflow-y-auto"
+      :class="isNarrowPhone ? 'px-3 pb-24 pt-3.5' : 'px-6 py-6'"
+      @scroll.passive="scheduleCylinderUpdate"
+    >
+      <div class="mx-auto max-w-4xl" :class="isNarrowPhone ? 'space-y-4' : 'space-y-6'">
         <!-- Language Selector (zh-CN / en-US) -->
         <section
           v-if="activePane === 'all' || activePane === 'appearance'"
@@ -365,7 +449,8 @@ async function handleResetLetterIcon(letter: string) {
           <GlassLens
             :value="settings.locale"
             orientation="grid"
-            :disabled="settings.themeTransitionStyle === 'classic'"
+            :drag-select="!isAndroidTouchMode"
+            :disabled="false"
           />
           <button
             v-for="lang in LANGUAGE_OPTIONS"
@@ -399,209 +484,173 @@ async function handleResetLetterIcon(letter: string) {
         </div>
       </section>
 
-      <!-- Accent Theme -->
+      <!-- Appearance Card 1/3: Accent Color 360° Liquid Hue -->
       <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
+          <span class="text-xs font-medium" style="color: var(--text-muted)">{{ t('settings.accentColor') }}</span>
         </div>
-        <div class="mt-4">
-          <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.accentColor') }}</div>
-          <div
-            role="radiogroup"
-            aria-orientation="horizontal"
-            :aria-label="t('settings.accentColor')"
-            data-glass-host=""
-            class="mt-2 inline-flex flex-wrap gap-2"
-            style="--cb-segmented-inactive-color: var(--text-secondary)"
-          >
-            <GlassLens
-              :value="settings.accentTheme"
-              orientation="horizontal"
-              :disabled="settings.themeTransitionStyle === 'classic'"
-            />
-            <button
-              v-for="item in ACCENTS"
-              :key="item.id"
-              type="button"
-              role="radio"
-              :aria-checked="settings.accentTheme === item.id"
-              data-sweep-interrupt
-              class="relative inline-flex cursor-pointer select-none items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all"
-              :style="
-                settings.accentTheme === item.id
-                  ? { borderColor: 'var(--border-subtle)', background: 'transparent', color: 'var(--text-primary)', fontWeight: 600 }
-                  : { borderColor: 'var(--border-subtle)', background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }
-              "
-              @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
-              @click="selectAccentTheme(item.id, $event)"
-            >
-              <span
-                v-if="settings.accentTheme === item.id"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
-                style="background: var(--accent-soft)"
-              />
-              <span class="relative z-20 h-3 w-3 rounded-full border border-slate-400/50" :style="{ backgroundColor: item.color }" />
-              <span class="relative z-20">{{ isEn ? item.labelEn : item.label }}</span>
-            </button>
+        <div class="mt-3.5">
+          <LiquidHueSlider
+            :hue="settings.accentHue"
+            :is-mono="settings.accentTheme === 'mono'"
+            :is-en="isEn"
+            @update:hue="handleLiveHueUpdate"
+            @toggle-mono="handleToggleMonoAccent"
+          />
+        </div>
+      </section>
+
+      <!-- Appearance Card 2/3: Theme Transition Style & Liquid Glass Edge Glow -->
+      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 text-sm font-semibold" style="color: var(--text-primary)">
+            <Waves class="h-4 w-4" style="color: var(--accent)" />
+            <span>{{ isEn ? 'Theme Transition' : '主题切换动效' }}</span>
           </div>
+          <PixelThemeToggle
+            test-id="settings-preview-theme-sweep"
+            size="lg"
+            :is-dark="settings.themeMode === 'dark'"
+            :aria-label="settings.themeMode === 'dark' ? (isEn ? 'Switch to Light' : '切换浅色') : isEn ? 'Switch to Dark' : '切换深色'"
+            @warm="(el) => warmLiquidThemeSweep(el)"
+            @toggle="previewThemeSweep"
+          />
+        </div>
+        <div
+          role="radiogroup"
+          aria-orientation="horizontal"
+          :aria-label="isEn ? 'Theme Transition' : '主题切换动效'"
+          data-glass-host=""
+          class="mt-3 grid grid-cols-2 gap-2"
+          style="--cb-segmented-inactive-color: var(--text-primary)"
+        >
+          <GlassLens
+            :value="settings.themeTransitionStyle"
+            orientation="grid"
+            :drag-select="!isAndroidTouchMode"
+          />
+          <button
+            v-for="opt in TRANSITION_STYLES"
+            :key="opt.id"
+            type="button"
+            role="radio"
+            :aria-checked="settings.themeTransitionStyle === opt.id"
+            :data-testid="`theme-transition-style-${opt.id}`"
+            class="relative cursor-pointer select-none rounded-xl border px-3 py-2.5 text-left transition-all"
+            :style="
+              settings.themeTransitionStyle === opt.id
+                ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
+                : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+            "
+            @click="settings.setThemeTransitionStyle(opt.id)"
+          >
+            <span
+              v-if="settings.themeTransitionStyle === opt.id"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+              style="background: var(--accent-soft)"
+            />
+            <div
+              class="relative z-20 text-xs font-semibold"
+              :style="{ color: settings.themeTransitionStyle === opt.id ? 'var(--accent)' : 'var(--text-primary)' }"
+            >
+              {{ isEn ? opt.labelEn : opt.label }}
+            </div>
+          </button>
         </div>
 
-        <!-- Theme Transition Style -->
+        <!-- Liquid Glass Edge Optical Effect Picker -->
         <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
-              <Waves class="h-3.5 w-3.5" style="color: var(--accent)" />
-              <span>{{ isEn ? 'Theme Transition' : '主题切换动效' }}</span>
-            </div>
-            <button
-              type="button"
-              data-testid="settings-preview-theme-sweep"
-              data-sweep-interrupt
-              class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
-              @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
-              @click="previewThemeSweep"
-            >
-              <Sun v-if="settings.themeMode === 'dark'" class="pointer-events-none h-3.5 w-3.5" />
-              <Moon v-else class="pointer-events-none h-3.5 w-3.5" />
-              <span class="pointer-events-none">{{ settings.themeMode === 'dark' ? (isEn ? 'Light' : '切浅色') : (isEn ? 'Dark' : '切深色') }}</span>
-            </button>
+          <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
+            <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" />
+            <span>{{ isEn ? 'Glass Edge Glow' : '液态玻璃光效' }}</span>
           </div>
           <div
             role="radiogroup"
             aria-orientation="horizontal"
-            :aria-label="isEn ? 'Theme Transition' : '主题切换动效'"
+            :aria-label="isEn ? 'Glass Edge Glow' : '液态玻璃光效'"
             data-glass-host=""
+            data-testid="glass-edge-effect-group"
             class="mt-2.5 grid gap-2 sm:grid-cols-3"
             style="--cb-segmented-inactive-color: var(--text-primary)"
           >
             <GlassLens
-              :value="settings.themeTransitionStyle"
+              :value="settings.glassEdgeEffect"
               orientation="grid"
-              :disabled="settings.themeTransitionStyle === 'classic'"
+              :drag-select="!isAndroidTouchMode"
+              :disabled="false"
             />
             <button
-              v-for="opt in TRANSITION_STYLES"
-              :key="opt.id"
+              v-for="fx in GLASS_EDGE_EFFECTS"
+              :key="fx.id"
               type="button"
               role="radio"
-              :aria-checked="settings.themeTransitionStyle === opt.id"
-              :data-testid="`theme-transition-style-${opt.id}`"
-              class="relative cursor-pointer select-none rounded-xl border px-3 py-2.5 text-left transition-all"
+              :aria-checked="settings.glassEdgeEffect === fx.id"
+              :data-testid="`glass-edge-effect-${fx.id}`"
+              class="relative cursor-pointer select-none rounded-xl border p-2.5 text-left transition-all"
               :style="
-                settings.themeTransitionStyle === opt.id
+                settings.glassEdgeEffect === fx.id
                   ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
                   : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
               "
-              @click="settings.setThemeTransitionStyle(opt.id)"
+              @click="settings.setGlassEdgeEffect(fx.id)"
             >
               <span
-                v-if="settings.themeTransitionStyle === opt.id"
+                v-if="settings.glassEdgeEffect === fx.id"
                 aria-hidden="true"
                 data-glass-highlight=""
                 class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
                 style="background: var(--accent-soft)"
               />
-              <div
-                class="relative z-20 text-xs font-semibold"
-                :style="{ color: settings.themeTransitionStyle === opt.id ? 'var(--accent)' : 'var(--text-primary)' }"
-              >
-                {{ isEn ? opt.labelEn : opt.label }}
-              </div>
-            </button>
-          </div>
-
-          <!-- Liquid Glass Edge Optical Effect Picker -->
-          <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
-            <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
-              <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" />
-              <span>{{ isEn ? 'Glass Edge Glow' : '液态玻璃光效' }}</span>
-            </div>
-            <div
-              role="radiogroup"
-              aria-orientation="horizontal"
-              :aria-label="isEn ? 'Glass Edge Glow' : '液态玻璃光效'"
-              data-glass-host=""
-              data-testid="glass-edge-effect-group"
-              class="mt-2.5 grid gap-2 sm:grid-cols-3"
-              style="--cb-segmented-inactive-color: var(--text-primary)"
-            >
-              <GlassLens
-                :value="settings.glassEdgeEffect"
-                orientation="grid"
-                :disabled="settings.themeTransitionStyle === 'classic'"
-              />
-              <button
-                v-for="fx in GLASS_EDGE_EFFECTS"
-                :key="fx.id"
-                type="button"
-                role="radio"
-                :aria-checked="settings.glassEdgeEffect === fx.id"
-                :data-testid="`glass-edge-effect-${fx.id}`"
-                class="relative cursor-pointer select-none rounded-xl border p-2.5 text-left transition-all"
-                :style="
-                  settings.glassEdgeEffect === fx.id
-                    ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
-                    : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
-                "
-                @click="settings.setGlassEdgeEffect(fx.id)"
-              >
+              <div class="relative z-20 flex items-center justify-between gap-1.5">
                 <span
-                  v-if="settings.glassEdgeEffect === fx.id"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
-                  style="background: var(--accent-soft)"
-                />
-                <div class="relative z-20 flex items-center justify-between gap-1.5">
-                  <span
-                    class="text-xs font-semibold"
-                    :style="{ color: settings.glassEdgeEffect === fx.id ? 'var(--accent)' : 'var(--text-primary)' }"
-                  >
-                    {{ isEn ? fx.labelEn : fx.label }}
-                  </span>
-                </div>
-                <div
-                  class="relative z-20 mt-2 h-1.5 w-full rounded-full"
-                  :style="{ background: fx.previewGradient }"
-                />
-              </button>
-            </div>
+                  class="text-xs font-semibold"
+                  :style="{ color: settings.glassEdgeEffect === fx.id ? 'var(--accent)' : 'var(--text-primary)' }"
+                >
+                  {{ isEn ? fx.labelEn : fx.label }}
+                </span>
+              </div>
+              <div
+                class="relative z-20 mt-2 h-1.5 w-full rounded-full"
+                :style="{ background: fx.previewGradient }"
+              />
+            </button>
           </div>
         </div>
+      </section>
 
-        <!-- Formula Bottom & Front Color Orientation -->
-        <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-xs font-medium" style="color: var(--text-primary)">
-              {{ isEn ? 'Formula Bottom & Front Color' : '公式库底色与朝向' }}
-            </div>
-            <button
-              type="button"
-              data-testid="settings-focus-mask-toggle"
-              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
-              :style="
-                settings.formulaFocusMask
-                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
-                  : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="settings.toggleFormulaFocusMask()"
-            >
-              {{
-                isEn
-                  ? settings.formulaFocusMask
-                    ? 'Stage Mask: ON'
-                    : 'Stage Mask: OFF'
-                  : settings.formulaFocusMask
-                    ? '阶段灰块遮罩：开'
-                    : '阶段灰块遮罩：关'
-              }}
-            </button>
-          </div>
-          <div class="mt-2.5">
-            <BottomColorBar />
-          </div>
+      <!-- Appearance Card 3/3: Formula Bottom & Front Color Orientation + Desktop Pet -->
+      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold" style="color: var(--text-primary)">
+            {{ isEn ? 'Formula Bottom & Front Color' : '公式库底色与朝向' }}
+          </h2>
+          <button
+            type="button"
+            data-testid="settings-focus-mask-toggle"
+            class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+            :style="
+              settings.formulaFocusMask
+                ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+            "
+            @click="settings.toggleFormulaFocusMask()"
+          >
+            {{
+              isEn
+                ? settings.formulaFocusMask
+                  ? 'Stage Mask: ON'
+                  : 'Stage Mask: OFF'
+                : settings.formulaFocusMask
+                  ? '阶段灰块遮罩：开'
+                  : '阶段灰块遮罩：关'
+            }}
+          </button>
+        </div>
+        <div class="mt-3">
+          <BottomColorBar />
         </div>
 
         <!-- Desktop Pet Controls -->
@@ -665,136 +714,67 @@ async function handleResetLetterIcon(letter: string) {
         </div>
 
         <div class="mt-4 grid gap-4 md:grid-cols-2">
-          <!-- Global UI Font Size -->
-          <div class="rounded-xl border p-3.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
-            <div class="flex items-center justify-between text-xs font-medium">
-              <span style="color: var(--text-secondary)">{{ t('settings.uiFontSize') }}</span>
-              <span data-testid="font-ui-value" class="font-mono font-semibold" style="color: var(--accent)">
-                {{ settings.uiFontSize }}px ({{ Math.round((settings.uiFontSize / 16) * 100) }}%)
-              </span>
-            </div>
-            <input
-              data-testid="font-ui-slider"
-              type="range"
-              :min="MIN_UI_FONT_SIZE"
-              :max="MAX_UI_FONT_SIZE"
-              step="1"
-              :value="settings.uiFontSize"
-              class="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
-              @input="settings.setUiFontSize(Number(($event.target as HTMLInputElement).value))"
-            />
-            <div
-              role="radiogroup"
-              aria-orientation="horizontal"
-              :aria-label="t('settings.uiFontSize')"
-              data-glass-host=""
-              class="mt-2.5 inline-flex flex-wrap gap-1.5"
-              style="--cb-segmented-inactive-color: var(--text-secondary)"
-            >
-              <GlassLens
-                :value="UI_FONT_PRESETS.some((p) => p.size === settings.uiFontSize) ? settings.uiFontSize : null"
-                orientation="horizontal"
-                :disabled="settings.themeTransitionStyle === 'classic'"
-              />
-              <button
-                v-for="preset in UI_FONT_PRESETS"
-                :key="preset.size"
-                type="button"
-                role="radio"
-                :aria-checked="settings.uiFontSize === preset.size"
-                class="relative cursor-pointer select-none rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-                :style="
-                  settings.uiFontSize === preset.size
-                    ? { background: 'transparent', color: 'var(--accent)', borderColor: 'var(--border-subtle)', fontWeight: 600 }
-                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }
-                "
-                @click="settings.setUiFontSize(preset.size)"
-              >
-                <span
-                  v-if="settings.uiFontSize === preset.size"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-md"
-                  style="background: var(--accent-soft)"
-                />
-                <span class="relative z-20">{{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px</span>
-              </button>
-            </div>
-          </div>
+          <!-- Global UI Font Size (Unified Liquid Glass Slider — applies globally on release so layout never jumps mid-drag) -->
+          <LiquidGlassSlider
+            test-id="font-ui-slider"
+            value-test-id="font-ui-value"
+            :model-value="draftUiFontSize"
+            :min="MIN_UI_FONT_SIZE"
+            :max="MAX_UI_FONT_SIZE"
+            :step="1"
+            :label="t('settings.uiFontSize')"
+            unit="px"
+            :decimals="0"
+            :readout-suffix="` (${Math.round((draftUiFontSize / 16) * 100)}%)`"
+            icon-variant="font"
+            :presets="UI_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
+            preset-test-id-prefix="font-ui-preset-"
+            :compact="isNarrowPhone"
+            @update:model-value="draftUiFontSize = $event"
+            @commit="settings.setUiFontSize($event)"
+          />
 
-          <!-- Formula Font Size -->
-          <div class="rounded-xl border p-3.5" style="background: var(--bg-surface-muted); border-color: var(--border-subtle)">
-            <div class="flex items-center justify-between text-xs font-medium">
-              <span style="color: var(--text-secondary)">{{ t('settings.formulaFontSize') }}</span>
-              <span data-testid="font-formula-value" class="font-mono font-semibold" style="color: var(--accent)">
-                {{ settings.formulaFontSize }}px
-              </span>
-            </div>
-            <input
-              data-testid="font-formula-slider"
-              type="range"
-              :min="MIN_FORMULA_FONT_SIZE"
-              :max="MAX_FORMULA_FONT_SIZE"
-              step="1"
-              :value="settings.formulaFontSize"
-              class="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
-              @input="settings.setFormulaFontSize(Number(($event.target as HTMLInputElement).value))"
-            />
-            <div
-              role="radiogroup"
-              aria-orientation="horizontal"
-              :aria-label="t('settings.formulaFontSize')"
-              data-glass-host=""
-              class="mt-2.5 inline-flex flex-wrap gap-1.5"
-              style="--cb-segmented-inactive-color: var(--text-secondary)"
-            >
-              <GlassLens
-                :value="FORMULA_FONT_PRESETS.some((p) => p.size === settings.formulaFontSize) ? settings.formulaFontSize : null"
-                orientation="horizontal"
-                :disabled="settings.themeTransitionStyle === 'classic'"
-              />
-              <button
-                v-for="preset in FORMULA_FONT_PRESETS"
-                :key="preset.size"
-                type="button"
-                role="radio"
-                :aria-checked="settings.formulaFontSize === preset.size"
-                class="relative cursor-pointer select-none rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-                :style="
-                  settings.formulaFontSize === preset.size
-                    ? { background: 'transparent', color: 'var(--accent)', borderColor: 'var(--border-subtle)', fontWeight: 600 }
-                    : { color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }
-                "
-                @click="settings.setFormulaFontSize(preset.size)"
-              >
-                <span
-                  v-if="settings.formulaFontSize === preset.size"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-md"
-                  style="background: var(--accent-soft)"
-                />
-                <span class="relative z-20">{{ isEn ? preset.labelEn : preset.label }} {{ preset.size }}px</span>
-              </button>
-            </div>
-          </div>
+          <!-- Formula Font Size (Unified Liquid Glass Slider — applies globally on release, live preview updates immediately) -->
+          <LiquidGlassSlider
+            test-id="font-formula-slider"
+            value-test-id="font-formula-value"
+            :model-value="draftFormulaFontSize"
+            :min="MIN_FORMULA_FONT_SIZE"
+            :max="MAX_FORMULA_FONT_SIZE"
+            :step="1"
+            :label="t('settings.formulaFontSize')"
+            unit="px"
+            :decimals="0"
+            icon-variant="font"
+            :presets="FORMULA_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
+            preset-test-id-prefix="font-formula-preset-"
+            :compact="isNarrowPhone"
+            @update:model-value="draftFormulaFontSize = $event"
+            @commit="settings.setFormulaFontSize($event)"
+          />
         </div>
+      </section>
 
-        <!-- Font Family Selector -->
-        <div class="mt-4">
-          <div class="text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.fontFamily') }}</div>
+      <!-- Typography Card 2/2: Font Family Selector & Live Preview -->
+      <section
+        v-if="activePane === 'all' || activePane === 'appearance'"
+        class="cb-pref-group p-5"
+      >
+        <div>
+          <div class="text-sm font-semibold" style="color: var(--text-primary)">{{ t('settings.fontFamily') }}</div>
           <div
             role="radiogroup"
             aria-orientation="horizontal"
             :aria-label="t('settings.fontFamily')"
             data-glass-host=""
-            class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+            class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
             style="--cb-segmented-inactive-color: var(--text-primary)"
           >
             <GlassLens
               :value="settings.fontFamilyPreset"
               orientation="grid"
-              :disabled="settings.themeTransitionStyle === 'classic'"
+              :drag-select="!isAndroidTouchMode"
+              :disabled="false"
             />
             <button
               v-for="item in FONT_FAMILY_OPTIONS"
@@ -828,12 +808,15 @@ async function handleResetLetterIcon(letter: string) {
         <!-- Live Typography Preview -->
         <div class="mt-4 rounded-xl border p-3.5" style="background: var(--bg-canvas); border-color: var(--border-subtle)">
           <div class="text-[11px] font-medium" style="color: var(--text-muted)">{{ t('settings.fontPreview') }}</div>
-          <p class="mt-1 text-sm font-medium" style="color: var(--text-primary)">
+          <p
+            class="mt-1 font-medium transition-[font-size] duration-150"
+            :style="{ color: 'var(--text-primary)', fontSize: `${Math.max(12, Math.round(draftUiFontSize * 0.9))}px` }"
+          >
             {{ isEn ? 'PLL T-Perm · Adjacent Corners & Edges' : 'PLL T-Perm · 顶层四角与对棱交换' }}
           </p>
           <p
-            class="mt-1.5 font-mono font-semibold tracking-wide"
-            style="color: var(--accent); font-size: var(--cb-formula-font-size, 19px)"
+            class="mt-1.5 font-mono font-semibold tracking-wide transition-[font-size] duration-150"
+            :style="{ color: 'var(--accent)', fontSize: `${draftFormulaFontSize}px` }"
           >
             R U R' U' R' F R2 U' R' U' R U R' F'
           </p>
@@ -919,7 +902,7 @@ async function handleResetLetterIcon(letter: string) {
             <GlassLens
               :value="activeLetterMode"
               orientation="horizontal"
-              :disabled="settings.themeTransitionStyle === 'classic'"
+              :disabled="false"
             />
             <button
               v-for="m in ALL_MODES"

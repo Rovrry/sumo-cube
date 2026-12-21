@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   CheckCircle2,
   CheckSquare,
@@ -17,6 +17,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { useViewportLayout } from '@/utils/mobileEnv'
+import { useCylinderScroll } from '@/utils/useCylinderScroll'
 import { captureFlipRects, playFlipTransitions } from '@/utils/touchPhysics'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
@@ -30,7 +31,7 @@ const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
-const { isAndroidTouchMode } = useViewportLayout()
+const { isAndroidTouchMode, isNarrowPhone } = useViewportLayout()
 
 const CARD_SCALE_OPTIONS: ReadonlyArray<{ id: CaseCardScale; label: string; labelEn: string }> = [
   { id: 'compact', label: '紧凑', labelEn: 'Compact' },
@@ -39,10 +40,14 @@ const CARD_SCALE_OPTIONS: ReadonlyArray<{ id: CaseCardScale; label: string; labe
 ]
 
 const gridLayoutClass = computed(() => {
-  if (settings.caseCardScale === 'compact') return 'grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3'
-  if (settings.caseCardScale === 'large') return 'grid-cols-1 gap-4 2xl:grid-cols-2'
-  return 'grid-cols-1 gap-3.5 xl:grid-cols-2'
+  if (settings.caseCardScale === 'compact') {
+    return isNarrowPhone.value ? 'grid-cols-2 gap-2' : 'grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3'
+  }
+  if (settings.caseCardScale === 'large') return isNarrowPhone.value ? 'grid-cols-1 gap-3' : 'grid-cols-1 gap-4 2xl:grid-cols-2'
+  return isNarrowPhone.value ? 'grid-cols-1 gap-2.5' : 'grid-cols-1 gap-3.5 xl:grid-cols-2'
 })
+
+const isPhoneCompactGrid = computed(() => isNarrowPhone.value && settings.caseCardScale === 'compact')
 
 const cardStylePreset = computed(() => {
   if (settings.caseCardScale === 'compact') {
@@ -171,14 +176,35 @@ watch(
   filteredOrderKey,
   (nextKey, prevKey) => {
     if (!prevKey || nextKey === prevKey) return
+    pauseCylinderFor(390)
     const prevRects = captureFlipRects(cardsScrollRef.value)
-    if (prevRects.size === 0) return
+    if (prevRects.size === 0) {
+      void nextTick(() => updateCylinderNow())
+      return
+    }
     void nextTick(() => {
       playFlipTransitions(cardsScrollRef.value, prevRects, { durationMs: 360 })
+      window.setTimeout(() => updateCylinderNow(), 400)
     })
   },
   { flush: 'pre' }
 )
+
+const {
+  updateNow: updateCylinderNow,
+  scheduleUpdate: scheduleCylinderUpdate,
+  pauseFor: pauseCylinderFor
+} = useCylinderScroll(cardsScrollRef, {
+  itemSelector: '[data-testid="state-card"], [data-testid="state-list-row"]'
+})
+
+onMounted(() => {
+  void nextTick(() => updateCylinderNow())
+})
+
+watch([viewMode, () => settings.caseCardScale, () => library.selectedSetId], () => {
+  void nextTick(() => updateCylinderNow())
+})
 
 function handleCardClick(stateId: number, event?: MouseEvent) {
   if (multiSelect.value) {
@@ -259,7 +285,10 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
     <MobileLibraryHeader v-if="isAndroidTouchMode" />
 
     <!-- Unified Pane Toolbar (Desktop full header; Android compact filter & bottom color row) -->
-    <div class="cb-toolbar shrink-0" :class="isAndroidTouchMode ? 'px-3.5 py-2' : 'px-5 py-3'">
+    <div
+      class="cb-toolbar shrink-0"
+      :class="isNarrowPhone ? 'px-3 py-1.5' : isAndroidTouchMode ? 'px-3.5 py-2' : 'px-5 py-3'"
+    >
       <div v-if="!isAndroidTouchMode" class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-2">
           <div class="min-w-0">
@@ -303,16 +332,23 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
       </div>
 
       <!-- Filter & View Row -->
-      <div class="flex flex-wrap items-center justify-between gap-2" :class="isAndroidTouchMode ? '' : 'mt-2.5'">
+      <div
+        class="flex items-center justify-between gap-2"
+        :class="[
+          isAndroidTouchMode ? '' : 'mt-2.5',
+          isNarrowPhone ? 'cb-hstrip-scroll flex-nowrap touch-pan-x overflow-x-auto overflow-y-hidden py-0.5' : 'flex-wrap'
+        ]"
+        :style="isNarrowPhone ? { scrollbarWidth: 'none' } : undefined"
+      >
         <div
           role="radiogroup"
           aria-orientation="horizontal"
           :aria-label="isEn ? 'Filter Status' : '公式掌握状态筛选'"
           data-glass-host=""
-          class="cb-segmented flex items-center gap-0.5"
+          class="cb-segmented flex shrink-0 items-center gap-0.5"
           style="--cb-segmented-inactive-color: var(--text-muted)"
         >
-          <GlassLens :value="filterMode" orientation="horizontal" :disabled="settings.themeTransitionStyle === 'classic'" />
+          <GlassLens :value="filterMode" orientation="horizontal" :disabled="false" />
           <button
             v-for="tab in [
               { id: 'all', label: t('common.all') },
@@ -323,7 +359,8 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
             type="button"
             role="radio"
             :aria-checked="filterMode === tab.id"
-            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+            class="relative cursor-pointer select-none whitespace-nowrap rounded-[7px] py-1 text-xs font-medium transition-colors"
+            :class="isNarrowPhone ? 'px-2 text-[11px]' : 'px-2.5'"
             :style="filterMode === tab.id ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
             @click="filterMode = tab.id as 'all' | 'mastered' | 'unmastered'"
           >
@@ -337,8 +374,8 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           </button>
         </div>
 
-        <div class="flex flex-1 items-center justify-end gap-2">
-          <div class="relative max-w-xs flex-1">
+        <div class="flex items-center justify-end" :class="isNarrowPhone ? 'shrink-0 gap-1.5' : 'flex-1 gap-2'">
+          <div v-if="!isNarrowPhone" class="relative max-w-xs flex-1">
             <Search class="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5" style="color: var(--text-muted)" />
             <input
               v-model="keyword"
@@ -354,14 +391,14 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
             aria-orientation="horizontal"
             :aria-label="isEn ? 'Case Card Display Size' : '调整公式卡片与图例大小'"
             data-glass-host=""
-            class="cb-segmented flex items-center gap-0.5"
+            class="cb-segmented flex shrink-0 items-center gap-0.5"
             style="--cb-segmented-inactive-color: var(--text-muted)"
             :title="isEn ? 'Case Card Display Size' : '调整公式卡片与图例大小'"
           >
             <GlassLens
               :value="settings.caseCardScale"
               orientation="horizontal"
-              :disabled="settings.themeTransitionStyle === 'classic'"
+              :disabled="false"
             />
             <button
               v-for="opt in CARD_SCALE_OPTIONS"
@@ -370,7 +407,8 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
               role="radio"
               :aria-checked="settings.caseCardScale === opt.id"
               :data-testid="`card-scale-${opt.id}`"
-              class="relative cursor-pointer select-none rounded-[6px] px-2 py-1 text-[11px] font-medium transition-colors"
+              class="relative cursor-pointer select-none whitespace-nowrap rounded-[6px] py-1 text-[11px] font-medium transition-colors"
+              :class="isNarrowPhone ? 'px-1.5' : 'px-2'"
               :style="settings.caseCardScale === opt.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
               @click="settings.setCaseCardScale(opt.id)"
             >
@@ -392,7 +430,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
             class="cb-segmented flex"
             style="--cb-segmented-inactive-color: var(--text-muted)"
           >
-            <GlassLens :value="viewMode" orientation="horizontal" :disabled="settings.themeTransitionStyle === 'classic'" />
+            <GlassLens :value="viewMode" orientation="horizontal" :disabled="false" />
             <button
               type="button"
               role="radio"
@@ -434,7 +472,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
       </div>
 
       <!-- Quick Formula Bottom & Front Color Switcher (WCA 24 Physical Orientations) -->
-      <div class="mt-2.5">
+      <div :class="isNarrowPhone ? 'mt-1.5' : 'mt-2.5'">
         <BottomColorBar compact />
       </div>
 
@@ -477,7 +515,12 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
     </div>
 
     <!-- States Grid / List -->
-    <div ref="cardsScrollRef" class="cb-scroll flex-1 overflow-y-auto p-4">
+    <div
+      ref="cardsScrollRef"
+      class="cb-scroll relative flex-1 overflow-y-auto"
+      :class="isNarrowPhone ? 'p-2.5 pb-24' : isAndroidTouchMode ? 'p-3.5 pb-24' : 'p-4'"
+      @scroll.passive="scheduleCylinderUpdate"
+    >
       <EmptyState
         v-if="filteredStates.length === 0"
         title="当前视图下暂无魔方状态"
@@ -499,7 +542,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           orientation="grid"
           :drag-select="true"
           :layout-key="filteredOrderKey"
-          :disabled="settings.themeTransitionStyle === 'classic' || multiSelect"
+          :disabled="multiSelect"
         />
         <div
           v-for="st in filteredStates"
@@ -509,7 +552,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-card"
           class="cb-surface cb-card-interactive group relative cursor-pointer select-none rounded-2xl border"
-          :class="cardStylePreset.pad"
+          :class="isPhoneCompactGrid ? 'p-2.5' : isNarrowPhone ? 'p-3' : cardStylePreset.pad"
           :data-selected="
             (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)
               ? 'true'
@@ -525,7 +568,46 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
             class="pointer-events-none absolute inset-0 rounded-2xl"
             style="background: var(--bg-surface)"
           />
-          <div class="relative z-10 flex items-start" :class="cardStylePreset.gap">
+          <!-- Portrait Phone 2-Column Compact Card -->
+          <div v-if="isPhoneCompactGrid" class="relative z-10 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <span
+                class="truncate whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                style="background: var(--accent-soft); color: var(--accent)"
+              >
+                {{ st.code }}
+              </span>
+              <CheckCircle2 v-if="library.isStateMastered(st.id!)" class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            </div>
+            <div class="flex items-center gap-2">
+              <div
+                data-testid="state-card-legend"
+                class="h-12 w-12 shrink-0 overflow-hidden rounded-lg border p-0.5"
+                style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+              >
+                <SafeSvgViewer :image="st.image" :image-type="st.imageType" :alt="st.name" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="line-clamp-2 text-[12px] font-semibold leading-tight" style="color: var(--text-primary)">
+                  {{ st.name }}
+                </div>
+                <div class="mt-0.5 text-[10px]" style="color: var(--text-muted)">
+                  {{ library.getFormulasByState(st.id!).length }} {{ isEn ? 'algs' : '条公式' }}
+                </div>
+              </div>
+            </div>
+            <div
+              v-if="primaryFormulaText(st.id!)"
+              data-testid="state-card-formula"
+              class="truncate rounded-md border px-1.5 py-1 font-mono text-[11px] font-bold"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
+            >
+              {{ primaryFormulaText(st.id!) }}
+            </div>
+          </div>
+
+          <!-- Standard / Tablet / Desktop Horizontal Card -->
+          <div v-else class="relative z-10 flex items-start" :class="cardStylePreset.gap">
             <div
               data-testid="state-card-legend"
               class="shrink-0 overflow-hidden rounded-xl border"
@@ -592,7 +674,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           orientation="grid"
           :drag-select="true"
           :layout-key="filteredOrderKey"
-          :disabled="settings.themeTransitionStyle === 'classic' || multiSelect"
+          :disabled="multiSelect"
         />
         <div
           v-for="st in filteredStates"

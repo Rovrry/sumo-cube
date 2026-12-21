@@ -21,7 +21,7 @@ const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
-const { isAndroidTouchMode, isLandscapeWide } = useViewportLayout()
+const { isAndroidTouchMode, isLandscapeWide, isNarrowPhone } = useViewportLayout()
 
 defineProps<{
   resizing?: boolean
@@ -284,20 +284,28 @@ async function dropFormula(targetId: number) {
 
     <div v-else class="flex min-h-0 flex-1 flex-col">
       <!-- Unified 52px macOS Inspector Header Bar -->
-      <div class="cb-toolbar flex h-[52px] shrink-0 items-center justify-between gap-2 px-3.5 sm:px-5">
-        <div class="flex min-w-0 items-center gap-2">
+      <div
+        class="cb-toolbar flex shrink-0 items-center justify-between gap-2"
+        :class="mobileFullWidth && isNarrowPhone ? 'min-h-[48px] px-3 pb-2' : 'h-[52px] px-3.5 sm:px-5'"
+        :style="
+          mobileFullWidth && isNarrowPhone
+            ? { paddingTop: 'calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 6px)' }
+            : undefined
+        "
+      >
+        <div class="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <button
             v-if="mobileFullWidth"
             type="button"
             data-testid="mobile-detail-back-btn"
-            class="cb-btn-ghost inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold"
+            class="cb-btn-ghost inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold sm:px-2.5"
             @click="ui.requestCloseMobileDetail()"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
             <span>{{ isEn ? 'Back' : '返回' }}</span>
             <kbd v-if="!isAndroidTouchMode" class="ml-0.5 rounded border px-1 font-mono text-[10px] opacity-65">Esc</kbd>
           </button>
-          <span class="shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold" style="background: var(--accent-soft); color: var(--accent)">
+          <span class="shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold sm:px-2" style="background: var(--accent-soft); color: var(--accent)">
             {{ currentState.code }}
           </span>
           <span class="truncate text-xs font-medium" style="color: var(--text-secondary)">
@@ -307,12 +315,26 @@ async function dropFormula(targetId: number) {
         <div class="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            class="cb-btn-ghost inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+            class="cb-btn-ghost inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium sm:gap-1.5 sm:px-2.5"
             :style="show3dPlayer ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined"
             @click="show3dPlayer = !show3dPlayer"
           >
             <Box class="h-3.5 w-3.5" />
-            <span>{{ show3dPlayer ? (isEn ? 'Hide 3D' : '隐藏 3D') : (isEn ? 'Show 3D' : '显示 3D') }}</span>
+            <span>
+              {{
+                mobileFullWidth && isNarrowPhone
+                  ? show3dPlayer
+                    ? '隐藏 3D'
+                    : '显示 3D'
+                  : show3dPlayer
+                    ? isEn
+                      ? 'Hide 3D'
+                      : '隐藏 3D'
+                    : isEn
+                      ? 'Show 3D'
+                      : '显示 3D'
+              }}
+            </span>
           </button>
           <button
             v-if="!mobileFullWidth"
@@ -328,22 +350,35 @@ async function dropFormula(targetId: number) {
         </div>
       </div>
 
-      <!-- Android / Touch Dedicated Layout: Independent Non-Scrolling 3D Stage + Scrollable Formulas -->
+      <!-- Android / Touch Dedicated Layout: Portrait Phone unified scroll vs Tablet split/locked 3D stage -->
       <div
         v-if="mobileFullWidth"
         data-testid="android-detail-layout"
-        class="min-h-0 flex-1 overflow-hidden p-3"
+        class="min-h-0 flex-1"
         :class="
-          isLandscapeWide && show3dPlayer && effective3dFormulaText
-            ? 'grid grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] gap-3.5'
-            : 'flex flex-col gap-3'
+          isNarrowPhone
+            ? 'cb-scroll flex flex-col gap-3 overflow-y-auto px-3 pt-2.5'
+            : isLandscapeWide && show3dPlayer && effective3dFormulaText
+              ? 'grid grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] gap-3.5 overflow-hidden p-3'
+              : 'flex flex-col gap-3 overflow-hidden p-3'
+        "
+        :style="
+          isNarrowPhone
+            ? { paddingBottom: 'calc(1.75rem + var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)))' }
+            : undefined
         "
       >
-        <!-- Dedicated Locked 3D Practice Stage (Zero scroll hijacking when rotating cube!) -->
+        <!-- Dedicated 3D Practice Stage (Unclipped natural height on narrow phones; locked box on tablets) -->
         <div
           v-if="show3dPlayer && effective3dFormulaText"
           class="flex min-h-0 flex-col gap-2"
-          :class="isLandscapeWide ? 'h-full' : 'h-[45dvh] min-h-[295px] max-h-[440px] shrink-0'"
+          :class="
+            isNarrowPhone
+              ? 'shrink-0'
+              : isLandscapeWide
+                ? 'h-full'
+                : 'h-[45dvh] min-h-[295px] max-h-[440px] shrink-0'
+          "
         >
           <div
             v-if="derivedPreview"
@@ -377,11 +412,14 @@ async function dropFormula(targetId: number) {
           />
         </div>
 
-        <!-- Independent Scrollable Formula List + Case Overview -->
-        <div class="cb-scroll min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
+        <!-- Formula List + Case Overview (Unified scroll on narrow phones, independent scroll on tablets) -->
+        <div
+          class="space-y-3.5"
+          :class="isNarrowPhone ? 'shrink-0' : 'cb-scroll min-h-0 flex-1 overflow-y-auto pr-0.5'"
+        >
           <!-- Formulas Header + Graphic Scale Switcher -->
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <h4 class="text-sm font-semibold" style="color: var(--text-primary)">
                 公式列表（{{ stateFormulas.length }}）
               </h4>
@@ -396,7 +434,7 @@ async function dropFormula(targetId: number) {
                 <GlassLens
                   :value="settings.graphicScale"
                   orientation="horizontal"
-                  :disabled="settings.themeTransitionStyle === 'classic'"
+                  :disabled="false"
                 />
                 <button
                   v-for="opt in SCALE_OPTIONS"
@@ -404,7 +442,8 @@ async function dropFormula(targetId: number) {
                   type="button"
                   role="radio"
                   :aria-checked="settings.graphicScale === opt.id"
-                  class="relative cursor-pointer select-none rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors"
+                  class="relative cursor-pointer select-none rounded-md py-1 text-[11px] font-medium transition-colors"
+                  :class="isNarrowPhone ? 'px-2' : 'px-2.5'"
                   :style="
                     settings.graphicScale === opt.id
                       ? { color: 'var(--accent)', fontWeight: 600 }
@@ -424,10 +463,10 @@ async function dropFormula(targetId: number) {
             </div>
             <button
               type="button"
-              class="cb-btn-primary inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-medium"
+              class="cb-btn-primary inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium sm:px-3"
               @click="openAddFormula"
             >
-              <Plus class="h-3.5 w-3.5" />添加公式
+              <Plus class="h-3.5 w-3.5" />{{ isNarrowPhone ? '添加' : '添加公式' }}
             </button>
           </div>
 
@@ -648,7 +687,7 @@ async function dropFormula(targetId: number) {
               <GlassLens
                 :value="settings.graphicScale"
                 orientation="horizontal"
-                :disabled="settings.themeTransitionStyle === 'classic'"
+                :disabled="false"
               />
               <button
                 v-for="opt in SCALE_OPTIONS"

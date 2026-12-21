@@ -5,12 +5,13 @@ import StateWorkspace from '@/components/layout/StateWorkspace.vue'
 import StateDetailPane from '@/components/layout/StateDetailPane.vue'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
-import { triggerMobileHaptic } from '@/utils/mobileEnv'
+import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 
 defineOptions({ name: 'WorkspaceView' })
 
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isNarrowPhone } = useViewportLayout()
 const containerRef = ref<HTMLDivElement | null>(null)
 const workspaceHostRef = ref<HTMLDivElement | null>(null)
 const modalBackdropRef = ref<HTMLDivElement | null>(null)
@@ -127,16 +128,26 @@ onBeforeUnmount(() => {
       v-if="ui.mobileDetailOpen"
       ref="modalBackdropRef"
       data-testid="mobile-detail-modal"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/38 p-2 sm:p-4 lg:p-7"
-      style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom))"
+      class="fixed inset-0 z-40 flex items-center justify-center bg-black/38"
+      :class="isNarrowPhone ? 'p-0' : 'p-2 sm:p-4 lg:p-7'"
+      :style="isNarrowPhone ? undefined : { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }"
       @click.self="ui.closeMobileDetail()"
     >
       <div
         ref="modalPanelRef"
         data-testid="mobile-detail-panel"
         data-water-glass-modal="true"
-        class="relative flex h-full max-h-[96%] w-full max-w-6xl overflow-hidden rounded-[22px] border shadow-2xl will-change-transform lg:max-h-[92%]"
-        style="background: transparent; border-color: rgba(255, 255, 255, 0.24)"
+        class="relative flex h-full w-full overflow-hidden will-change-transform"
+        :class="
+          isNarrowPhone
+            ? 'max-h-full rounded-none border-0 shadow-none'
+            : 'max-h-[96%] max-w-6xl rounded-[22px] border shadow-2xl lg:max-h-[92%]'
+        "
+        :style="
+          isNarrowPhone
+            ? { background: 'transparent' }
+            : { background: 'transparent', borderColor: 'rgba(255, 255, 255, 0.24)' }
+        "
         @pointerdown.capture="handleModalPointerDown"
         @pointermove.capture="handleModalPointerMove"
         @pointerup.capture="handleModalPointerEnd"

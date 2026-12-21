@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Info, Moon, Search, Sun } from 'lucide-vue-next'
+import { Info, Search } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
+import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
-import { triggerMobileHaptic } from '@/utils/mobileEnv'
+import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import type { CubeMode } from '@/types/domain'
 
@@ -20,8 +21,9 @@ const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
+const { isNarrowPhone } = useViewportLayout()
 
-const glassDisabled = computed(() => settings.themeTransitionStyle === 'classic')
+const glassDisabled = computed(() => false)
 
 const activeModuleSets = computed(() =>
   library.selectedModuleId ? library.getSetsByModule(library.selectedModuleId) : []
@@ -57,6 +59,13 @@ function selectSet(setId: number) {
   ui.closeMobileDetail()
 }
 
+function lockHorizontalScroll(event: Event) {
+  const el = event.currentTarget as HTMLElement | null
+  if (el && el.scrollTop !== 0) {
+    el.scrollTop = 0
+  }
+}
+
 function toggleTheme(event: MouseEvent) {
   void triggerMobileHaptic('light')
   const nextMode = resolveNextThemeMode(settings.themeMode)
@@ -85,22 +94,33 @@ onMounted(() => {
 <template>
   <div
     data-testid="mobile-library-header"
-    class="cb-toolbar shrink-0 space-y-2 border-b px-3.5 pb-2.5 pt-2.5"
+    class="cb-toolbar flex shrink-0 flex-col border-b"
+    :class="isNarrowPhone ? 'gap-2 px-3 pb-2.5' : 'gap-2 px-3.5 pb-2.5'"
     style="border-color: var(--border-subtle)"
   >
     <!-- Row 1: Brand + 2x2/3x3/4x4 Liquid Glass Switcher + Quick Actions -->
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+    <div class="flex items-center justify-between" :class="isNarrowPhone ? 'gap-2' : 'gap-2.5'">
+      <button
+        type="button"
+        class="flex min-w-0 shrink-0 items-center gap-2 rounded-xl transition-transform active:scale-95"
+        :aria-label="isEn ? 'About SuMo' : '关于素魔'"
+        @click="router.push('/about')"
+      >
         <img
           :src="appIconUrl"
           :alt="isEn ? 'SuMo' : '素魔'"
-          class="h-7 w-7 shrink-0 rounded-lg border object-cover"
+          class="shrink-0 border object-cover shadow-sm"
+          :class="isNarrowPhone ? 'h-10 w-10 rounded-[12px]' : 'h-9 w-9 rounded-xl'"
           style="background: #ffffff; border-color: var(--border-subtle)"
         />
-        <span class="truncate text-sm font-bold tracking-tight" style="color: var(--text-primary)">
+        <span
+          v-if="!isNarrowPhone"
+          class="truncate text-sm font-bold tracking-tight"
+          style="color: var(--text-primary)"
+        >
           {{ isEn ? 'SuMo' : '素魔' }}
         </span>
-      </div>
+      </button>
 
       <!-- Cube Mode Liquid Glass Segmented Pill -->
       <div
@@ -108,7 +128,7 @@ onMounted(() => {
         aria-orientation="horizontal"
         :aria-label="isEn ? 'Cube Mode' : '魔方阶数'"
         data-glass-host=""
-        class="cb-segmented inline-flex items-center gap-0.5 rounded-xl p-0.5"
+        class="cb-segmented inline-flex shrink-0 items-center gap-0.5 rounded-xl p-0.5"
         style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
         <GlassLens
@@ -124,7 +144,8 @@ onMounted(() => {
           role="radio"
           :aria-checked="modeStore.currentMode === mode"
           :data-testid="`mobile-cube-mode-${mode}`"
-          class="relative min-h-[32px] cursor-pointer select-none rounded-lg px-3 text-xs font-semibold transition-colors"
+          class="relative cursor-pointer select-none rounded-lg font-semibold transition-colors"
+          :class="isNarrowPhone ? 'min-h-[32px] px-2.5 text-[12px]' : 'min-h-[32px] px-3 text-xs'"
           :style="
             modeStore.currentMode === mode
               ? { color: 'var(--accent)', fontWeight: 700 }
@@ -143,39 +164,36 @@ onMounted(() => {
       </div>
 
       <!-- Right Utility Actions -->
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="flex shrink-0 items-center" :class="isNarrowPhone ? 'gap-1' : 'gap-1.5'">
         <button
           type="button"
           data-testid="workspace-mobile-search-btn"
           :aria-label="isEn ? 'Search Cases' : '搜索公式'"
-          class="cb-btn-ghost flex h-9 w-9 items-center justify-center rounded-xl"
+          class="cb-btn-ghost flex items-center justify-center rounded-xl"
+          :class="isNarrowPhone ? 'h-8 w-8' : 'h-9 w-9'"
           @click="ui.searchOpen = true"
         >
           <Search class="h-4 w-4" />
         </button>
-        <button
-          type="button"
-          data-testid="mobile-theme-toggle"
-          data-sweep-interrupt
+        <PixelThemeToggle
+          test-id="mobile-theme-toggle"
+          :size="isNarrowPhone ? 'sm' : 'md'"
+          :is-dark="settings.themeMode === 'dark'"
           :aria-label="isEn ? 'Switch Theme' : '切换深浅主题'"
-          class="cb-btn-ghost flex h-9 w-9 items-center justify-center rounded-xl"
-          @pointerdown="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
-          @click="toggleTheme"
-        >
-          <Transition name="cb-icon-spin" mode="out-in">
-            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="pointer-events-none h-4 w-4" />
-            <Moon v-else key="moon" class="pointer-events-none h-4 w-4" />
-          </Transition>
-        </button>
+          @warm="(el) => warmLiquidThemeSweep(el)"
+          @toggle="toggleTheme"
+        />
         <button
           type="button"
           :aria-label="isEn ? 'Switch Language' : '切换中英文'"
-          class="cb-btn-ghost flex h-9 min-w-[36px] items-center justify-center rounded-xl px-2 font-mono text-xs font-semibold"
+          class="cb-btn-ghost flex items-center justify-center rounded-xl font-mono text-xs font-semibold"
+          :class="isNarrowPhone ? 'h-8 min-w-[32px] px-1.5' : 'h-9 min-w-[36px] px-2'"
           @click="toggleLocale"
         >
           {{ isEn ? '中' : 'EN' }}
         </button>
         <button
+          v-if="!isNarrowPhone"
           type="button"
           :aria-label="isEn ? 'About' : '关于'"
           class="cb-btn-ghost flex h-9 w-9 items-center justify-center rounded-xl"
@@ -187,14 +205,18 @@ onMounted(() => {
     </div>
 
     <!-- Row 2: Horizontal Scrollable Algorithm Systems with Liquid Glass Slide -->
-    <div class="overflow-x-auto pb-0.5" style="scrollbar-width: none">
+    <div
+      class="cb-hstrip-scroll w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden py-1"
+      style="scrollbar-width: none; -webkit-overflow-scrolling: touch"
+      @scroll.passive="lockHorizontalScroll"
+    >
       <div
         role="radiogroup"
         aria-orientation="horizontal"
         :aria-label="isEn ? 'Algorithm Systems' : '公式体系'"
         data-glass-host=""
         data-testid="mobile-methods-strip"
-        class="inline-flex min-w-full items-center gap-1.5"
+        class="flex w-max min-w-full items-center gap-1.5 px-0.5"
         style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
         <GlassLens
@@ -210,7 +232,8 @@ onMounted(() => {
           type="button"
           role="radio"
           :aria-checked="library.selectedModuleId === mod.id"
-          class="relative inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors"
+          class="relative inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-full border text-xs font-semibold leading-none transition-colors"
+          :class="isNarrowPhone ? 'min-h-[32px] px-3 py-1.5' : 'h-9 px-3.5'"
           :style="
             library.selectedModuleId === mod.id
               ? {
@@ -242,14 +265,19 @@ onMounted(() => {
     </div>
 
     <!-- Row 3: Horizontal Scrollable State Sets with Liquid Glass Slide -->
-    <div v-if="activeModuleSets.length > 1" class="overflow-x-auto pb-0.5" style="scrollbar-width: none">
+    <div
+      v-if="activeModuleSets.length > 1"
+      class="cb-hstrip-scroll w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden py-1"
+      style="scrollbar-width: none; -webkit-overflow-scrolling: touch"
+      @scroll.passive="lockHorizontalScroll"
+    >
       <div
         role="radiogroup"
         aria-orientation="horizontal"
         :aria-label="isEn ? 'State Sets' : '状态集分组'"
         data-glass-host=""
         data-testid="mobile-sets-strip"
-        class="inline-flex min-w-full items-center gap-1.5"
+        class="flex w-max min-w-full items-center gap-1.5 px-0.5"
         style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
         <GlassLens
@@ -265,7 +293,8 @@ onMounted(() => {
           type="button"
           role="radio"
           :aria-checked="library.selectedSetId === s.id"
-          class="relative inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors"
+          class="relative inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-lg border text-[11.5px] font-medium leading-none transition-colors"
+          :class="isNarrowPhone ? 'min-h-[30px] px-2.5 py-1.5' : 'h-8 px-2.5'"
           :style="
             library.selectedSetId === s.id
               ? {

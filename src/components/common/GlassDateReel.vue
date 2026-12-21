@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from '@/i18n'
 import { getLocalDateKey } from '@/core/cubeTimer'
+import { playWheelTickSound, unlockAudioContext } from '@/core/petSoundEngine'
+import { isAndroidNative, triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 
 export interface GlassDateReelPreset {
-  id: 'today' | 'all' | 'yesterday'
+  id: 'all' | 'confirm'
   labelZh: string
   labelEn: string
-  tone: 'orange' | 'crystal' | 'violet'
+  tone: 'orange' | 'crystal'
 }
 
 const props = withDefaults(
@@ -32,6 +34,7 @@ const emit = defineEmits<{
 }>()
 
 const { isEn } = useI18n()
+const { isAndroidTouchMode } = useViewportLayout()
 
 const ROW_H = 34
 const VISIBLE_RADIUS = 3
@@ -77,6 +80,26 @@ let dragVelocity = 0
 let dragMoved = false
 let rafId: number | null = null
 let lastFrameTime = 0
+let lastTickFeedbackAt = 0
+const lastDetentSlot: Record<ColumnKey, number> = {
+  year: Math.round(animPos.value.year),
+  month: Math.round(animPos.value.month),
+  day: Math.round(animPos.value.day)
+}
+
+function maybeTriggerWheelDetent(col: ColumnKey, pos: number, force = false) {
+  const snapped = Math.round(pos)
+  if (!force && snapped === lastDetentSlot[col]) return
+  lastDetentSlot[col] = snapped
+
+  if (!isAndroidNative() && !isAndroidTouchMode.value) return
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  if (now - lastTickFeedbackAt < 26) return
+  lastTickFeedbackAt = now
+
+  void triggerMobileHaptic('light')
+  playWheelTickSound()
+}
 
 interface ColumnConfig {
   key: ColumnKey
@@ -191,6 +214,9 @@ function syncFromDate(d: Date, animate = true) {
   } else {
     wakeAnimation()
   }
+  lastDetentSlot.year = Math.round(nextTargets.year)
+  lastDetentSlot.month = Math.round(nextTargets.month)
+  lastDetentSlot.day = Math.round(nextTargets.day)
 }
 
 watch(
@@ -237,9 +263,11 @@ function stepSpring(now: number) {
       animPos.value[col] = settled
       targetPos.value[col] = settled
       velocity[col] = 0
+      lastDetentSlot[col] = Math.round(settled)
     } else {
       animPos.value[col] = nextX
       velocity[col] = nextV
+      maybeTriggerWheelDetent(col, nextX)
       active = true
     }
   }
@@ -314,6 +342,9 @@ function endDrag(commitInertia: boolean) {
 function onColPointerDown(col: ColumnKey, e: PointerEvent) {
   if (e.button !== 0) return
   e.preventDefault()
+  if (isAndroidNative() || isAndroidTouchMode.value) {
+    unlockAudioContext()
+  }
   cleanupDragListeners()
   draggingCol = col
   activePointerId = e.pointerId
@@ -321,6 +352,7 @@ function onColPointerDown(col: ColumnKey, e: PointerEvent) {
   lastDragY = e.clientY
   lastDragTime = performance.now()
   dragStartPos = animPos.value[col]
+  lastDetentSlot[col] = Math.round(dragStartPos)
   dragVelocity = 0
   dragMoved = false
   velocity[col] = 0
@@ -358,6 +390,7 @@ function onWindowPointerMove(e: PointerEvent) {
   }
   animPos.value[col] = nextPos
   targetPos.value[col] = nextPos
+  maybeTriggerWheelDetent(col, nextPos)
 }
 
 function onWindowPointerUp(e: PointerEvent) {
@@ -373,7 +406,9 @@ function onWindowBlur() {
 function onColWheel(col: ColumnKey, e: WheelEvent) {
   e.preventDefault()
   const step = e.deltaY > 0 ? 1 : -1
-  commitColumnIndex(col, Math.round(targetPos.value[col]) + step, true)
+  const nextIdx = Math.round(targetPos.value[col]) + step
+  maybeTriggerWheelDetent(col, nextIdx)
+  commitColumnIndex(col, nextIdx, true)
 }
 
 function onSlotClick(col: ColumnKey, rawIndex: number) {
@@ -382,37 +417,38 @@ function onSlotClick(col: ColumnKey, rawIndex: number) {
     return
   }
   endDrag(false)
+  maybeTriggerWheelDetent(col, rawIndex)
   commitColumnIndex(col, rawIndex, true)
 }
 
 function onColKeydown(col: ColumnKey, e: KeyboardEvent) {
   if (e.key === 'ArrowUp') {
     e.preventDefault()
-    commitColumnIndex(col, Math.round(targetPos.value[col]) - 1, true)
+    const nextIdx = Math.round(targetPos.value[col]) - 1
+    maybeTriggerWheelDetent(col, nextIdx)
+    commitColumnIndex(col, nextIdx, true)
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
-    commitColumnIndex(col, Math.round(targetPos.value[col]) + 1, true)
+    const nextIdx = Math.round(targetPos.value[col]) + 1
+    maybeTriggerWheelDetent(col, nextIdx)
+    commitColumnIndex(col, nextIdx, true)
   }
 }
 
-function applyPreset(preset: 'today' | 'all' | 'yesterday') {
+function applyPreset(preset: 'all' | 'confirm') {
   endDrag(false)
-  if (preset === 'today') {
-    const now = new Date()
-    syncFromDate(now, true)
-    emit('update:modelValue', now)
-    emit('select-date-filter', getLocalDateKey(now))
-  } else if (preset === 'all') {
+  if (isAndroidNative() || isAndroidTouchMode.value) {
+    void triggerMobileHaptic('light')
+  }
+  if (preset === 'all') {
     const now = new Date()
     syncFromDate(now, true)
     emit('update:modelValue', now)
     emit('select-date-filter', 'all')
+    emit('close')
   } else {
-    const yest = new Date()
-    yest.setDate(yest.getDate() - 1)
-    syncFromDate(yest, true)
-    emit('update:modelValue', yest)
-    emit('select-date-filter', getLocalDateKey(yest))
+    emitCurrentDate(true)
+    emit('close')
   }
 }
 
@@ -431,23 +467,14 @@ const formattedSummary = computed(() => {
   return `${selectedYear.value}年${selectedMonth.value + 1}月${selectedDay.value}日 · ${weekday}`
 })
 
-const todayDateKey = computed(() => getLocalDateKey(new Date()))
-const yesterdayDateKey = computed(() => {
-  const y = new Date()
-  y.setDate(y.getDate() - 1)
-  return getLocalDateKey(y)
-})
-
 const presets: GlassDateReelPreset[] = [
-  { id: 'today', labelZh: '今天', labelEn: 'Today', tone: 'orange' },
   { id: 'all', labelZh: '全部日期', labelEn: 'All Dates', tone: 'crystal' },
-  { id: 'yesterday', labelZh: '昨天', labelEn: 'Yesterday', tone: 'violet' }
+  { id: 'confirm', labelZh: '确定', labelEn: 'Confirm', tone: 'orange' }
 ]
 
-function isPresetActive(id: 'today' | 'all' | 'yesterday'): boolean {
+function isPresetActive(id: 'all' | 'confirm'): boolean {
   if (id === 'all') return props.activeFilter === 'all'
-  if (id === 'today') return props.activeFilter === todayDateKey.value
-  return props.activeFilter === yesterdayDateKey.value
+  return props.activeFilter === currentSelectedDateKey.value
 }
 
 onMounted(() => {
@@ -466,7 +493,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     data-testid="glass-date-reel"
-    class="cb-date-reel-card w-[296px] select-none rounded-2xl p-4"
+    class="cb-date-reel-card w-[296px] max-w-[calc(100vw-24px)] select-none rounded-2xl p-4"
   >
     <!-- 3D Cylindrical Drum Stage (Year · Month · Day) -->
     <div class="cb-date-reel-stage relative mx-auto flex h-[204px] items-center justify-center overflow-hidden">
@@ -514,14 +541,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 3 Tactile Glossy Liquid Glass Quick-Jump Pills (Orange / Crystal / Violet) -->
-    <div class="mt-3 flex items-center justify-center gap-2">
+    <!-- Tactile Glossy Liquid Glass Action Pills (All Dates / Confirm) -->
+    <div class="mt-3 flex items-center justify-center gap-2.5">
       <button
         v-for="p in presets"
         :key="p.id"
         type="button"
         :data-testid="`date-reel-preset-${p.id}`"
-        class="cb-reel-pill relative rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold transition-transform active:scale-95"
+        class="cb-reel-pill relative min-w-[92px] rounded-full px-4 py-1.5 text-[12px] font-semibold transition-transform active:scale-95"
         :class="[`cb-reel-pill--${p.tone}`, isPresetActive(p.id) ? 'is-active' : '']"
         @click="applyPreset(p.id)"
       >

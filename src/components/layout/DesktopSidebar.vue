@@ -10,18 +10,17 @@ import {
   FolderOpen,
   FolderPlus,
   Info,
-  Moon,
   PanelLeftClose,
   Plus,
   Search,
   Settings,
-  Sun,
   Timer,
   Trash2
 } from 'lucide-vue-next'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import GlassLens from '@/components/common/GlassLens.vue'
 import GlassSegmented, { type GlassSegmentedOption } from '@/components/common/GlassSegmented.vue'
+import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -179,7 +178,7 @@ function toggleFolder(folderName: string) {
   }
 }
 
-const glassLensEnabled = computed(() => settings.themeTransitionStyle !== 'classic')
+const glassLensEnabled = computed(() => true)
 
 const activeSidebarModuleKey = computed<string | null>(() => {
   if (route.path !== '/' || library.selectedModuleId == null) return null
@@ -430,22 +429,15 @@ function toggleThemeMode(event?: MouseEvent) {
           {{ isEn ? '中' : 'EN' }}
         </button>
 
-        <button
-          type="button"
-          data-testid="sidebar-theme-toggle"
-          data-sweep-interrupt
+        <PixelThemeToggle
+          test-id="sidebar-theme-toggle"
+          size="sm"
+          :is-dark="settings.themeMode === 'dark'"
           :aria-label="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
-          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           :title="settings.themeMode === 'dark' ? t('nav.toggleLight') : t('nav.toggleDark')"
-          style="color: var(--text-secondary)"
-          @pointerenter="(e) => warmLiquidThemeSweep(e.currentTarget as Element | null)"
-          @click="toggleThemeMode"
-        >
-          <Transition name="cb-icon-spin" mode="out-in">
-            <Sun v-if="settings.themeMode === 'dark'" key="sun" class="pointer-events-none h-3.5 w-3.5" />
-            <Moon v-else key="moon" class="pointer-events-none h-3.5 w-3.5" />
-          </Transition>
-        </button>
+          @warm="(el) => warmLiquidThemeSweep(el)"
+          @toggle="toggleThemeMode"
+        />
 
         <button
           type="button"

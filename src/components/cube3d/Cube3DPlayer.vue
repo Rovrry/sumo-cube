@@ -2,8 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Box,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Crosshair,
+  Lightbulb,
   Lock,
   Pause,
   Play,
@@ -30,6 +33,7 @@ import {
 } from '@/core/cube3dEngine'
 import { drawMaglevCube3D, type MaglevFocusKind } from '@/core/maglevCubeRenderer'
 import GlassLens from '@/components/common/GlassLens.vue'
+import LiquidGlassSlider from '@/components/common/LiquidGlassSlider.vue'
 import { getStageGoalMeta, type CubeStageMask } from '@/core/cubeStageMask'
 import {
   quatApplyScreenTrackballDrag,
@@ -39,6 +43,7 @@ import {
 } from '@/core/quaternion3d'
 import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
+import { useViewportLayout } from '@/utils/mobileEnv'
 import type { Cube3dStageSize, CubeMode } from '@/types/domain'
 
 const props = withDefaults(
@@ -75,6 +80,8 @@ const emit = defineEmits<{
 
 const settings = useSettingStore()
 const { isEn } = useI18n()
+const { isNarrowPhone } = useViewportLayout()
+const crossGuideExpanded = ref(false)
 
 const DEFAULT_YAW = -0.58
 const DEFAULT_PITCH = 0.46
@@ -793,12 +800,13 @@ defineExpose({
 <template>
   <div
     class="cb-surface cb-cube3d-surface overflow-hidden rounded-2xl"
-    :class="mobileNative ? 'flex h-full min-h-0 flex-col' : ''"
+    :class="mobileNative ? (isNarrowPhone ? 'flex flex-col' : 'flex h-full min-h-0 flex-col') : ''"
   >
     <!-- Top Header -->
     <div
       class="flex shrink-0 items-center justify-between gap-2 border-b"
-      :class="mobileNative ? 'flex-nowrap overflow-x-auto px-3 py-2' : 'flex-wrap px-4 py-2.5'"
+      :class="mobileNative ? 'flex-nowrap overflow-x-auto px-2.5 py-2 sm:px-3' : 'flex-wrap px-4 py-2.5'"
+      :style="mobileNative ? { scrollbarWidth: 'none' } : undefined"
     >
       <div v-if="!mobileNative" class="flex min-w-0 items-center gap-2">
         <Box class="h-4 w-4 shrink-0" style="color: var(--accent)" />
@@ -810,12 +818,12 @@ defineExpose({
       <div
         v-if="isSupported3D"
         class="flex items-center gap-1.5"
-        :class="mobileNative ? 'flex-nowrap shrink-0' : 'flex-wrap'"
+        :class="mobileNative ? 'flex-nowrap shrink-0 pr-2' : 'flex-wrap'"
       >
         <button
           type="button"
           data-testid="cube3d-ref-toggle"
-          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
           :style="
             showReferencePlane
               ? { background: 'rgba(16, 185, 129, 0.14)', color: '#059669', borderColor: '#10B981' }
@@ -830,7 +838,7 @@ defineExpose({
         <button
           type="button"
           data-testid="cube3d-lock-view-btn"
-          class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
           :style="
             lockReferenceView
               ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
@@ -841,13 +849,13 @@ defineExpose({
         >
           <Lock v-if="lockReferenceView" class="h-3 w-3" />
           <Unlock v-else class="h-3 w-3" />
-          <span>{{ lockReferenceView ? '已锁定' : '锁定视角' }}</span>
+          <span>{{ lockReferenceView ? (isNarrowPhone ? '已锁' : '已锁定') : isNarrowPhone ? '锁定' : '锁定视角' }}</span>
         </button>
 
         <button
           type="button"
           data-testid="cube3d-reset-ref-btn"
-          class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
           :style="
             isViewDrifted
               ? { background: 'rgba(245, 158, 11, 0.16)', color: '#D97706', borderColor: '#F59E0B' }
@@ -857,13 +865,13 @@ defineExpose({
           @click="resetReferenceView(true)"
         >
           <Crosshair class="h-3 w-3" />
-          <span>复原参考面</span>
+          <span>{{ isNarrowPhone ? '复原' : '复原参考面' }}</span>
         </button>
 
         <button
           type="button"
           data-testid="cube3d-focus-toggle"
-          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
           :style="
             settings.formulaFocusMask
               ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
@@ -879,18 +887,24 @@ defineExpose({
           {{
             isEn
               ? settings.formulaFocusMask
-                ? 'Stage Mask: ON'
-                : 'Full Colors'
+                ? isNarrowPhone
+                  ? 'Mask: ON'
+                  : 'Stage Mask: ON'
+                : 'Full'
               : settings.formulaFocusMask
-                ? '阶段遮罩：开'
-                : '全彩模式'
+                ? isNarrowPhone
+                  ? '遮罩:开'
+                  : '阶段遮罩：开'
+                : isNarrowPhone
+                  ? '全彩'
+                  : '全彩模式'
           }}
         </button>
 
         <button
           type="button"
           data-testid="cube3d-maglev-xray-btn"
-          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
           :style="
             maglevXray
               ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
@@ -899,13 +913,13 @@ defineExpose({
           title="切换实机 UV 磁悬浮外观 / 半透明透视内部球轴与双斥力磁悬浮环"
           @click="maglevXray = !maglevXray; renderCanvas()"
         >
-          {{ maglevXray ? '透视内核：开' : '透视内核' }}
+          {{ maglevXray ? (isNarrowPhone ? '透视:开' : '透视内核：开') : isNarrowPhone ? '透视' : '透视内核' }}
         </button>
 
         <button
           type="button"
           data-testid="cube3d-arrow-toggle"
-          class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
           :style="
             showDirectionArrows
               ? { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
@@ -914,16 +928,16 @@ defineExpose({
           title="在 3D 魔方上显示当前/下一步转动方向箭头"
           @click="showDirectionArrows = !showDirectionArrows; renderCanvas()"
         >
-          方向箭头
+          {{ isNarrowPhone ? '箭头' : '方向箭头' }}
         </button>
 
         <button
           type="button"
-          class="cb-btn-ghost rounded-md px-2 py-0.5 text-[11px]"
+          class="cb-btn-ghost shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px]"
           :title="startFromSolved ? '当前：从完整魔方开始演示公式效果' : '当前：从该状态起步，播放至复原态'"
           @click="toggleStartMode"
         >
-          {{ startFromSolved ? '还原态起步' : '待复原起步' }}
+          {{ startFromSolved ? (isNarrowPhone ? '还原态' : '还原态起步') : isNarrowPhone ? '待复原' : '待复原起步' }}
         </button>
 
         <div
@@ -938,7 +952,6 @@ defineExpose({
           <GlassLens
             :value="settings.cube3dStageSize"
             orientation="horizontal"
-            :disabled="settings.themeTransitionStyle === 'classic'"
           />
           <button
             v-for="sz in [
@@ -976,14 +989,50 @@ defineExpose({
       当前 3D 实时动画引擎支持 2×2 与 3×3 魔方公式演练；四阶（4×4）可使用下方高清动作图谱逐拍对照。
     </div>
 
-    <div v-else :class="mobileNative ? 'flex min-h-0 flex-1 flex-col p-2.5 sm:p-3' : 'p-3.5'">
-      <!-- Beginner LBL Step 1 Orientation Guidance Banner -->
+    <div v-else :class="mobileNative ? (isNarrowPhone ? 'flex flex-col p-2.5' : 'flex min-h-0 flex-1 flex-col p-2.5 sm:p-3') : 'p-3.5'">
+      <!-- Beginner LBL Step 1 Orientation Guidance Banner (Collapsible 1-line pill on narrow phones) -->
       <div
         v-if="crossOnTop || daisyMode"
         data-testid="cube3d-cross-guide-banner"
-        class="mb-2.5 rounded-xl border border-teal-500/35 bg-teal-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-teal-800 dark:text-teal-200"
+        class="mb-2 rounded-xl border border-teal-500/35 bg-teal-500/10 text-teal-800 dark:text-teal-200"
+        :class="isNarrowPhone ? 'px-2.5 py-1.5 text-[11px]' : 'mb-2.5 px-3 py-2 text-[11.5px] leading-relaxed'"
       >
-        <template v-if="crossOnTop">
+        <template v-if="isNarrowPhone">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 text-left font-semibold"
+            @click="crossGuideExpanded = !crossGuideExpanded"
+          >
+            <span class="inline-flex min-w-0 items-center gap-1.5 truncate">
+              <Lightbulb class="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-300" />
+              <span class="truncate">
+                {{
+                  crossOnTop
+                    ? isEn
+                      ? 'Beginner Cross-on-Top View'
+                      : '新手拼十字视角（底色朝上）'
+                    : isEn
+                      ? 'Daisy Method View'
+                      : '小花法视角（免翻魔方）'
+                }}
+              </span>
+            </span>
+            <ChevronUp v-if="crossGuideExpanded" class="h-3.5 w-3.5 shrink-0 opacity-75" />
+            <ChevronDown v-else class="h-3.5 w-3.5 shrink-0 opacity-75" />
+          </button>
+          <p v-if="crossGuideExpanded" class="mt-1.5 leading-relaxed opacity-90">
+            {{
+              crossOnTop
+                ? isEn
+                  ? `Keep ${basePalette.faceLabelsEn.D} on TOP while building the 4 cross edges so you can watch every sticker directly. Once all 4 edges match side centers, flip ${basePalette.faceLabelsEn.D} to the bottom (z2) for Step 2.`
+                  : `拼十字时将目标底色（${basePalette.faceLabelsZh.D}色）放在顶面方便直视观察；4 条棱拼齐并对准侧面中心色后，整体翻到底部（z2）即可进入第 2 步。`
+                : isEn
+                  ? `Hold ${basePalette.faceLabelsEn.U} center on top, gather 4 ${basePalette.faceLabelsEn.D} petals around it, align each petal with its side center, then turn F2 to drop it straight into the bottom cross.`
+                  : `将顶色（${basePalette.faceLabelsZh.U}色）中心朝上，先把 4 瓣${basePalette.faceLabelsZh.D}棱围成小花，逐一对准侧面中心色后做 F2 即可落入底面十字。`
+            }}
+          </p>
+        </template>
+        <template v-else-if="crossOnTop">
           <strong>{{ isEn ? 'Beginner Cross-on-Top View:' : '新手拼十字视角（底色朝上）：' }}</strong>
           {{
             isEn
@@ -1005,7 +1054,7 @@ defineExpose({
       <div
         ref="stageWrapRef"
         class="relative w-full touch-none select-none overflow-hidden rounded-xl border transition-[height] duration-200"
-        :class="mobileNative ? 'min-h-[220px] flex-1' : ''"
+        :class="mobileNative ? (isNarrowPhone ? 'h-[246px] shrink-0' : 'min-h-[220px] flex-1') : ''"
         :style="{
           height: mobileNative ? undefined : `${stageHeight}px`,
           background: mobileNative ? 'color-mix(in srgb, var(--bg-surface-muted) 26%, transparent)' : 'var(--bg-surface-muted)',
@@ -1028,51 +1077,52 @@ defineExpose({
           @dblclick="resetReferenceView(true)"
         />
 
-        <!-- Top-Left Dynamic Active Orientation Legend (Synced with Formula Bottom/Front Color Scheme) -->
+        <!-- Top-Left Dynamic Active Orientation Legend (Compact on narrow phones to avoid colliding with step pill) -->
         <div
           data-testid="cube3d-orientation-legend"
-          class="cb-glass-pill pointer-events-none absolute left-2.5 top-2 flex flex-wrap items-center gap-2 rounded-lg px-2 py-1 text-[10px]"
+          class="cb-glass-pill pointer-events-none absolute left-2 top-2 flex flex-wrap items-center rounded-lg text-[10px]"
+          :class="isNarrowPhone ? 'max-w-[calc(100%-88px)] gap-x-1.5 gap-y-0.5 px-1.5 py-0.5' : 'left-2.5 gap-2 px-2 py-1'"
           style="color: var(--text-secondary)"
         >
           <span class="inline-flex items-center gap-1 font-medium">
             <span
               class="h-2 w-2 rounded-full border border-slate-500/40"
               :style="{ backgroundColor: palette.faceHex.D }"
-            />{{ isEn ? `D ${palette.faceLabelsEn.D}` : `底面 D ${palette.faceLabelsZh.D}` }}
+            />{{ isNarrowPhone ? `D${palette.faceLabelsZh.D}` : isEn ? `D ${palette.faceLabelsEn.D}` : `底面 D ${palette.faceLabelsZh.D}` }}
           </span>
           <span class="inline-flex items-center gap-1 font-medium">
             <span
               class="h-2 w-2 rounded-full border border-slate-500/40"
               :style="{ backgroundColor: palette.faceHex.U }"
-            />{{ isEn ? `U ${palette.faceLabelsEn.U}` : `顶面 U ${palette.faceLabelsZh.U}` }}
+            />{{ isNarrowPhone ? `U${palette.faceLabelsZh.U}` : isEn ? `U ${palette.faceLabelsEn.U}` : `顶面 U ${palette.faceLabelsZh.U}` }}
           </span>
           <span class="inline-flex items-center gap-1 font-medium">
             <span
               class="h-2 w-2 rounded-full border border-slate-500/40"
               :style="{ backgroundColor: palette.faceHex.F }"
-            />{{ isEn ? `F ${palette.faceLabelsEn.F}` : `正面 F ${palette.faceLabelsZh.F}` }}
+            />{{ isNarrowPhone ? `F${palette.faceLabelsZh.F}` : isEn ? `F ${palette.faceLabelsEn.F}` : `正面 F ${palette.faceLabelsZh.F}` }}
           </span>
           <span class="inline-flex items-center gap-1 font-medium">
             <span
               class="h-2 w-2 rounded-full border border-slate-500/40"
               :style="{ backgroundColor: palette.faceHex.R }"
-            />{{ isEn ? `R ${palette.faceLabelsEn.R}` : `右面 R ${palette.faceLabelsZh.R}` }}
+            />{{ isNarrowPhone ? `R${palette.faceLabelsZh.R}` : isEn ? `R ${palette.faceLabelsEn.R}` : `右面 R ${palette.faceLabelsZh.R}` }}
           </span>
         </div>
 
-        <div class="pointer-events-none absolute right-2.5 top-2 flex flex-col items-end gap-1">
+        <div class="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1 sm:right-2.5">
           <div
             class="cb-glass-pill rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold"
             style="color: var(--accent)"
           >
-            <span v-if="activeAnim">执行中：{{ activeAnim.token }}</span>
-            <span v-else-if="moves.length > 0">{{ stepIndex }} / {{ moves.length }} 步</span>
+            <span v-if="activeAnim">{{ isNarrowPhone ? activeAnim.token : `执行中：${activeAnim.token}` }}</span>
+            <span v-else-if="moves.length > 0">{{ stepIndex }} / {{ moves.length }}{{ isNarrowPhone ? '' : ' 步' }}</span>
             <span v-else>就绪</span>
           </div>
           <div
             v-if="effectiveStageMask !== 'full'"
             data-testid="cube3d-stage-scope-pill"
-            class="cb-glass-pill rounded-md px-2 py-0.5 text-[10px] font-medium"
+            class="cb-glass-pill rounded-md px-1.5 py-0.5 text-[10px] font-medium sm:px-2"
             style="color: var(--text-secondary)"
           >
             {{ isEn ? stageGoalMeta.shortEn : stageGoalMeta.shortZh }}
@@ -1093,23 +1143,36 @@ defineExpose({
           v-if="isViewDrifted"
           type="button"
           data-testid="cube3d-reset-ref-banner"
-          class="absolute bottom-2 left-2.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/70 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-600 shadow-sm transition-colors hover:bg-amber-500/25 dark:text-amber-300"
+          class="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/70 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-600 shadow-sm transition-colors hover:bg-amber-500/25 dark:text-amber-300 sm:left-2.5"
           @click="resetReferenceView(true)"
         >
           <Crosshair class="h-3.5 w-3.5" />
-          <span>视角已偏移 · 一键复原参考面</span>
+          <span>{{ isNarrowPhone ? '一键复原参考面' : '视角已偏移 · 一键复原参考面' }}</span>
         </button>
         <div
           v-else
-          class="cb-glass-pill pointer-events-none absolute bottom-2 left-2.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px]"
+          class="cb-glass-pill pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] sm:left-2.5"
           style="color: var(--text-muted)"
         >
           <Lock v-if="lockReferenceView" class="h-3 w-3 text-emerald-500" />
-          <span>{{ lockReferenceView ? '已锁定参考面视角 · 滚轮可缩放' : '已对准参考面 · 支持 360° 全向拖拽 / 双击复原' }}</span>
+          <span>
+            {{
+              isNarrowPhone
+                ? lockReferenceView
+                  ? '已锁定参考面 · 双指缩放'
+                  : '单指 360° 拖动 · 双指缩放'
+                : lockReferenceView
+                  ? '已锁定参考面视角 · 滚轮可缩放'
+                  : '已对准参考面 · 支持 360° 全向拖拽 / 双击复原'
+            }}
+          </span>
         </div>
 
-        <!-- Floating Zoom & Reset Controls -->
-        <div class="cb-glass-pill absolute bottom-2 right-2 flex items-center gap-1 rounded-xl px-1.5 py-1">
+        <!-- Floating Zoom & Reset Controls (Hidden on narrow phones where pinch-to-zoom is native and avoids bottom HUD collisions) -->
+        <div
+          v-if="!isNarrowPhone"
+          class="cb-glass-pill absolute bottom-2 right-2 flex items-center gap-1 rounded-xl px-1.5 py-1"
+        >
           <button
             type="button"
             data-testid="cube3d-zoom-out"
@@ -1146,9 +1209,9 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Playback Controls + Speed -->
-      <div class="mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
+      <!-- Playback Controls -->
+      <div class="mt-2.5 flex shrink-0 items-center justify-between gap-2">
+        <div class="flex w-full items-center gap-1.5" :class="isNarrowPhone ? 'justify-between' : ''">
           <button
             type="button"
             class="cb-btn-ghost flex items-center justify-center rounded-lg"
@@ -1171,8 +1234,8 @@ defineExpose({
           <button
             type="button"
             data-testid="cube3d-play-btn"
-            class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg font-semibold"
-            :class="mobileNative ? 'h-9 px-4 text-xs' : 'px-3.5 py-1.5 text-xs'"
+            class="cb-btn-primary inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold"
+            :class="mobileNative ? 'h-9 flex-1 px-4 text-xs' : 'px-3.5 py-1.5 text-xs'"
             :disabled="moves.length === 0"
             @click="togglePlay"
           >
@@ -1204,93 +1267,58 @@ defineExpose({
           >
             <Repeat class="h-4 w-4" />
           </button>
-        </div>
 
-        <!-- Speed Controls -->
-        <div class="flex items-center gap-1.5">
-          <span class="text-[11px]" style="color: var(--text-muted)">速度</span>
-          <div
-            role="radiogroup"
-            aria-orientation="horizontal"
-            aria-label="3D 播放速度"
-            data-glass-host=""
-            class="flex items-center gap-0.5 rounded-lg border p-0.5"
-            style="background: var(--bg-surface-muted); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
+          <!-- Compact Desktop Zoom Slider inline on wide screens (Android uses pinch-to-zoom) -->
+          <label
+            v-if="!mobileNative"
+            class="ml-auto hidden items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] sm:flex"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
           >
-            <GlassLens
-              :value="SPEED_PRESETS.find((sp) => Math.abs(settings.cube3dSpeed - sp) < 0.05) ?? null"
-              orientation="horizontal"
-              :disabled="settings.themeTransitionStyle === 'classic'"
+            <span class="shrink-0 tabular-nums" style="color: var(--text-muted)">缩放 {{ Math.round(settings.cube3dZoom * 100) }}%</span>
+            <input
+              type="range"
+              min="0.6"
+              max="1.8"
+              step="0.05"
+              :value="settings.cube3dZoom"
+              class="h-1.5 w-24 cursor-pointer accent-current"
+              style="color: var(--accent)"
+              @input="settings.setCube3dZoom(Number(($event.target as HTMLInputElement).value))"
             />
-            <button
-              v-for="sp in SPEED_PRESETS"
-              :key="sp"
-              :data-testid="`cube3d-speed-${sp}`"
-              type="button"
-              role="radio"
-              :aria-checked="Math.abs(settings.cube3dSpeed - sp) < 0.05"
-              class="relative cursor-pointer select-none rounded px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors"
-              :style="
-                Math.abs(settings.cube3dSpeed - sp) < 0.05
-                  ? { color: 'var(--accent)', fontWeight: 600 }
-                  : { color: 'var(--text-secondary)' }
-              "
-              @click="settings.setCube3dSpeed(sp)"
-            >
-              <span
-                v-if="Math.abs(settings.cube3dSpeed - sp) < 0.05"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded"
-              />
-              <span class="relative z-20">{{ sp }}x</span>
-            </button>
-          </div>
+          </label>
         </div>
       </div>
 
-      <!-- Fine Sliders Row (Speed + Zoom, desktop only; Android uses pinch-to-zoom + speed pills) -->
-      <div
-        v-if="!mobileNative"
-        class="mt-2.5 grid grid-cols-2 gap-3 rounded-lg border px-3 py-2 text-[11px]"
-        style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
-      >
-        <label class="flex items-center gap-2">
-          <span class="shrink-0" style="color: var(--text-muted)">播速 {{ settings.cube3dSpeed.toFixed(2) }}x</span>
-          <input
-            type="range"
-            min="0.25"
-            max="2.5"
-            step="0.05"
-            :value="settings.cube3dSpeed"
-            class="h-1.5 w-full cursor-pointer accent-current"
-            style="color: var(--accent)"
-            @input="settings.setCube3dSpeed(Number(($event.target as HTMLInputElement).value))"
-          />
-        </label>
-        <label class="flex items-center gap-2">
-          <span class="shrink-0" style="color: var(--text-muted)">缩放 {{ Math.round(settings.cube3dZoom * 100) }}%</span>
-          <input
-            type="range"
-            min="0.6"
-            max="1.8"
-            step="0.05"
-            :value="settings.cube3dZoom"
-            class="h-1.5 w-full cursor-pointer accent-current"
-            style="color: var(--accent)"
-            @input="settings.setCube3dZoom(Number(($event.target as HTMLInputElement).value))"
-          />
-        </label>
+      <!-- Liquid Glass Magnifying Speed Slider (Synced on Android & Linux Desktop) -->
+      <div class="mt-2.5">
+        <LiquidGlassSlider
+          :model-value="settings.cube3dSpeed"
+          :min="0.25"
+          :max="2.5"
+          :step="0.05"
+          :label="isEn ? 'Playback Speed' : '演示速度'"
+          unit="x"
+          :decimals="2"
+          :presets="SPEED_PRESETS"
+          preset-test-id-prefix="cube3d-speed-"
+          :compact="isNarrowPhone"
+          @update:model-value="settings.setCube3dSpeed($event)"
+        />
       </div>
 
       <!-- Interactive Step Timeline -->
-      <div v-if="moves.length > 0" class="mt-2.5 flex flex-wrap gap-1">
+      <div
+        v-if="moves.length > 0"
+        class="mt-2.5 flex gap-1"
+        :class="isNarrowPhone ? 'flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap'"
+        :style="isNarrowPhone ? { scrollbarWidth: 'none' } : undefined"
+      >
         <button
           v-for="(mv, idx) in moves"
           :key="`${mv}-${idx}`"
           type="button"
           data-testid="cube3d-step-chip"
-          class="rounded-md border px-2 py-0.5 font-mono text-xs font-semibold transition-all"
+          class="shrink-0 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold transition-all"
           :style="
             (activeAnim && activeAnim.direction === 1 && stepIndex === idx) ||
             (!activeAnim && stepIndex === idx + 1)

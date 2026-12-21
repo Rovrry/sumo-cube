@@ -168,8 +168,29 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('canvas[data-testid="cube3d-canvas"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-testid="cube3d-step-chip"]').length).toBe(4)
 
+    expect(wrapper.find('[data-testid="liquid-glass-slider"]').exists()).toBe(true)
     await wrapper.find('button[data-testid="cube3d-speed-0.5"]').trigger('click')
     expect(settings.cube3dSpeed).toBe(0.5)
+
+    // Verify dragging the liquid glass slider activates the crystal glass morph state and updates speed
+    const sliderTrack = wrapper.find('[data-testid="liquid-glass-slider-track"]')
+    vi.spyOn(sliderTrack.element, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 240,
+      bottom: 40,
+      width: 240,
+      height: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    })
+    await sliderTrack.trigger('pointerdown', { button: 0, clientX: 180, pointerId: 1 })
+    expect(sliderTrack.attributes('data-dragging')).toBe('true')
+    expect(settings.cube3dSpeed).toBeGreaterThan(1.5)
+    window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientX: 180 }))
+    await flushPromises()
+    expect(sliderTrack.attributes('data-dragging')).toBe('false')
 
     const initialZoom = settings.cube3dZoom
     await wrapper.find('button[data-testid="cube3d-zoom-in"]').trigger('click')
@@ -552,8 +573,32 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.find('[data-testid="glass-edge-effect-accent"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="glass-edge-effect-wca"]').exists()).toBe(true)
     expect(settingsWrapper.text()).toContain('强调色')
-    expect(settingsWrapper.text()).toContain('极简黑白 Mono')
-    expect(settingsWrapper.text()).toContain('钴蓝 Cobalt')
+    expect(settingsWrapper.find('[data-testid="liquid-hue-slider"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="accent-mono-toggle"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="liquid-hue-readout"]').text()).toContain('211°')
+    expect(settingsWrapper.find('[data-testid="theme-transition-style-wave"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="theme-transition-style-band"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="theme-transition-style-classic"]').exists()).toBe(false)
+
+    // Dragging the 360° liquid hue slider switches to custom accent hue live
+    const hueTrack = settingsWrapper.find('[data-testid="liquid-hue-slider-track"]')
+    vi.spyOn(hueTrack.element, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 360,
+      bottom: 72,
+      width: 360,
+      height: 72,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    })
+    await hueTrack.trigger('pointerdown', { button: 0, clientX: 290, pointerId: 1 })
+    await flushPromises()
+    expect(useSettingStore().accentTheme).toBe('custom')
+    expect(useSettingStore().accentHue).toBeGreaterThan(260)
+    window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientX: 290 }))
+    await flushPromises()
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
@@ -591,17 +636,48 @@ describe('UI component smoke tests', () => {
     expect(settingsStore.locale).toBe('zh-CN')
     expect(settingsWrapper.text()).toContain('设置、主题与数据管理')
 
-    // Typography & Font Adjustment controls
+    // Typography & Font Adjustment controls (Unified LiquidGlassSlider with vertical-scroll touch protection)
     expect(settingsWrapper.find('[data-testid="typography-settings"]').exists()).toBe(true)
-    const uiSlider = settingsWrapper.find('input[data-testid="font-ui-slider"]')
-    await uiSlider.setValue('19')
-    expect(settingsStore.uiFontSize).toBe(19)
-    expect(document.documentElement.style.fontSize).toBe('19px')
+    const uiSliderCard = settingsWrapper.find('[data-testid="font-ui-slider"]')
+    expect(uiSliderCard.exists()).toBe(true)
+    await settingsWrapper.find('button[data-testid="font-ui-preset-18"]').trigger('click')
+    expect(settingsStore.uiFontSize).toBe(18)
+    expect(document.documentElement.style.fontSize).toBe('18px')
 
-    const formulaSlider = settingsWrapper.find('input[data-testid="font-formula-slider"]')
-    await formulaSlider.setValue('26')
-    expect(settingsStore.formulaFontSize).toBe(26)
-    expect(document.documentElement.style.getPropertyValue('--cb-formula-font-size')).toBe('26px')
+    const formulaSliderCard = settingsWrapper.find('[data-testid="font-formula-slider"]')
+    expect(formulaSliderCard.exists()).toBe(true)
+    await settingsWrapper.find('button[data-testid="font-formula-preset-28"]').trigger('click')
+    expect(settingsStore.formulaFontSize).toBe(28)
+    expect(document.documentElement.style.getPropertyValue('--cb-formula-font-size')).toBe('28px')
+
+    // Scroll-safe touch guard: vertical swipe over font LiquidGlassSlider must NOT mutate font size
+    const uiTrack = uiSliderCard.find('[data-testid="liquid-glass-slider-track"]')
+    vi.spyOn(uiTrack.element, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 240,
+      bottom: 40,
+      width: 240,
+      height: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    })
+    await uiTrack.trigger('pointerdown', { button: 0, pointerType: 'touch', clientX: 60, clientY: 200, pointerId: 3 })
+    window.dispatchEvent(Object.assign(new MouseEvent('pointermove', { clientX: 62, clientY: 250 }), { pointerType: 'touch', pointerId: 3 }))
+    window.dispatchEvent(Object.assign(new MouseEvent('pointerup', { clientX: 62, clientY: 250 }), { pointerType: 'touch', pointerId: 3 }))
+    await flushPromises()
+    expect(settingsStore.uiFontSize).toBe(18)
+
+    // Deferred commit: dragging UI font slider updates readout live WITHOUT mutating root fontSize mid-drag; commits cleanly on release
+    await uiTrack.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 40, clientY: 20, pointerId: 4 })
+    await flushPromises()
+    expect(settingsStore.uiFontSize).toBe(18)
+    expect(document.documentElement.style.fontSize).toBe('18px')
+    window.dispatchEvent(Object.assign(new MouseEvent('pointerup', { clientX: 40, clientY: 20 }), { pointerType: 'mouse', pointerId: 4 }))
+    await flushPromises()
+    expect(settingsStore.uiFontSize).toBeLessThan(18)
+    expect(document.documentElement.style.fontSize).toBe(`${settingsStore.uiFontSize}px`)
 
     await settingsWrapper.find('button[data-testid="font-family-serif"]').trigger('click')
     expect(settingsStore.fontFamilyPreset).toBe('serif')
@@ -661,14 +737,20 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="date-reel-summary"]').text()).toBe(summaryAfterClick)
 
-    await wrapper.find('[data-testid="date-reel-preset-yesterday"]').trigger('click')
+    expect(wrapper.find('[data-testid="date-reel-preset-today"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="date-reel-preset-yesterday"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="date-reel-preset-confirm"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="date-reel-preset-confirm"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-date-filter"]').attributes('data-value')).not.toBe('all')
+    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="timer-date-header"]').trigger('click')
+    await flushPromises()
     await wrapper.find('[data-testid="date-reel-preset-all"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-date-filter"]').attributes('data-value')).toBe('all')
-    await wrapper.find('[data-testid="timer-date-header"]').trigger('click')
-    await flushPromises()
     expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
 
     // History panel date filter button also opens the exact same 3D Liquid Glass Date Reel
@@ -687,6 +769,40 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="stats-timeline-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="stats-per-mode-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="stats-demo-toggle"]').exists()).toBe(false)
+
+    // Verify Android/mobile fanned 3.5" floppy KPI deck stacks 3 cards and cycles/brings cards to front on tap
+    const origWidth = window.innerWidth
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      expect(wrapper.find('[data-testid="stats-kpi-card-total"]').attributes('data-slot')).toBe('0')
+      expect(wrapper.find('[data-testid="stats-kpi-card-best"]').attributes('data-slot')).toBe('1')
+      expect(wrapper.find('[data-testid="stats-kpi-card-mean"]').attributes('data-slot')).toBe('2')
+
+      // Tapping a peeking rear card brings it cleanly to slot 0
+      await wrapper.find('[data-testid="stats-kpi-card-best"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="stats-kpi-card-best"]').attributes('data-slot')).toBe('0')
+      expect(wrapper.find('[data-testid="stats-kpi-card-mean"]').attributes('data-slot')).toBe('1')
+      expect(wrapper.find('[data-testid="stats-kpi-card-total"]').attributes('data-slot')).toBe('2')
+
+      // Tapping the front card peels it downward and cycles it to the rear slot
+      vi.useFakeTimers()
+      try {
+        await wrapper.find('[data-testid="stats-kpi-card-best"]').trigger('click')
+        vi.advanceTimersByTime(220)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="stats-kpi-card-mean"]').attributes('data-slot')).toBe('0')
+        expect(wrapper.find('[data-testid="stats-kpi-card-best"]').attributes('data-slot')).toBe('2')
+      } finally {
+        vi.useRealTimers()
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origWidth })
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+    }
     await wrapper.find('[data-testid="timer-tab-timer"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-pad"]').exists()).toBe(true)
@@ -927,6 +1043,27 @@ describe('UI component smoke tests', () => {
     expect(smartStore.smartCubeBestMs).toBeGreaterThan(0)
     expect(celebration.activeCelebration?.source).toBe('smart-cube')
     expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(true)
+    expect(overlayWrapper.find('[data-testid="record-confetti-canvas"]').exists()).toBe(false)
+
+    // PB secondary card stays open indefinitely until manually dismissed (never auto-dismisses)
+    vi.useFakeTimers()
+    try {
+      celebration.triggerRecordCelebration({
+        source: 'timer',
+        kind: 'pb',
+        cubeMode: '3x3',
+        title: '3x3 Single Record!',
+        subtitle: 'New PB',
+        timeText: '7.42s'
+      })
+      await flushPromises()
+      vi.advanceTimersByTime(15000)
+      await flushPromises()
+      expect(celebration.activeCelebration).not.toBeNull()
+      expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
 
     // Clicking dismiss closes the banner cleanly
     await overlayWrapper.find('button[data-testid="record-celebration-dismiss"]').trigger('click')

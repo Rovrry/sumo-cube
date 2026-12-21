@@ -37,7 +37,9 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import GlassDateReel from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import OdometerNumber from '@/components/common/OdometerNumber.vue'
+import TimerChargeCapsule from '@/components/timer/TimerChargeCapsule.vue'
 import TimerStatsDashboard from '@/components/timer/TimerStatsDashboard.vue'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
@@ -56,7 +58,7 @@ const celebration = useCelebrationStore()
 const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
-const { isAndroidTouchMode } = useViewportLayout()
+const { isAndroidTouchMode, isNarrowPhone } = useViewportLayout()
 
 const activeTimerTab = ref<'timer' | 'stats'>('timer')
 const activeMode = ref<CubeMode>(modeStore.currentMode)
@@ -70,9 +72,10 @@ const activeDateReel = ref<'header' | 'history' | null>(null)
 const historyReelOpenUp = ref(false)
 const headerReelWrapRef = ref<HTMLElement | null>(null)
 const historyReelWrapRef = ref<HTMLElement | null>(null)
+const timerWaterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
 const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
 const selectedSolveKey = ref<string | null>(null)
-const glassEnabled = computed(() => settings.themeTransitionStyle !== 'classic')
+const glassEnabled = computed(() => true)
 
 const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
@@ -294,6 +297,7 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
   timerState.value = 'idle'
   lastStopTimestamp = performance.now()
   nowDate.value = new Date()
+  timerWaterGlassRef.value?.triggerRipple(0.5, 0.5, 0.95, 4.4)
 
   const solutionStr = (capturedSolution ?? liveSmartMoves.value.join(' ')).trim()
   liveSmartMoves.value = []
@@ -423,6 +427,7 @@ function beginTriggerDown(source: 'key' | 'mouse') {
       holdProgress.value = 100
       timerState.value = 'ready'
       void triggerMobileHaptic('medium')
+      timerWaterGlassRef.value?.triggerRipple(0.5, 0.58, 1.05, 4.6)
     }
   }, HOLD_THRESHOLD_MS)
 }
@@ -515,23 +520,43 @@ function handleWindowKeyUp(e: KeyboardEvent) {
 }
 
 function handlePadPointerDown(e: PointerEvent) {
+  if (e.button === 0 || e.pointerType !== 'mouse') {
+    timerWaterGlassRef.value?.handleTrail(e.clientX, e.clientY, true, false)
+  }
   if (!settings.timerMouseEnabled || isRecordingKey.value) return
   if (e.button !== 0) return
   e.preventDefault()
   beginTriggerDown('mouse')
 }
 
+function handlePadPointerMove(e: PointerEvent) {
+  const isMouseHover = e.pointerType === 'mouse' && e.buttons === 0
+  timerWaterGlassRef.value?.handleTrail(e.clientX, e.clientY, false, isMouseHover)
+}
+
+function handlePadTouchMove(e: TouchEvent) {
+  if (e.touches.length === 0) return
+  const t = e.touches[0]
+  timerWaterGlassRef.value?.handleTrail(t.clientX, t.clientY, false, false)
+}
+
 function handlePadPointerUp(e: PointerEvent) {
+  timerWaterGlassRef.value?.resetTrail()
   if (!settings.timerMouseEnabled || isRecordingKey.value) return
   if (e.button !== 0) return
   finishTriggerUp('mouse')
 }
 
 function handlePadPointerCancel() {
+  timerWaterGlassRef.value?.resetTrail()
   if (activeHoldSource === 'mouse' && timerState.value === 'holding') {
     clearHoldTimer()
     timerState.value = 'idle'
   }
+}
+
+function handlePadPointerLeave() {
+  timerWaterGlassRef.value?.resetTrail()
 }
 
 async function setSolvePenalty(solve: SolveRecord, penalty: SolvePenalty) {
@@ -643,25 +668,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="cb-scroll flex h-full flex-1 overflow-y-auto p-3.5 sm:p-5 lg:overflow-hidden lg:p-6">
+  <div
+    class="cb-scroll flex h-full flex-1 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:p-6"
+    :class="isNarrowPhone ? 'px-3 pb-24 pt-2.5' : 'p-3.5 sm:p-5'"
+  >
     <div
-      class="mx-auto grid h-full w-full max-w-6xl min-h-0 gap-5"
-      :class="activeTimerTab === 'timer' ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1'"
+      class="mx-auto grid h-auto w-full max-w-6xl content-start lg:h-full lg:min-h-0 lg:content-stretch"
+      :class="[
+        activeTimerTab === 'timer' ? 'grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-[minmax(0,1fr)]',
+        isNarrowPhone ? 'gap-3' : 'gap-5'
+      ]"
     >
       <!-- Left Column: Training Stage OR Full-Width Analytics Dashboard -->
-      <div class="flex min-h-0 flex-col gap-4">
+      <div class="flex min-w-0 flex-col lg:min-h-0" :class="isNarrowPhone ? 'gap-2.5' : 'gap-4'">
         <!-- Header Bar with Prominent Year-Month-Day -->
-        <div class="relative z-30 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
+        <div class="relative z-[70] flex flex-wrap items-center justify-between" :class="isNarrowPhone ? 'gap-2' : 'gap-3'">
+          <div class="flex items-center" :class="isNarrowPhone ? 'gap-2' : 'gap-3'">
             <div
-              class="cb-glass-chip flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              class="cb-glass-chip flex shrink-0 items-center justify-center rounded-xl"
+              :class="isNarrowPhone ? 'h-8 w-8' : 'h-10 w-10'"
               style="color: var(--accent)"
             >
-              <Timer class="h-5 w-5" />
+              <Timer :class="isNarrowPhone ? 'h-4 w-4' : 'h-5 w-5'" />
             </div>
             <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h1 class="text-lg font-bold leading-tight" style="color: var(--text-primary)">{{ t('timer.title') }}</h1>
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 class="font-bold leading-tight" :class="isNarrowPhone ? 'text-base' : 'text-lg'" style="color: var(--text-primary)">{{ t('timer.title') }}</h1>
                 <div ref="headerReelWrapRef" class="relative z-50 inline-flex">
                   <span data-glass-host="" class="inline-flex">
                     <button
@@ -690,7 +722,15 @@ onBeforeUnmount(() => {
                   </span>
 
                   <Transition name="cb-modal">
-                    <div v-if="activeDateReel === 'header'" class="absolute left-0 top-full z-50 mt-2">
+                    <div
+                      v-if="activeDateReel === 'header'"
+                      :class="
+                        isNarrowPhone
+                          ? 'fixed inset-0 z-[80] flex items-center justify-center bg-black/32 px-4'
+                          : 'absolute left-0 top-full z-[80] mt-2'
+                      "
+                      @click.self="activeDateReel = null"
+                    >
                       <GlassDateReel
                         :model-value="reelDate"
                         :active-filter="selectedDateFilter"
@@ -721,14 +761,14 @@ onBeforeUnmount(() => {
                   <span>{{ t('timer.smartLinked') }}{{ liveSmartMoves.length ? ` · ${liveSmartMoves.length}` : '' }}</span>
                 </button>
               </div>
-              <p class="mt-0.5 text-xs" style="color: var(--text-muted)">
+              <p v-if="!isNarrowPhone" class="mt-0.5 text-xs" style="color: var(--text-muted)">
                 {{ t('timer.subtitle') }}
               </p>
             </div>
           </div>
 
           <!-- Top Right Controls: Timer / Stats Tab Switcher + Cube Mode Selector -->
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2" :class="isNarrowPhone ? 'w-full' : ''">
             <!-- Timer vs Analytics Dashboard Liquid Glass Switcher -->
             <div
               role="radiogroup"
@@ -802,7 +842,8 @@ onBeforeUnmount(() => {
                 type="button"
                 role="radio"
                 :aria-checked="activeMode === m"
-                class="relative cursor-pointer select-none rounded-[7px] px-3 py-1 text-xs font-medium transition-colors"
+                class="relative cursor-pointer select-none rounded-[7px] py-1 text-xs font-medium transition-colors"
+                :class="isNarrowPhone ? 'px-2.5' : 'px-3'"
                 :style="activeMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
                 @click="switchTimerMode(m)"
               >
@@ -812,7 +853,7 @@ onBeforeUnmount(() => {
                   data-glass-highlight=""
                   class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
                 />
-                <span class="relative z-20">{{ isEn ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}</span>
+                <span class="relative z-20">{{ isEn || isNarrowPhone ? MODE_SHORT_LABELS[m] : MODE_LABELS[m] }}</span>
               </button>
             </div>
           </div>
@@ -827,10 +868,10 @@ onBeforeUnmount(() => {
 
         <template v-else>
         <!-- Liquid Glass Scramble Card -->
-        <section class="cb-glass-panel rounded-xl px-4 py-3.5">
+        <section class="cb-glass-panel rounded-xl" :class="isNarrowPhone ? 'px-3 py-2.5' : 'px-4 py-3.5'">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted)">
-              {{ t('timer.scrambleLabel') }} ({{ isEn ? MODE_SHORT_LABELS[activeMode] : MODE_LABELS[activeMode] }})
+              {{ t('timer.scrambleLabel') }} ({{ isEn || isNarrowPhone ? MODE_SHORT_LABELS[activeMode] : MODE_LABELS[activeMode] }})
             </span>
             <div class="flex items-center gap-1.5">
               <button
@@ -855,7 +896,8 @@ onBeforeUnmount(() => {
           </div>
           <p
             data-testid="timer-scramble"
-            class="mt-2 select-all break-words text-center font-mono text-lg font-semibold leading-relaxed tracking-wider xl:text-xl"
+            class="mt-2 select-all break-words text-center font-mono font-semibold leading-relaxed tracking-wider"
+            :class="isNarrowPhone ? 'text-[15px]' : 'text-lg xl:text-xl'"
             style="color: var(--text-primary)"
           >
             {{ scramble }}
@@ -867,16 +909,34 @@ onBeforeUnmount(() => {
           data-testid="timer-pad"
           data-glass-host=""
           :data-state="timerState"
-          class="cb-glass-stage flex flex-1 touch-none select-none flex-col items-center justify-center rounded-2xl px-4 py-8 sm:px-8 sm:py-10"
+          class="cb-glass-stage flex touch-none select-none flex-col items-center justify-center rounded-2xl lg:flex-1"
           :class="[
-            isAndroidTouchMode ? 'min-h-[300px] sm:min-h-[340px]' : 'min-h-[240px] sm:min-h-[260px]',
+            isNarrowPhone
+              ? 'min-h-[250px] px-3 py-6'
+              : isAndroidTouchMode
+                ? 'min-h-[300px] px-4 py-8 sm:min-h-[340px] sm:px-8 sm:py-10'
+                : 'min-h-[240px] px-4 py-8 sm:min-h-[260px] sm:px-8 sm:py-10',
             settings.timerMouseEnabled ? 'cursor-pointer' : 'cursor-default',
             pbFlashActive && timerState === 'idle' ? 'cb-pb-glow' : ''
           ]"
           @pointerdown="handlePadPointerDown"
+          @pointermove="handlePadPointerMove"
           @pointerup="handlePadPointerUp"
           @pointercancel="handlePadPointerCancel"
+          @pointerleave="handlePadPointerLeave"
+          @touchmove.passive="handlePadTouchMove"
+          @touchend="handlePadPointerLeave"
         >
+          <!-- Real-Time Shallow-Water Ripple Glass Layer (Synced across Android & Linux Desktop) -->
+          <div class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[16px]">
+            <ModalWaterGlass
+              ref="timerWaterGlassRef"
+              :ambient-only="true"
+              :is-dark="settings.themeMode === 'dark'"
+              :accent-key="settings.accentTheme"
+            />
+          </div>
+
           <!-- Optical Edge Rim Layer (Transparent Center, Synced with Global clean / accent / wca Presets) -->
           <span
             v-if="glassEnabled"
@@ -911,73 +971,32 @@ onBeforeUnmount(() => {
             {{ displayText }}
           </div>
 
-          <!-- 0 -> 1.0s Hold Charge Progress Bar -->
-          <div
-            v-if="timerState === 'holding' || timerState === 'ready'"
-            data-testid="timer-hold-progress"
-            class="relative z-10 mt-4 w-56 max-w-full"
-          >
-            <div
-              class="h-2 w-full overflow-hidden rounded-full"
-              :class="timerState === 'holding' && holdProgress >= 75 ? 'cb-timer-tremble' : ''"
-              style="background: color-mix(in srgb, var(--border-strong) 55%, transparent)"
-            >
-              <div
-                class="h-full rounded-full transition-[width,background-color] duration-75"
-                :style="{
-                  width: `${timerState === 'ready' ? 100 : holdProgress}%`,
-                  backgroundColor: timerState === 'ready' ? '#10B981' : '#F59E0B',
-                  boxShadow: timerState === 'ready' ? '0 0 12px rgba(16, 185, 129, 0.65)' : '0 0 8px rgba(245, 158, 11, 0.45)'
-                }"
-              />
-            </div>
-          </div>
-
-          <p class="relative z-10 mt-4 text-center text-xs font-medium" style="color: var(--text-muted)">
-            <template v-if="timerState === 'running'">
-              {{
-                isAndroidTouchMode
+          <!-- Organic Elastic-Bulge Peristaltic Hold Charge Capsule (Synced across Android & Linux Desktop) -->
+          <TimerChargeCapsule
+            :state="timerState"
+            :progress="holdProgress"
+            :start-mode="settings.timerStartMode"
+            :abort-flash="holdAbortFlash"
+            :is-dark="settings.themeMode === 'dark'"
+            :is-en="isEn"
+            :hint-text="
+              settings.timerStartMode === 'hold'
+                ? isAndroidTouchMode
                   ? isEn
-                    ? 'Timing · Tap anywhere here to stop'
-                    : '计时中 · 轻触此处任意位置停止'
+                    ? 'Hold 1.0s to charge'
+                    : '长按此处 1.0s 蓄力起表'
                   : isEn
-                    ? `Timing · Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to stop (Esc to cancel)`
-                    : `计时中 · 再按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}停止（Esc 取消）`
-              }}
-            </template>
-            <template v-else-if="timerState === 'holding'">
-              {{
-                isEn
-                  ? `Holding ${(holdProgress / 100).toFixed(1)}s / 1.0s... wait for green then release`
-                  : `长按蓄力中 ${(holdProgress / 100).toFixed(1)}s / 1.0s，变绿后松手起表...`
-              }}
-            </template>
-            <template v-else-if="timerState === 'ready'">
-              {{ isEn ? 'Ready (1.0s)! Release to start' : '蓄力完成（1.0s）！松手立即开始计时' }}
-            </template>
-            <template v-else-if="settings.timerStartMode === 'hold'">
-              {{
-                isAndroidTouchMode
+                    ? `Hold ${triggerKeyLabel} / click 1.0s`
+                    : `长按「${triggerKeyLabel}」或此处 1.0s`
+                : isAndroidTouchMode
                   ? isEn
-                    ? 'Hold here for 1.0s until green, release to start'
-                    : '按住此处 1.0 秒变绿并震动，松手开始计时'
+                    ? 'Tap to start / stop'
+                    : '轻触此处立即起停'
                   : isEn
-                    ? `Hold "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or press here' : ''} for 1.0s until green, release to start`
-                    : `长按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或按住此处' : ''} 1.0 秒变绿，松手开始计时`
-              }}
-            </template>
-            <template v-else>
-              {{
-                isAndroidTouchMode
-                  ? isEn
-                    ? 'Tap here to start / stop'
-                    : '轻触此处立即开始 / 停止计时'
-                  : isEn
-                    ? `Press "${triggerKeyLabel}"${settings.timerMouseEnabled ? ' or click here' : ''} to start / stop`
-                    : `按「${triggerKeyLabel}」${settings.timerMouseEnabled ? '或点击此处' : ''}立即开始 / 停止计时`
-              }}
-            </template>
-          </p>
+                    ? `Press ${triggerKeyLabel} / click`
+                    : `按「${triggerKeyLabel}」或点击起停`
+            "
+          />
 
           <!-- Latest Solve Quick Penalty Bar (Liquid Glass Segmented Pill) -->
           <div
@@ -1186,7 +1205,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Right Column: Liquid Glass WCA Stats + Full-Height Dated Solve History -->
-      <aside v-if="activeTimerTab === 'timer'" class="flex min-h-0 flex-col gap-4">
+      <aside v-if="activeTimerTab === 'timer'" class="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:gap-4">
         <!-- 2x2 Liquid Glass Stats Grid (with Odometer Rolling Digits) -->
         <section class="grid grid-cols-2 gap-2.5">
           <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
@@ -1218,7 +1237,7 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- Liquid Glass Solve History with Year-Month-Day Timestamps & Sliding GlassLens Selection -->
-        <section class="cb-glass-panel flex min-h-0 flex-1 flex-col rounded-xl p-4">
+        <section class="cb-glass-panel flex min-w-0 flex-col rounded-xl p-4 lg:min-h-0 lg:flex-1">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-sm font-semibold">{{ t('timer.history') }} ({{ filteredSolves.length }})</h2>
             <button
@@ -1265,8 +1284,12 @@ onBeforeUnmount(() => {
             <Transition name="cb-modal">
               <div
                 v-if="activeDateReel === 'history'"
-                class="absolute right-0 z-50"
-                :class="historyReelOpenUp ? 'bottom-full mb-2' : 'top-full mt-2'"
+                :class="
+                  isNarrowPhone
+                    ? 'fixed inset-0 z-[80] flex items-center justify-center bg-black/32 px-4'
+                    : ['absolute right-0 z-[80]', historyReelOpenUp ? 'bottom-full mb-2' : 'top-full mt-2']
+                "
+                @click.self="activeDateReel = null"
               >
                 <GlassDateReel
                   :model-value="reelDate"
@@ -1292,32 +1315,37 @@ onBeforeUnmount(() => {
 
           <div
             v-else
-            role="radiogroup"
-            aria-orientation="vertical"
-            :aria-label="t('timer.history')"
-            data-glass-host=""
-            class="cb-scroll mt-3 flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-1 py-1"
+            class="cb-scroll mt-3 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-1 py-1"
           >
-            <GlassLens
-              :value="activeSolveKey"
-              orientation="vertical"
-              :disabled="!glassEnabled"
-            />
             <div
-              v-for="(s, idx) in filteredSolves"
-              :key="s.id ?? s.createdAt"
-              role="radio"
-              :aria-checked="activeSolveKey === solveRowKey(s)"
-              data-testid="timer-solve-row"
-              class="cb-glass-panel relative cursor-pointer select-none rounded-lg px-3 py-2 text-xs"
-              @click="selectedSolveKey = solveRowKey(s)"
+              role="radiogroup"
+              aria-orientation="vertical"
+              :aria-label="t('timer.history')"
+              data-glass-host=""
+              class="relative space-y-2"
             >
-              <span
-                v-if="activeSolveKey === solveRowKey(s)"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-lg"
+              <GlassLens
+                :value="activeSolveKey"
+                orientation="grid"
+                :layout-key="filteredSolves.length"
+                :touch-hold-ms="280"
+                :disabled="!glassEnabled"
               />
+              <div
+                v-for="(s, idx) in filteredSolves"
+                :key="s.id ?? s.createdAt"
+                role="radio"
+                :aria-checked="activeSolveKey === solveRowKey(s)"
+                data-testid="timer-solve-row"
+                class="cb-glass-panel relative min-w-0 cursor-pointer select-none overflow-hidden rounded-lg px-3 py-2 text-xs"
+                @click="selectedSolveKey = solveRowKey(s)"
+              >
+                <span
+                  v-if="activeSolveKey === solveRowKey(s)"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-lg"
+                />
               <div class="relative z-20 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
@@ -1388,6 +1416,7 @@ onBeforeUnmount(() => {
               >
                 解法：{{ s.solution }}
               </p>
+              </div>
             </div>
           </div>
         </section>

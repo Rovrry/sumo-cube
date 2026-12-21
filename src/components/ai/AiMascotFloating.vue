@@ -48,7 +48,7 @@ const { isEn } = useI18n()
 const mascot = useAiMascotStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
-const { isAndroidTouchMode } = useViewportLayout()
+const { isAndroidTouchMode, isNarrowPhone } = useViewportLayout()
 
 const PET_SCALE_PRESETS = [
   { labelZh: '小', labelEn: 'S', value: 0.7 },
@@ -58,7 +58,6 @@ const PET_SCALE_PRESETS = [
 ] as const
 
 const BASE_W = 108
-const BASE_H = 108
 const EDGE_MARGIN = 14
 const IDLE_SLEEP_MS = 45_000
 const AUTO_IDLE_ACTIONS: readonly Exclude<MascotIdleAction, 'none'>[] = ['nap', 'drawCircles']
@@ -110,8 +109,9 @@ const isWideScene = computed(
     mascot.mood === 'shy'
 )
 
-const scaledW = computed(() => Math.round(BASE_W * mascot.scale * (isWideScene.value ? 1.2 : 1)))
-const scaledH = computed(() => Math.round(BASE_H * mascot.scale))
+const effectiveBaseSize = computed(() => (isNarrowPhone.value ? 84 : BASE_W))
+const scaledW = computed(() => Math.round(effectiveBaseSize.value * mascot.scale * (isWideScene.value ? 1.2 : 1)))
+const scaledH = computed(() => Math.round(effectiveBaseSize.value * mascot.scale))
 const scalePercent = computed(() => Math.round(mascot.scale * 100))
 const currentMoodMeta = computed(() => getMoodMeta(mascot.mood))
 
@@ -202,6 +202,24 @@ const isOnRightHalf = computed(() => {
 })
 
 const isNearTop = computed(() => posY.value < 290)
+
+const popoverPositionStyle = computed(() => {
+  const vertical = isNearTop.value ? { top: `${scaledH.value + 8}px` } : { bottom: `${scaledH.value + 8}px` }
+  if (!isNarrowPhone.value || typeof window === 'undefined') {
+    return vertical
+  }
+  const vw = window.innerWidth
+  const margin = 12
+  const popW = Math.min(296, vw - margin * 2)
+  const desiredLeft = isOnRightHalf.value ? posX.value + scaledW.value - popW : posX.value
+  const clampedViewportLeft = Math.max(margin, Math.min(vw - margin - popW, desiredLeft))
+  return {
+    ...vertical,
+    left: `${Math.round(clampedViewportLeft - posX.value)}px`,
+    right: 'auto',
+    width: `${popW}px`
+  }
+})
 
 const avatarMotionClass = computed(() => {
   if (isDragging.value) return ''
@@ -313,10 +331,11 @@ watch(
 watch(
   () => mascot.scale,
   (newScale, oldScale) => {
-    const oldW = Math.round(BASE_W * (oldScale ?? newScale))
-    const oldH = Math.round(BASE_H * (oldScale ?? newScale))
-    const nextW = Math.round(BASE_W * newScale)
-    const nextH = Math.round(BASE_H * newScale)
+    const base = effectiveBaseSize.value
+    const oldW = Math.round(base * (oldScale ?? newScale))
+    const oldH = Math.round(base * (oldScale ?? newScale))
+    const nextW = Math.round(base * newScale)
+    const nextH = Math.round(base * newScale)
     // Keep visual center anchored when scaling up/down
     const centeredX = posX.value + (oldW - nextW) / 2
     const centeredY = posY.value + (oldH - nextH) / 2
@@ -758,9 +777,9 @@ onBeforeUnmount(() => {
       <div
         v-if="mascot.bubbleText || mascot.menuOpen"
         data-testid="mascot-popover"
-        class="cb-glass-modal absolute w-[296px] rounded-2xl p-3 text-xs"
-        :class="isOnRightHalf ? 'right-0' : 'left-0'"
-        :style="isNearTop ? { top: `${scaledH + 8}px` } : { bottom: `${scaledH + 8}px` }"
+        class="cb-glass-modal absolute w-[296px] max-w-[calc(100vw-24px)] rounded-2xl p-3 text-xs"
+        :class="isNarrowPhone ? '' : isOnRightHalf ? 'right-0' : 'left-0'"
+        :style="popoverPositionStyle"
       >
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 font-semibold" style="color: var(--accent)">

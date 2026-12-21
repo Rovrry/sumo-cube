@@ -38,7 +38,7 @@ export const useCelebrationStore = defineStore('celebration', () => {
 
   function triggerRecordCelebration(
     payload: Omit<RecordCelebrationPayload, 'id'>,
-    durationMs = 4600
+    durationMs = 0
   ): void {
     clearTimer()
     burstCounter.value += 1

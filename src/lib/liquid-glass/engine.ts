@@ -2655,13 +2655,21 @@ function createEngine(): GlassEngine | null {
         v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)
         on.cleared = true
       }
+      if (on.box !== '') {
+        on.box = ''
+        const st = v.canvas.style
+        st.left = '0px'
+        st.top = '0px'
+        st.width = '0px'
+        st.height = '0px'
+      }
       on.prevRect = null
       on.sent.length = 0
       return
     }
-    // The canvas's box is written only when it changes.
+    // The canvas's box is written whenever geometry changes or the canvas was collapsed while idle.
     const box = `${m.left}|${m.top}|${m.width}|${m.height}`
-    if (box !== on.box) {
+    if (box !== on.box || v.canvas.style.width === '0px' || v.canvas.style.height === '0px') {
       on.box = box
       const st = v.canvas.style
       st.left = `${m.left}px`
