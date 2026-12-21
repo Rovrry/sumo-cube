@@ -20,7 +20,7 @@ export type MascotMood =
   | 'shy'
   | 'celebrate'
 
-export type MascotIdleAction = 'none' | 'spin' | 'meditate' | 'stretch' | 'playCube' | 'nap'
+export type MascotIdleAction = 'none' | 'nap' | 'drawCircles'
 
 export interface MascotPosition {
   x: number
@@ -52,60 +52,33 @@ export const MASCOT_SCALE_STEP = 0.1
 
 export const MASCOT_IDLE_ACTION_CATALOG: readonly MascotIdleActionMeta[] = [
   {
-    id: 'spin',
-    emoji: '🌀',
-    labelZh: '转圈',
-    labelEn: 'Spin',
-    lineZh: '咻咻——原地转两圈热热身，准备提速啦！',
-    lineEn: 'Wheee— twirling around to warm up for a fast solve!',
-    durationMs: 2400
-  },
-  {
-    id: 'meditate',
-    emoji: '🧘',
-    labelZh: '打坐',
-    labelEn: 'Zen',
-    lineZh: '心静如水… 凌空打坐冥想，在脑海里盲推 8 步十字…',
-    lineEn: 'Floating in zen meditation… visualizing an 8-move Cross…',
-    durationMs: 6400
-  },
-  {
-    id: 'stretch',
-    emoji: '🙆',
-    labelZh: '伸懒腰',
-    labelEn: 'Stretch',
-    lineZh: '嗯啊——伸个大懒腰放松下手腕，拧魔方不累手！',
-    lineEn: 'Ahhh— big cozy stretch to keep those wrists nimble!',
-    durationMs: 2500
-  },
-  {
-    id: 'playCube',
-    emoji: '🧊',
-    labelZh: '玩魔方',
-    labelEn: 'Juggle',
-    lineZh: '哒哒哒！我自己也在偷偷抛接迷你魔方练手速哦~',
-    lineEn: 'Clack-clack! Practicing TPS with my mini WCA cube~',
-    durationMs: 5200
-  },
-  {
     id: 'nap',
     emoji: '💤',
-    labelZh: '打盹',
-    labelEn: 'Nap',
-    lineZh: '呼呼… 眯一小会儿，你开始拧魔方我就秒醒！',
-    lineEn: 'Zzz… taking a tiny catnap until your next solve!',
+    labelZh: '趴桌睡',
+    labelEn: 'Desk Nap',
+    lineZh: '呼呼… 趴在书桌上眯一小会儿，你开始拧魔方我就秒醒！',
+    lineEn: 'Zzz… napping on the desk until your next solve!',
     durationMs: 7500
+  },
+  {
+    id: 'drawCircles',
+    emoji: '🪵',
+    labelZh: '画圈圈',
+    labelEn: 'Doodle',
+    lineZh: '蹲在地上用小树枝画圈圈… 快点来陪我练两把魔方嘛~',
+    lineEn: 'Drawing little circles on the ground… come cube with me~',
+    durationMs: 6800
   }
 ]
 
 export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
   {
     id: 'idle',
-    emoji: '👀',
-    labelZh: '盯鼠待机',
-    labelEn: 'Watch',
-    lineZh: '我正在跟着你的鼠标指针看哦，随时准备陪你练魔方！',
-    lineEn: 'Eyes locked on your cursor — ready to cube anytime!'
+    emoji: '🐱',
+    labelZh: '原形象',
+    labelEn: 'Default',
+    lineZh: '抱着小魔方乖乖待命，随时陪你冲刺新纪录！',
+    lineEn: 'Holding my cube and ready to practice anytime!'
   },
   {
     id: 'happy',
@@ -116,102 +89,105 @@ export const MASCOT_MOOD_CATALOG: readonly MascotMoodMeta[] = [
     lineEn: 'Great vibes today! Ready for a buttery-smooth F2L solve!'
   },
   {
-    id: 'love',
-    emoji: '😍',
-    labelZh: '星星眼',
-    labelEn: 'Love',
-    lineZh: '哇！你的手法太丝滑了，眼睛都冒桃心啦！',
-    lineEn: 'Whoa! That fingertrick flow gave me heart-eyes!'
-  },
-  {
-    id: 'excited',
-    emoji: '🤩',
-    labelZh: '热血燃',
-    labelEn: 'Hyped',
-    lineZh: '火力全开！这一把绝对要刷新你的最好成绩！',
-    lineEn: 'Full throttle! This solve is totally gonna smash your PB!'
-  },
-  {
-    id: 'surprised',
-    emoji: '😮',
-    labelZh: '惊讶',
-    labelEn: 'Surprised',
-    lineZh: '诶？！居然跳 OLL 了？！手速快到我都没看清！',
-    lineEn: 'Whoa?! An OLL skip?! That was so fast I blinked!'
+    id: 'cool',
+    emoji: '😏',
+    labelZh: '得意嘲讽',
+    labelEn: 'Smug',
+    lineZh: '哼哼~ 就这打乱？闭着眼睛都能 Sub-10 给你看！',
+    lineEn: 'Heh~ That scramble? Easy Sub-10 energy!'
   },
   {
     id: 'thinking',
-    emoji: '🤔',
+    emoji: '💡',
     labelZh: '思考',
     labelEn: 'Thinking',
-    lineZh: '正在高速扫描最佳十字路线与前两层预判方案…',
-    lineEn: 'Scanning optimal Cross paths and F2L lookahead lines…'
+    lineZh: '灵光一闪！正在扫描最佳十字路线与前两层预判方案…',
+    lineEn: 'Aha! Scanning optimal Cross paths and F2L lookahead lines…'
   },
   {
     id: 'confused',
-    emoji: '🤨',
-    labelZh: '疑惑',
+    emoji: '❓',
+    labelZh: '疑问',
     labelEn: 'Confused',
     lineZh: '咦？刚才这步好像转成镜像公式了，要不要再核对下？',
     lineEn: 'Wait… was that the mirror case? Let us double-check!'
   },
   {
-    id: 'sleepy',
-    emoji: '😴',
-    labelZh: '打盹',
-    labelEn: 'Sleepy',
-    lineZh: '呼呼… Zzz… 梦里都在顺畅拧完四阶特殊情况…',
-    lineEn: 'Zzz… dreaming about solving 4×4 parity in 2 seconds…'
-  },
-  {
-    id: 'angry',
-    emoji: '😤',
-    labelZh: '生气',
-    labelEn: 'Angry',
-    lineZh: '哼！虎尾都炸毛啦！别一直戳我小虎帽，再戳给你发四阶单翻棱！',
-    lineEn: 'Hmph! My tail is all puffed up! Stop poking my ears or I summon 4×4 parity!'
+    id: 'surprised',
+    emoji: '😱',
+    labelZh: '震惊',
+    labelEn: 'Shocked',
+    lineZh: '诶？！居然直接跳 OLL 了？！手速快到我眼睛都瞪圆啦！',
+    lineEn: 'Whoa?! An OLL skip?! That was so fast I gasped!'
   },
   {
     id: 'sad',
     emoji: '🥺',
-    labelZh: '委屈',
+    labelZh: '悲伤',
     labelEn: 'Sad',
     lineZh: '呜呜… 差 0.02 秒就破纪录了，下次一定能稳稳拿下！',
     lineEn: 'Aww… missed PB by 0.02s! We will nail it next solve!'
   },
   {
-    id: 'cool',
-    emoji: '😎',
-    labelZh: '酷炫',
-    labelEn: 'Cool',
-    lineZh: '戴上墨镜，盲拧气场全开 —— Sub-10 指日可待！',
-    lineEn: 'Shades on, zero pauses — Sub-10 energy unlocked!'
-  },
-  {
-    id: 'dizzy',
-    emoji: '😵',
-    labelZh: '晕眩',
-    labelEn: 'Dizzy',
-    lineZh: '天旋地转啦——我的六轴陀螺仪快转冒烟了！',
-    lineEn: 'Spinning out— my 6-axis gyro is totally dizzy!'
-  },
-  {
-    id: 'shy',
-    emoji: '😳',
-    labelZh: '害羞',
-    labelEn: 'Shy',
-    lineZh: '别、别这么一直戳我嘛，我的角块都要害羞翻色啦 >///<',
-    lineEn: 'H-hey, stop poking so much, my corners are blushing >///<'
-  },
-  {
-    id: 'celebrate',
-    emoji: '🥳',
-    labelZh: '庆祝',
-    labelEn: 'Celebrate',
-    lineZh: '太强啦！撒花庆祝！你就是全场的魔方之星！',
-    lineEn: 'Woohoo! Confetti time! Absolute speedcubing mastery!'
+    id: 'angry',
+    emoji: '💢',
+    labelZh: '生气',
+    labelEn: 'Angry',
+    lineZh: '哼！别一直戳我小虎帽啦，再戳给你发四阶单翻棱！',
+    lineEn: 'Hmph! Stop poking my tiger hat or I summon 4×4 parity!'
   }
 ]
+
+const EXTRA_MOOD_META: Partial<Record<MascotMood, MascotMoodMeta>> = {
+  sleepy: {
+    id: 'sleepy',
+    emoji: '💤',
+    labelZh: '趴桌睡',
+    labelEn: 'Desk Nap',
+    lineZh: '呼呼… Zzz… 趴在桌上梦到自己秒杀四阶特殊情况…',
+    lineEn: 'Zzz… dreaming on the desk about solving 4×4 parity…'
+  },
+  shy: {
+    id: 'shy',
+    emoji: '🪵',
+    labelZh: '画圈圈',
+    labelEn: 'Doodle',
+    lineZh: '蹲在角落画圈圈… 再不陪我练魔方我就要害羞啦 >///<',
+    lineEn: 'Drawing circles in the corner… come practice with me >///<'
+  },
+  celebrate: {
+    id: 'celebrate',
+    emoji: '🥳',
+    labelZh: '破纪录',
+    labelEn: 'PB!',
+    lineZh: '太强啦！刷新纪录啦！',
+    lineEn: 'Woohoo! New Personal Best!'
+  },
+  excited: {
+    id: 'excited',
+    emoji: '✨',
+    labelZh: '超棒',
+    labelEn: 'Hyped',
+    lineZh: '漂亮！保持手感继续冲！',
+    lineEn: 'Awesome! Keep the flow going!'
+  },
+  love: {
+    id: 'love',
+    emoji: '💖',
+    labelZh: '喜欢',
+    labelEn: 'Love',
+    lineZh: '手法太丝滑啦！',
+    lineEn: 'So smooth!'
+  },
+  dizzy: {
+    id: 'dizzy',
+    emoji: '😵',
+    labelZh: '晕乎乎',
+    labelEn: 'Dizzy',
+    lineZh: '哇哇别把我甩晕啦~',
+    lineEn: 'Whoa getting dizzy~'
+  }
+}
 
 const MASCOT_VISIBLE_KEY = 'cubebase-mascot-visible'
 const MASCOT_POS_KEY = 'cubebase-mascot-pos'
@@ -241,35 +217,35 @@ const TIPS_EN = [
 ]
 
 const POKE_SHY_ZH = [
-  '呜呜… 别戳啦，小虎帽和尾巴都要害羞卷起来啦 >_<',
+  '呜呜… 别一直戳我啦，我要蹲角落画圈圈去啦 >_<',
   '呜哇！再戳我就要脸红成 OLL 特殊情况了 >///<'
 ]
 
 const POKE_SHY_EN = [
-  'Meow… stop poking, my ears and tail are curling up shyly! >_<',
+  'Hey… stop poking, I am going to draw circles in the corner! >_<',
   'Whoa! Poke me again and I will blush into an OLL parity! >///<'
 ]
 
 const POKE_ANGRY_ZH = [
-  '哼！连续戳这么多次，尾巴都炸毛啦！快去练两把 F2L 赔罪！',
-  '小虎帽都被你戳歪啦！再戳我就开启虎帽少女狂暴模式😤'
+  '哼！连续戳这么多次，小虎帽都被你戳歪啦！快去练两把 F2L 赔罪！',
+  '气鼓鼓！再戳我就开启虎帽少女狂暴模式 💢'
 ]
 
 const POKE_ANGRY_EN = [
-  'Hmph! So many pokes — my tail is totally puffed up! Go solve two F2L pairs!',
-  'Hey, my tiger hat is crooked! One more poke and I unleash 4×4 parity! 😤'
+  'Hmph! So many pokes — my tiger hat is crooked! Go solve two F2L pairs!',
+  'Puffed up! One more poke and I unleash 4×4 parity! 💢'
 ]
 
 const DRAG_LINES_ZH = [
-  '喵呜头晕啦！尾巴甩成螺旋桨了，快放我下来~',
-  '起飞咯——小脚悬空啦，我的陀螺仪转晕咯！',
-  '轻点轻点，尾尖的小魔方吊坠要甩飞啦！'
+  '哇哇起飞啦！抓稳别把我甩晕了~',
+  '小脚悬空啦——轻点拖我嘛！',
+  '天旋地转咯，快把我放回舒服的地方！'
 ]
 
 const DRAG_LINES_EN = [
-  'Meow, dizzy! My tail is spinning like a propeller, put me down~',
-  'Wheee— my paws are dangling in mid-air!',
-  'Careful, the mini cube charm on my tail might fly off!'
+  'Whoa taking off! Hold me steady~',
+  'Wheee— my feet are dangling in mid-air!',
+  'Dizzy spin! Put me down somewhere cozy!'
 ]
 
 function clampScale(val: number): number {
@@ -314,7 +290,7 @@ function readStoredSoundEnabled(): boolean {
 }
 
 export function getMoodMeta(id: MascotMood): MascotMoodMeta {
-  return MASCOT_MOOD_CATALOG.find((m) => m.id === id) ?? MASCOT_MOOD_CATALOG[0]
+  return MASCOT_MOOD_CATALOG.find((m) => m.id === id) ?? EXTRA_MOOD_META[id] ?? MASCOT_MOOD_CATALOG[0]
 }
 
 export function getIdleActionMeta(id: Exclude<MascotIdleAction, 'none'>): MascotIdleActionMeta {
@@ -462,7 +438,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     clearTimers()
 
     const meta = getIdleActionMeta(action)
-    mood.value = action === 'nap' ? 'sleepy' : 'idle'
+    mood.value = action === 'nap' ? 'sleepy' : action === 'drawCircles' ? 'shy' : 'idle'
     idleAction.value = action
 
     if (options?.keepMenu !== undefined) {
@@ -483,7 +459,7 @@ export const useAiMascotStore = defineStore('aiMascot', () => {
     idleActionTimer = setTimeout(() => {
       if (idleAction.value === action) {
         idleAction.value = 'none'
-        if (action === 'nap' && mood.value === 'sleepy') {
+        if ((action === 'nap' && mood.value === 'sleepy') || (action === 'drawCircles' && mood.value === 'shy')) {
           mood.value = 'idle'
         }
       }

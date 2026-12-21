@@ -7,6 +7,8 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic } from '@/utils/mobileEnv'
 
+defineOptions({ name: 'WorkspaceView' })
+
 const settings = useSettingStore()
 const ui = useUiStore()
 const containerRef = ref<HTMLDivElement | null>(null)

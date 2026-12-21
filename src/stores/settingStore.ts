@@ -9,7 +9,7 @@ import {
   type CubeColorPalette
 } from '@/core/cubeColorScheme'
 import { getBundledMoveSvg } from '@/core/moveAssets'
-import { syncNativeStatusBar } from '@/utils/mobileEnv'
+import { isAndroidNative, syncNativeStatusBar } from '@/utils/mobileEnv'
 import { sanitizeSvg, svgToDataUri } from '@/core/svgSanitizer'
 import type {
   AccentTheme,
@@ -205,6 +205,7 @@ export const useSettingStore = defineStore('setting', () => {
     root.setAttribute('data-glass-edge', glassEdgeEffect.value)
     root.setAttribute('data-font-family', fontFamilyPreset.value)
     root.setAttribute('data-locale', locale.value)
+    root.setAttribute('data-platform', isAndroidNative() ? 'android' : 'desktop')
     root.lang = locale.value
     root.removeAttribute('data-material')
     root.removeAttribute('data-glass-intensity')

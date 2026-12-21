@@ -783,19 +783,17 @@ describe('UI component smoke tests', () => {
     const avatar = wrapper.find('button[data-testid="ai-mascot-avatar"]')
     expect(avatar.exists()).toBe(true)
     expect(avatar.attributes('data-mood')).toBe('idle')
+    expect(avatar.attributes('data-sprite')).toBe('idle')
     expect(avatar.attributes('data-scale')).toBe('1.0')
     expect(wrapper.find('[data-testid="mascot-body"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-sway')
+    expect(wrapper.find('[data-testid="mascot-body"]').attributes('data-render-mode')).toBe('2d-pure')
 
-    // 1) Enhanced cursor eye-tracking shifts SVG eyes & tilts head toward cursor
+    // 1) Cursor tracking shifts portrait subtly & tilts head toward cursor
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: 200, clientY: 180 }))
     await flushPromises()
-    const eyeGroup = wrapper.find('.cb-mascot-eye-track')
-    expect(eyeGroup.exists()).toBe(true)
-    expect(eyeGroup.attributes('transform')).not.toBe('translate(0 0)')
     expect(avatar.attributes('style')).toContain('rotate(')
 
-    // 2) Right-click performs a random emotional expression, NEVER hides CubeNeko, and subsequent Space MUST NOT open pet menu
+    // 2) Right-click performs a random emotional expression, NEVER hides pet, and subsequent Space MUST NOT open pet menu
     await avatar.trigger('pointerdown', { button: 2, clientX: 500, clientY: 500 })
     await avatar.trigger('contextmenu')
     await avatar.trigger('keydown', { code: 'Space', key: ' ' })
@@ -806,7 +804,7 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="ai-mascot-root"]').exists()).toBe(true)
     expect(avatar.attributes('data-mood')).not.toBe('idle')
 
-    // 3) Wheel scrolling on avatar scales CubeBot up & down (0.6x–2.0x) and persists
+    // 3) Wheel scrolling on avatar scales pet up & down (0.6x–2.0x) and persists
     await avatar.trigger('wheel', { deltaY: -100 })
     await avatar.trigger('wheel', { deltaY: -100 })
     await flushPromises()
@@ -814,12 +812,12 @@ describe('UI component smoke tests', () => {
     expect(avatar.attributes('data-scale')).toBe('1.2')
     expect(wrapper.find('[data-testid="mascot-scale-badge"]').text()).toBe('120%')
 
-    // 4) Single click opens popover with size controls & 14-mood Expression Theater
+    // 4) Single click opens popover with size controls & 8-mood Expression Theater (clean 4x2 grid)
     await avatar.trigger('pointerdown', { button: 0, clientX: 500, clientY: 500 })
     window.dispatchEvent(new MouseEvent('pointerup', { clientX: 500, clientY: 500 }))
     await flushPromises()
     expect(wrapper.find('[data-testid="mascot-popover"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="mascot-mood-grid"]').findAll('button').length).toBe(14)
+    expect(wrapper.find('[data-testid="mascot-mood-grid"]').findAll('button').length).toBe(8)
 
     // Panel scale buttons (+ / reset / -)
     await wrapper.find('button[data-testid="mascot-scale-up"]').trigger('click')
@@ -830,36 +828,31 @@ describe('UI component smoke tests', () => {
     expect(mascot.scale).toBe(0.9)
     await wrapper.find('button[data-testid="mascot-scale-reset"]').trigger('click')
 
-    // Clicking moods in Expression Theater switches avatar expression & tail animation immediately
-    await wrapper.find('button[data-testid="mascot-mood-love"]').trigger('click')
-    expect(avatar.attributes('data-mood')).toBe('love')
-    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-wag-fast')
+    // Clicking moods in Expression Theater switches dedicated 2D artwork sprite immediately
+    await wrapper.find('button[data-testid="mascot-mood-happy"]').trigger('click')
+    expect(avatar.attributes('data-mood')).toBe('happy')
+    expect(avatar.attributes('data-sprite')).toBe('happy')
     await wrapper.find('button[data-testid="mascot-mood-cool"]').trigger('click')
     expect(avatar.attributes('data-mood')).toBe('cool')
+    expect(avatar.attributes('data-sprite')).toBe('smug')
     await wrapper.find('button[data-testid="mascot-mood-angry"]').trigger('click')
     expect(avatar.attributes('data-mood')).toBe('angry')
-    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-puff')
-    await wrapper.find('button[data-testid="mascot-mood-sleepy"]').trigger('click')
-    expect(wrapper.find('[data-testid="mascot-tail"]').classes()).toContain('cb-tail-droop')
+    expect(avatar.attributes('data-sprite')).toBe('angry')
 
-    // Sound toggle & 5 autonomous idle action demos (spin, meditate, stretch, playCube, nap)
+    // Sound toggle & 2 bespoke autonomous idle action demos (nap, drawCircles)
     expect(mascot.soundEnabled).toBe(true)
     await wrapper.find('button[data-testid="mascot-sound-toggle"]').trigger('click')
     expect(mascot.soundEnabled).toBe(false)
     await wrapper.find('button[data-testid="mascot-sound-toggle"]').trigger('click')
     expect(mascot.soundEnabled).toBe(true)
 
-    expect(wrapper.find('[data-testid="mascot-idle-actions"]').findAll('button').length).toBe(5)
-    await wrapper.find('button[data-testid="mascot-idle-spin"]').trigger('click')
-    expect(avatar.attributes('data-idle-action')).toBe('spin')
-    await wrapper.find('button[data-testid="mascot-idle-meditate"]').trigger('click')
-    expect(avatar.attributes('data-idle-action')).toBe('meditate')
-    expect(wrapper.find('[data-testid="mascot-zen-aura"]').exists()).toBe(true)
-    await wrapper.find('button[data-testid="mascot-idle-playCube"]').trigger('click')
-    expect(avatar.attributes('data-idle-action')).toBe('playCube')
-    expect(wrapper.find('[data-testid="mascot-play-cube"]').exists()).toBe(true)
-    await wrapper.find('button[data-testid="mascot-idle-stretch"]').trigger('click')
-    expect(avatar.attributes('data-idle-action')).toBe('stretch')
+    expect(wrapper.find('[data-testid="mascot-idle-actions"]').findAll('button').length).toBe(2)
+    await wrapper.find('button[data-testid="mascot-idle-nap"]').trigger('click')
+    expect(avatar.attributes('data-idle-action')).toBe('nap')
+    expect(avatar.attributes('data-sprite')).toBe('nap-desk')
+    await wrapper.find('button[data-testid="mascot-idle-drawCircles"]').trigger('click')
+    expect(avatar.attributes('data-idle-action')).toBe('drawCircles')
+    expect(avatar.attributes('data-sprite')).toBe('draw-circles')
 
     // Auto showcase button toggles continuous demo on & off
     await wrapper.find('button[data-testid="mascot-showcase-btn"]').trigger('click')

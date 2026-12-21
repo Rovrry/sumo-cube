@@ -108,6 +108,8 @@ export type GlassLens = {
      * A painter that declares only `back` has no front layer (none is cleared or uploaded).
      */
     paint: (back: CanvasRenderingContext2D, front: CanvasRenderingContext2D) => void | boolean
+    /** Optional cheap pre-check: returning `false` skips offscreen canvas clear, DOM paint, and GPU texture upload/mipmap while reusing cached textures. */
+    shouldPaint?: () => boolean
     refract: number
     magnify: number
     dispersion: number
@@ -1687,7 +1689,14 @@ void main() {
 
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
-  const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
+  const gl = glCanvas.getContext('webgl2', {
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    powerPreference: 'high-performance'
+  })
   if (!gl) return null
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
@@ -2088,8 +2097,11 @@ function createEngine(): GlassEngine | null {
       else gl.uniform4f(to, a, b, c, d)
     }
   }
-  /** What a view's canvas shows now: its uniforms (empty = nothing usable) and its CSS box. */
-  const shown = new WeakMap<GlassView, { sent: number[]; box: string }>()
+  /** What a view's canvas shows now: its uniforms (empty = nothing usable), CSS box, clear state, and last drawn sub-rect. */
+  const shown = new WeakMap<
+    GlassView,
+    { sent: number[]; box: string; cleared: boolean; prevRect: { x: number; y: number; w: number; h: number } | null }
+  >()
 
   const views = new Set<GlassView>()
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -2637,9 +2649,13 @@ function createEngine(): GlassEngine | null {
   const draw = (v: GlassView, refresh: boolean, repaint: boolean, read?: GlassLens | null, kept = false, lightOnly = false) => {
     const m = read !== undefined ? read : v.lens(refresh)
     let on = shown.get(v)
-    if (!on) shown.set(v, (on = { sent: [], box: '' }))
+    if (!on) shown.set(v, (on = { sent: [], box: '', cleared: true, prevRect: null }))
     if (!m || m.width < 2 || m.height < 2) {
-      v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)
+      if (!on.cleared && v.canvas.width > 0 && v.canvas.height > 0) {
+        v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)
+        on.cleared = true
+      }
+      on.prevRect = null
       on.sent.length = 0
       return
     }
@@ -2656,10 +2672,14 @@ function createEngine(): GlassEngine | null {
     const dpr = Math.min(window.devicePixelRatio || 1, m.maxDpr ?? 2)
     const devW = Math.max(2, Math.round(m.width * dpr))
     const devH = Math.max(2, Math.round(m.height * dpr))
+    let resized = false
     if (v.canvas.width !== devW || v.canvas.height !== devH) {
       v.canvas.width = devW
       v.canvas.height = devH
       on.sent.length = 0
+      on.prevRect = null
+      on.cleared = true
+      resized = true
     }
 
     // Nothing is asked of the GPU until this frame is known to differ from the one on the canvas:
@@ -2685,7 +2705,8 @@ function createEngine(): GlassEngine | null {
       const held = holds(p.held, part)
       if (pointer.active && Math.abs(pointer.x - m.screenX) <= m.width / 2 + POINTER_NEAR.reach && Math.abs(pointer.y - m.screenY) <= m.height / 2 + POINTER_NEAR.reach) p.near = now
       const away = lightOnly && now - p.near > POINTER_NEAR.after
-      fresh = !repaint && sized && held && (kept || away || now - p.at < REPAINT_EVERY)
+      const skipPaint = sized && held && typeof r.shouldPaint === 'function' && !r.shouldPaint()
+      fresh = skipPaint || (!repaint && sized && held && (kept || away || now - p.at < REPAINT_EVERY))
       if (!fresh) {
         // The page's picture, smaller where the frost never reads it at full size (BACK_SKIP),
         // and fitted to its canvas, so that it covers the glass's canvas exactly as before.
@@ -3060,11 +3081,24 @@ function createEngine(): GlassEngine | null {
       gl.scissor(only.x, devH - only.y - only.h, only.w, only.h)
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    v.ctx.clearRect(0, 0, devW, devH)
+    if (on.prevRect && only && !resized) {
+      const pad = Math.ceil(16 * dpr)
+      const cx0 = Math.max(0, on.prevRect.x - pad)
+      const cy0 = Math.max(0, on.prevRect.y - pad)
+      const cx1 = Math.min(devW, on.prevRect.x + on.prevRect.w + pad)
+      const cy1 = Math.min(devH, on.prevRect.y + on.prevRect.h + pad)
+      if (cx1 > cx0 && cy1 > cy0) {
+        v.ctx.clearRect(cx0, cy0, cx1 - cx0, cy1 - cy0)
+      }
+    } else if (!on.cleared) {
+      v.ctx.clearRect(0, 0, devW, devH)
+    }
     if (only) {
       gl.disable(gl.SCISSOR_TEST)
       v.ctx.drawImage(glCanvas, only.x, glCanvas.height - devH + only.y, only.w, only.h, only.x, only.y, only.w, only.h)
     } else v.ctx.drawImage(glCanvas, 0, glCanvas.height - devH, devW, devH, 0, 0, devW, devH)
+    on.prevRect = only
+    on.cleared = false
     v.drawn?.()
   }
 

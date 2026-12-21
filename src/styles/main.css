@@ -244,6 +244,80 @@
   font-weight: 600;
 }
 
+/* Android / Mobile Floating Translucent Capsule Bottom Navigation Dock (zero backdrop-filter) */
+.cb-floating-dock {
+  background: color-mix(in srgb, var(--bg-sidebar) 32%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 12px 32px -6px rgba(0, 0, 0, 0.52),
+    0 2px 10px -2px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme-mode='light'] .cb-floating-dock {
+  background: color-mix(in srgb, #ffffff 36%, transparent);
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  box-shadow:
+    0 12px 28px -6px rgba(15, 23, 42, 0.16),
+    0 2px 8px -2px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.cb-floating-dock-tab {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme-mode='light'] .cb-floating-dock-tab {
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+@keyframes cb-dock-icon-pop {
+  0% {
+    transform: scale(1);
+  }
+  32% {
+    transform: scale(0.76) translateY(2px);
+  }
+  68% {
+    transform: scale(1.2) translateY(-2px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+.cb-dock-icon-pop {
+  animation: cb-dock-icon-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+/* Reserve clean bottom clearance for the floating mobile dock so scrolled content never hides behind it */
+:root {
+  --cb-safe-top: env(safe-area-inset-top, 0px);
+  --cb-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Seamless Android edge-to-edge top status bar safe-area clearance (zero white strip) */
+[data-mobile-layout='true'] .cb-toolbar {
+  padding-top: calc(0.65rem + var(--cb-safe-top, 0px));
+}
+
+[data-mobile-layout='true'] main > .cb-scroll {
+  padding-top: calc(0.85rem + var(--cb-safe-top, 0px));
+}
+
+[data-mobile-layout='true'] [data-testid='mobile-detail-modal'] {
+  padding-top: calc(0.75rem + var(--cb-safe-top, 0px));
+}
+
+[data-mobile-layout='true'] main .cb-scroll {
+  padding-bottom: calc(5.75rem + var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+[data-mobile-layout='true'] [data-testid='mobile-detail-modal'] .cb-scroll {
+  padding-bottom: 1.25rem;
+}
+
 /* Liquid Glass Segmented Lens Contract (WebGL2 optical lens, zero backdrop-filter) */
 @property --cb-marquee-angle {
   syntax: '<angle>';
@@ -458,6 +532,19 @@ html[data-glass-edge='clean']:not([data-glass-style='classic']) [data-glass-host
 [data-glass-moving] [data-glass-highlight]::before,
 [data-glass-moving] [data-glass-highlight]::after {
   animation: none !important;
+}
+
+/* Android WebView performance fast-path:
+   Eliminate 8+ simultaneous 120Hz main-thread @property conic-gradient repaints and ::after filter:blur(4px)
+   layers on resting highlights while keeping the crisp WCA 6-color prismatic border & outer box-shadow glow.
+   Live animated optics still render smoothly inside the WebGL2 GlassLens while dragging/sliding. */
+html[data-platform='android'] [data-glass-host] [data-glass-highlight]::after {
+  display: none !important;
+}
+
+html[data-platform='android'] [data-glass-host] [data-glass-highlight]::before {
+  animation: none !important;
+  --cb-marquee-angle: 38deg;
 }
 
 html[data-sweep] [data-glass-host] [data-glass-highlight]::before,

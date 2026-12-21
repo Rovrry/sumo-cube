@@ -277,7 +277,9 @@ onBeforeUnmount(() => {
       </Transition>
       <RouterView v-slot="{ Component }">
         <Transition name="cb-page" mode="out-in">
-          <component :is="Component" />
+          <KeepAlive :include="['WorkspaceView']">
+            <component :is="Component" />
+          </KeepAlive>
         </Transition>
       </RouterView>
     </main>

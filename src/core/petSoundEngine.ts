@@ -221,36 +221,12 @@ export function playPetSound(event: PetSoundEvent, enabled = true): void {
       ])
       return
 
-    case 'idle:spin':
+    case 'idle:drawCircles':
+      // Cute soft rhythmic doodle chirps while drawing circles with a stick
       playTones([
-        { freq: 523.25, duration: 0.06, type: 'sine', gain: 0.06 },
-        { freq: 659.25, delay: 0.055, duration: 0.06, type: 'sine', gain: 0.06 },
-        { freq: 783.99, delay: 0.11, duration: 0.07, type: 'sine', gain: 0.06 },
-        { freq: 1046.5, delay: 0.17, duration: 0.14, type: 'sine', gain: 0.065 }
-      ])
-      return
-
-    case 'idle:meditate':
-      // Warm serene zen bowl harmonic hum
-      playTones([
-        { freq: 261.63, duration: 0.55, type: 'sine', gain: 0.065 },
-        { freq: 523.25, delay: 0.04, duration: 0.48, type: 'sine', gain: 0.04 }
-      ])
-      return
-
-    case 'idle:stretch':
-      playTones([
-        { freq: 330, endFreq: 520, duration: 0.18, type: 'sine', gain: 0.055 },
-        { freq: 520, endFreq: 360, delay: 0.18, duration: 0.18, type: 'sine', gain: 0.045 }
-      ])
-      return
-
-    case 'idle:playCube':
-      // Cute triple mechanical cube click-clacks
-      playTones([
-        { freq: 920, endFreq: 520, duration: 0.04, type: 'triangle', gain: 0.065 },
-        { freq: 1040, endFreq: 600, delay: 0.11, duration: 0.04, type: 'triangle', gain: 0.065 },
-        { freq: 1180, endFreq: 720, delay: 0.22, duration: 0.05, type: 'triangle', gain: 0.07 }
+        { freq: 480, endFreq: 560, duration: 0.08, type: 'sine', gain: 0.05 },
+        { freq: 560, endFreq: 460, delay: 0.12, duration: 0.09, type: 'sine', gain: 0.05 },
+        { freq: 520, endFreq: 620, delay: 0.25, duration: 0.1, type: 'triangle', gain: 0.045 }
       ])
       return
 

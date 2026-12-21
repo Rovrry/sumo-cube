@@ -35,12 +35,11 @@ export async function syncNativeStatusBar(themeMode: 'light' | 'dark'): Promise<
   statusBarTimer = setTimeout(async () => {
     statusBarTimer = null
     try {
+      // Immersive edge-to-edge transparent status bar overlaid cleanly over the app header
+      await StatusBar.setOverlaysWebView({ overlay: true })
       // Style.Dark = light status bar icons (for dark app background)
       // Style.Light = dark status bar icons (for light app background)
       await StatusBar.setStyle({ style: themeMode === 'dark' ? Style.Dark : Style.Light })
-      if (isAndroidNative()) {
-        await StatusBar.setBackgroundColor({ color: themeMode === 'dark' ? '#121214' : '#F4F5F7' })
-      }
     } catch {
       // Ignore on unsupported environments
     }

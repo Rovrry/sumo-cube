@@ -330,6 +330,34 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let wasTraveling = false
   let cachedOptions: ReturnType<typeof options> | null = null
   let lockedSlice: { top: number; height: number } | null = null
+  let snapshotDirty = true
+  let paintedSliceKey = ''
+  let cachedRootRect = { left: 0, top: 0, width: 0, height: 0 }
+  let cachedGlassStyle = 'wave'
+  let cachedEdgeMode = 'wca'
+  let cachedIsDark = true
+  let cachedAccentRgb: [number, number, number] = [37, 99, 235]
+
+  const refreshRootRect = () => {
+    const r = root.getBoundingClientRect()
+    cachedRootRect = {
+      left: r.left,
+      top: r.top,
+      width: root.offsetWidth || r.width,
+      height: root.offsetHeight || r.height
+    }
+  }
+
+  const refreshOpticalThemeCache = () => {
+    const rootDoc = document.documentElement
+    cachedGlassStyle = rootDoc.getAttribute('data-glass-style') || 'wave'
+    cachedEdgeMode = rootDoc.getAttribute('data-glass-edge') || 'wca'
+    cachedIsDark = rootDoc.getAttribute('data-theme-mode') !== 'light'
+    const cssAccent = getComputedStyle(rootDoc).getPropertyValue('--accent').trim() || '#2563EB'
+    const [ar, ag, ab] = engine.resolveColor(cssAccent)
+    cachedAccentRgb = [Math.round(ar * 255), Math.round(ag * 255), Math.round(ab * 255)]
+  }
+
   let lastFrameGeom: {
     cssW: number
     cssH: number
@@ -344,15 +372,14 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   const drawGlassEdgeOptics = () => {
     if (!active || !lastFrameGeom || canvas.width < 2 || canvas.height < 2) return
-    const rootDoc = document.documentElement
-    if (rootDoc.getAttribute('data-glass-style') === 'classic') return
-    const edgeMode = rootDoc.getAttribute('data-glass-edge') || 'wca'
+    if (cachedGlassStyle === 'classic') return
+    const edgeMode = cachedEdgeMode
     const { cssW, cssH, cx, cy, hx, hy, radius, pc, s } = lastFrameGeom
     if (cssW < 2 || cssH < 2 || hx < 2 || hy < 2 || s < 0.05) return
 
     const dprX = canvas.width / cssW
     const dprY = canvas.height / cssH
-    const isDark = rootDoc.getAttribute('data-theme-mode') !== 'light'
+    const isDark = cachedIsDark
     const now = performance.now()
     const marqueeAngle = ((now % MARQUEE_PERIOD_MS) / MARQUEE_PERIOD_MS) * Math.PI * 2 - Math.PI / 2
     const x = cx - hx
@@ -405,11 +432,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
     if (edgeMode === 'accent') {
       // Static fixed luminous accent edge glow (no marquee spin — steady diagonal crystal glow synced to --accent)
-      const cssAccent = getComputedStyle(rootDoc).getPropertyValue('--accent').trim() || '#2563EB'
-      const [ar, ag, ab] = engine.resolveColor(cssAccent)
-      const r255 = Math.round(ar * 255)
-      const g255 = Math.round(ag * 255)
-      const b255 = Math.round(ab * 255)
+      const [r255, g255, b255] = cachedAccentRgb
       const hiR = Math.min(255, Math.round(r255 + (255 - r255) * 0.58))
       const hiG = Math.min(255, Math.round(g255 + (255 - g255) * 0.58))
       const hiB = Math.min(255, Math.round(b255 + (255 - b255) * 0.58))
@@ -421,9 +444,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       staticGrad.addColorStop(1.0, `rgba(${hiR}, ${hiG}, ${hiB}, 0.86)`)
 
       ctx.save()
-      ctx.globalCompositeOperation = isDark ? 'screen' : 'source-over'
-      ctx.globalAlpha = (isDark ? 0.46 : 0.32) * glowBoost * alphaScale
-      ctx.lineWidth = isAndroidFastPath ? 5.0 : 4.2
+      ctx.globalCompositeOperation = !isAndroidFastPath && isDark ? 'screen' : 'source-over'
+      ctx.globalAlpha = (isDark ? 0.44 : 0.32) * glowBoost * alphaScale
+      ctx.lineWidth = isAndroidFastPath ? 4.4 : 4.2
       ctx.strokeStyle = staticGrad
       if (!isAndroidFastPath) {
         ctx.shadowBlur = isDark ? 10 : 5
@@ -462,9 +485,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       }
 
       ctx.save()
-      ctx.globalCompositeOperation = isDark ? 'screen' : 'source-over'
-      ctx.globalAlpha = (isDark ? 0.48 : 0.32) * glowBoost * alphaScale
-      ctx.lineWidth = isGrid ? 5.4 : 4.4
+      ctx.globalCompositeOperation = !isAndroidFastPath && isDark ? 'screen' : 'source-over'
+      ctx.globalAlpha = (isDark ? 0.44 : 0.32) * glowBoost * alphaScale
+      ctx.lineWidth = isGrid ? 4.8 : 4.2
       ctx.strokeStyle = wcaGrad
       if (!isAndroidFastPath) {
         ctx.shadowBlur = isDark ? 10 : 5
@@ -483,14 +506,16 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       ctx.restore()
     }
 
-    // Top-left ice specular highlight & bottom-right echo on top
-    ctx.save()
-    ctx.globalAlpha = 0.85 * alphaScale
-    ctx.lineWidth = 1
-    ctx.strokeStyle = rimSpec
-    traceRect(1.2)
-    ctx.stroke()
-    ctx.restore()
+    // Top-left ice specular highlight & bottom-right echo on top (skip extra pass on Android fast path)
+    if (!isAndroidFastPath) {
+      ctx.save()
+      ctx.globalAlpha = 0.85 * alphaScale
+      ctx.lineWidth = 1
+      ctx.strokeStyle = rimSpec
+      traceRect(1.2)
+      ctx.stroke()
+      ctx.restore()
+    }
 
     ctx.restore()
   }
@@ -643,6 +668,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     cachedOptions = null
     lockedSlice = null
     lastFrameGeom = null
+    snapshotDirty = true
+    canvas.style.visibility = 'hidden'
     if (target) place(target)
     // Align resting CSS marquee phase to the exact live clock before revealing [data-glass-highlight] (0ms / 0deg seamless handoff)
     syncHighlightMarqueePhase(root)
@@ -657,6 +684,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   const start = () => {
     if (active || !target) return
+    refreshRootRect()
+    refreshOpticalThemeCache()
+    snapshotDirty = true
     place(target)
     active = true
   }
@@ -701,7 +731,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const d = stepSpring(mh, goal.h, spring, dt)
       const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
       const traveling = !dragging && Math.hypot(mx.x - goal.x, my.x - goal.y) > (vertical ? target.h : target.w) * 0.06
-      if (wasTraveling && !traveling && !pressed && !apart && !leaving && !isGrid) {
+      if (wasTraveling && !traveling && !pressed && !apart && !leaving && !isGrid && !isAndroidFastPath) {
         engine.light(view, { brief: true })
       }
       wasTraveling = traveling
@@ -732,8 +762,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       }
       return moving || pressed || apart
     },
-    lens: () => {
+    lens: (refresh) => {
       if (!active || !target) return null
+      if (refresh) snapshotDirty = true
       const s = clamp(bud.x, 0, 1.15)
       if (s < 0.02) return null
       const p = clamp(press.x, -0.12, 1.15)
@@ -742,8 +773,11 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const tall = Math.max(target.h, mh.x)
       const padTop = isGrid ? 18 : Math.round(tall * 0.3 + 6)
       const padBottom = isGrid ? 26 : Math.round(tall * 1.1 + 8)
-      const box = root.getBoundingClientRect()
-      const totalH = root.offsetHeight
+      if (cachedRootRect.width < 1 || cachedRootRect.height < 1) {
+        refreshRootRect()
+      }
+      const box = cachedRootRect
+      const totalH = box.height
 
       // Use the locked compact slice so canvas dimensions stay stable across every frame of a slide/drag
       if (!lockedSlice && (isGrid || totalH > 820)) {
@@ -751,6 +785,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       }
       const sliceTop = lockedSlice ? lockedSlice.top : 0
       const sliceHeight = lockedSlice ? lockedSlice.height : totalH
+      const curSliceKey = lockedSlice ? `${lockedSlice.top}:${lockedSlice.height}` : 'full'
 
       const unit = (Math.min(mh.x, isGrid ? 72 : mh.x) / OPTION_UNITS) * s
       const swellW = isGrid ? 0.025 : vertical ? 0.04 : TRAVEL_W
@@ -761,7 +796,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
       const pill = target.r === null
       const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
-      const cssW = root.offsetWidth + 2 * padX
+      const cssW = box.width + 2 * padX
       const cssH = sliceHeight + padTop + padBottom
       const cx = padX + mx.x
       const cy = padTop + (my.x - sliceTop)
@@ -782,14 +817,17 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
         bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
         band: pill ? undefined : bevel * 0.35,
         shadow: (isGrid ? 0.09 : 0.12) * lerp(0.55, 1, pc),
-        shadowSoftness: (isGrid ? 24 : 34) * OPTICS * lerp(0.6, 1, pc),
-        shadowOffset: (isGrid ? 14 : 22) * OPTICS * lerp(0.5, 1, pc),
+        shadowSoftness: (isAndroidFastPath ? (isGrid ? 16 : 22) : isGrid ? 24 : 34) * OPTICS * lerp(0.6, 1, pc),
+        shadowOffset: (isAndroidFastPath ? (isGrid ? 9 : 14) : isGrid ? 14 : 22) * OPTICS * lerp(0.5, 1, pc),
         strength: pc,
         color,
         surface,
         edgeClear: 0,
         refraction: {
+          shouldPaint: () => snapshotDirty || paintedSliceKey !== curSliceKey,
           paint: (back, front) => {
+            snapshotDirty = false
+            paintedSliceKey = curSliceKey
             back.translate(padX, padTop - sliceTop)
             if (!isGrid) front.translate(padX, padTop - sliceTop)
             paintOptions(
@@ -799,6 +837,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
               selectedColor,
               through,
               () => {
+                snapshotDirty = true
                 view.dirty = true
                 engine.wake()
               },
@@ -849,6 +888,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     },
     drawn: () => {
       if (!active) return
+      if (canvas.style.visibility !== 'visible') {
+        canvas.style.visibility = 'visible'
+      }
       drawGlassEdgeOptics()
       if ('glassMoving' in root.dataset) return
       root.dataset.glassMoving = ''
@@ -933,6 +975,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       return
     }
     selectedColor = keepColor
+    refreshRootRect()
+    refreshOpticalThemeCache()
+    snapshotDirty = true
     start()
     target = next
     computeGridSlice(old.y, next.y, Math.max(old.h, next.h), false)
@@ -946,12 +991,12 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let downX = 0
   let downY = 0
   let moved = false
-  const localXYFromClient = (clientX: number, clientY: number) => {
-    const rect = root.getBoundingClientRect()
-    return { x: clientX - rect.left, y: clientY - rect.top }
-  }
-  const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
-  const localY = (e: PointerEvent) => e.clientY - root.getBoundingClientRect().top
+  const localXYFromClient = (clientX: number, clientY: number) => ({
+    x: clientX - cachedRootRect.left,
+    y: clientY - cachedRootRect.top
+  })
+  const localX = (e: PointerEvent) => e.clientX - cachedRootRect.left
+  const localY = (e: PointerEvent) => e.clientY - cachedRootRect.top
 
   const engageTouchGridLock = () => {
     if (isTouchFinger && isGrid) {
@@ -970,6 +1015,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const near = nearest(x, y, all)
     if (!near) return
     engageTouchGridLock()
+    refreshRootRect()
+    refreshOpticalThemeCache()
+    snapshotDirty = true
     const goalBox = clampGoal(x, y, all, near, target.r)
     place(goalBox)
     computeGridSlice(goalBox.y, goalBox.y, goalBox.h, true)
@@ -1056,7 +1104,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   }
 
   const onMove = (e: PointerEvent) => {
-    if (e.pointerId !== finger) return
+    if (e.pointerId !== finger || isTouchFinger) return
     applyDragCoords(localX(e), localY(e))
   }
 
@@ -1134,8 +1182,9 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   const onDown = (e: PointerEvent) => {
     byKey = false
-    const hostRect = root.getBoundingClientRect()
-    if (hostRect.width > 1 && hostRect.height > 1) {
+    refreshRootRect()
+    refreshOpticalThemeCache()
+    if (cachedRootRect.width > 1 && cachedRootRect.height > 1) {
       view.visible = true
     }
     // Refresh live theme/accent colors before opening the lens
@@ -1241,6 +1290,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   const ro =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
+          refreshRootRect()
+          snapshotDirty = true
           syncOrientation()
           if (!active) sync(false)
         })
@@ -1375,6 +1426,7 @@ onBeforeUnmount(() => {
       zIndex: 30,
       maxWidth: 'none',
       pointerEvents: 'none',
+      visibility: 'hidden',
       width: '0px',
       height: '0px'
     }"
