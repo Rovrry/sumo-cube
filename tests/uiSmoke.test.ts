@@ -862,18 +862,50 @@ describe('UI component smoke tests', () => {
 
     const pad = wrapper.find('[data-testid="timer-pad"]')
 
-    // 1) Press down immediately arms ('ready'), cancel aborts back to 'idle' without starting
-    await pad.trigger('pointerdown', { button: 0 })
-    expect(pad.attributes('data-state')).toBe('ready')
-    expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(true)
-    await pad.trigger('pointercancel')
-    expect(pad.attributes('data-state')).toBe('idle')
+    // 1) Press down immediately arms ('ready'), cancel / leaving pad / sliding finger outside pad aborts cleanly back to 'idle'
+    const padRectSpy = vi.spyOn(pad.element, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 100,
+      right: 400,
+      bottom: 350,
+      width: 300,
+      height: 250,
+      x: 100,
+      y: 100,
+      toJSON: () => ({})
+    })
+    try {
+      await pad.trigger('pointerdown', { button: 0, pointerId: 1, clientX: 200, clientY: 200 })
+      expect(pad.attributes('data-state')).toBe('ready')
+      expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(true)
+      await pad.trigger('pointercancel')
+      expect(pad.attributes('data-state')).toBe('idle')
 
-    // 2) Press down ('ready') -> release immediately starts 'running' (no 1.0s wait)
-    await pad.trigger('pointerdown', { button: 0 })
-    expect(pad.attributes('data-state')).toBe('ready')
-    await pad.trigger('pointerup', { button: 0 })
-    expect(pad.attributes('data-state')).toBe('running')
+      // Desktop mouse leaves card while pressed -> immediately cancels ready state (releasing outside never starts timer)
+      await pad.trigger('pointerdown', { button: 0, pointerId: 2, clientX: 200, clientY: 200 })
+      expect(pad.attributes('data-state')).toBe('ready')
+      await pad.trigger('pointerleave')
+      expect(pad.attributes('data-state')).toBe('idle')
+      window.dispatchEvent(new Event('pointerup'))
+      await flushPromises()
+      expect(pad.attributes('data-state')).toBe('idle')
+
+      // Android touch drags finger outside card bounds -> cancels immediately & releasing outside does not start timer
+      await pad.trigger('pointerdown', { button: 0, pointerId: 3, pointerType: 'touch', clientX: 220, clientY: 220 })
+      expect(pad.attributes('data-state')).toBe('ready')
+      await pad.trigger('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 520, clientY: 220 })
+      expect(pad.attributes('data-state')).toBe('idle')
+      await pad.trigger('pointerup', { button: 0, pointerId: 3, pointerType: 'touch', clientX: 520, clientY: 220 })
+      expect(pad.attributes('data-state')).toBe('idle')
+
+      // 2) Press down ('ready') -> release inside pad immediately starts 'running' (no 1.0s wait)
+      await pad.trigger('pointerdown', { button: 0, pointerId: 4, clientX: 220, clientY: 220 })
+      expect(pad.attributes('data-state')).toBe('ready')
+      await pad.trigger('pointerup', { button: 0, pointerId: 4, clientX: 220, clientY: 220 })
+      expect(pad.attributes('data-state')).toBe('running')
+    } finally {
+      padRectSpy.mockRestore()
+    }
 
     // Stop under real timers -> saves solve record & mounts Liquid Glass penalty bar with real timestamps
     await pad.trigger('pointerdown', { button: 0 })

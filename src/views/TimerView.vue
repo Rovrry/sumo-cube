@@ -71,6 +71,7 @@ const activeDateReel = ref<'header' | 'history' | null>(null)
 const historyReelOpenUp = ref(false)
 const headerReelWrapRef = ref<HTMLElement | null>(null)
 const historyReelWrapRef = ref<HTMLElement | null>(null)
+const timerPadRef = ref<HTMLElement | null>(null)
 const timerWaterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
 const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
 const selectedSolveKey = ref<string | null>(null)
@@ -90,6 +91,7 @@ let rafId: number | null = null
 let pbFlashTimeoutId: ReturnType<typeof setTimeout> | null = null
 let dateIntervalId: ReturnType<typeof setInterval> | null = null
 let activeHoldSource: 'key' | 'mouse' | null = null
+let activePointerId: number | null = null
 let unsubscribeSmartMoves: (() => void) | null = null
 const liveSmartMoves = ref<string[]>([])
 
@@ -473,6 +475,29 @@ function handleWindowKeyUp(e: KeyboardEvent) {
   finishTriggerUp('key')
 }
 
+function isPointInsidePad(clientX: number, clientY: number): boolean {
+  const el = timerPadRef.value
+  if (!el) return true
+  const rect = el.getBoundingClientRect()
+  if (rect.width < 2 || rect.height < 2) return true
+  return (
+    clientX >= rect.left &&
+    clientX <= rect.right &&
+    clientY >= rect.top &&
+    clientY <= rect.bottom
+  )
+}
+
+function cancelReadyHold() {
+  if (activeHoldSource === 'mouse' && timerState.value === 'ready') {
+    activeHoldSource = null
+    activePointerId = null
+    timerState.value = 'idle'
+    timerWaterGlassRef.value?.resetTrail()
+    void triggerMobileHaptic('light')
+  }
+}
+
 function handlePadPointerDown(e: PointerEvent) {
   if (e.button === 0 || e.pointerType !== 'mouse') {
     timerWaterGlassRef.value?.handleTrail(e.clientX, e.clientY, true, false)
@@ -480,10 +505,20 @@ function handlePadPointerDown(e: PointerEvent) {
   if (!settings.timerMouseEnabled || isRecordingKey.value) return
   if (e.button !== 0) return
   e.preventDefault()
+  activePointerId = e.pointerId
   beginTriggerDown('mouse')
 }
 
 function handlePadPointerMove(e: PointerEvent) {
+  if (
+    activeHoldSource === 'mouse' &&
+    timerState.value === 'ready' &&
+    (activePointerId === null || e.pointerId === activePointerId) &&
+    !isPointInsidePad(e.clientX, e.clientY)
+  ) {
+    cancelReadyHold()
+    return
+  }
   const isMouseHover = e.pointerType === 'mouse' && e.buttons === 0
   timerWaterGlassRef.value?.handleTrail(e.clientX, e.clientY, false, isMouseHover)
 }
@@ -491,6 +526,10 @@ function handlePadPointerMove(e: PointerEvent) {
 function handlePadTouchMove(e: TouchEvent) {
   if (e.touches.length === 0) return
   const t = e.touches[0]
+  if (activeHoldSource === 'mouse' && timerState.value === 'ready' && !isPointInsidePad(t.clientX, t.clientY)) {
+    cancelReadyHold()
+    return
+  }
   timerWaterGlassRef.value?.handleTrail(t.clientX, t.clientY, false, false)
 }
 
@@ -498,19 +537,35 @@ function handlePadPointerUp(e: PointerEvent) {
   timerWaterGlassRef.value?.resetTrail()
   if (!settings.timerMouseEnabled || isRecordingKey.value) return
   if (e.button !== 0) return
+  if (activeHoldSource === 'mouse' && timerState.value === 'ready') {
+    if (activePointerId !== null && e.pointerId !== activePointerId) return
+    if (!isPointInsidePad(e.clientX, e.clientY)) {
+      cancelReadyHold()
+      return
+    }
+  }
+  activePointerId = null
   finishTriggerUp('mouse')
 }
 
 function handlePadPointerCancel() {
   timerWaterGlassRef.value?.resetTrail()
-  if (activeHoldSource === 'mouse' && timerState.value === 'ready') {
-    activeHoldSource = null
-    timerState.value = 'idle'
-  }
+  cancelReadyHold()
 }
 
 function handlePadPointerLeave() {
   timerWaterGlassRef.value?.resetTrail()
+  cancelReadyHold()
+}
+
+function handleWindowPointerUp(e: PointerEvent) {
+  if (activeHoldSource !== 'mouse' || timerState.value !== 'ready') return
+  if (activePointerId !== null && e.pointerId !== activePointerId) return
+  cancelReadyHold()
+}
+
+function handleWindowPointerCancel() {
+  cancelReadyHold()
 }
 
 async function setSolvePenalty(solve: SolveRecord, penalty: SolvePenalty) {
@@ -579,6 +634,8 @@ onMounted(() => {
   window.addEventListener('keyup', handleWindowKeyUp)
   window.addEventListener('blur', handleWindowBlur)
   window.addEventListener('pointerdown', handleDocumentPointerDown)
+  window.addEventListener('pointerup', handleWindowPointerUp)
+  window.addEventListener('pointercancel', handleWindowPointerCancel)
   unsubscribeSmartMoves = smartStore.subscribeMoves((move, isSolvedAfter) => {
     if (!smartStore.isConnected || activeMode.value !== '3x3') return
     if (timerState.value === 'idle') {
@@ -606,6 +663,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopRaf()
   activeHoldSource = null
+  activePointerId = null
   if (launchPopTimer !== null) {
     clearTimeout(launchPopTimer)
     launchPopTimer = null
@@ -624,6 +682,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', handleWindowKeyUp)
   window.removeEventListener('blur', handleWindowBlur)
   window.removeEventListener('pointerdown', handleDocumentPointerDown)
+  window.removeEventListener('pointerup', handleWindowPointerUp)
+  window.removeEventListener('pointercancel', handleWindowPointerCancel)
 })
 </script>
 
@@ -866,6 +926,7 @@ onBeforeUnmount(() => {
 
         <!-- Hero Interactive Liquid Glass Timer Pad (Fills Main Stage) -->
         <section
+          ref="timerPadRef"
           data-testid="timer-pad"
           data-glass-host=""
           :data-state="timerState"
@@ -885,7 +946,6 @@ onBeforeUnmount(() => {
           @pointercancel="handlePadPointerCancel"
           @pointerleave="handlePadPointerLeave"
           @touchmove.passive="handlePadTouchMove"
-          @touchend="handlePadPointerLeave"
         >
           <!-- Real-Time Shallow-Water Ripple Glass Layer (Synced across Android & Linux Desktop) -->
           <div class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[16px]">
