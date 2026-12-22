@@ -518,7 +518,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
     <div
       ref="cardsScrollRef"
       class="cb-scroll relative flex-1 overflow-y-auto"
-      :class="isNarrowPhone ? 'p-2.5 pb-24' : isAndroidTouchMode ? 'p-3.5 pb-24' : 'p-4'"
+      :class="isNarrowPhone ? 'p-2.5 pb-24' : isAndroidTouchMode ? 'p-3.5 pb-24' : 'p-4 pb-8'"
       @scroll.passive="scheduleCylinderUpdate"
     >
       <EmptyState

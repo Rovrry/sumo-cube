@@ -79,6 +79,12 @@ export function useCylinderScroll(
     if (vh < 80) return
 
     const scrollTop = container.scrollTop
+    const maxScrollTop = Math.max(0, container.scrollHeight - vh)
+    const remainingScroll = Math.max(0, maxScrollTop - scrollTop)
+    const releaseDist = Math.max(180, vh * 0.42)
+    const rawBotPresence = maxScrollTop <= 4 ? 0 : Math.min(1, remainingScroll / releaseDist)
+    const botPresence = rawBotPresence * rawBotPresence * (3 - 2 * rawBotPresence)
+
     const dt = Math.max(8, now - lastScrollTs)
     const rawVel = (scrollTop - lastScrollTop) / dt // px/ms
     lastScrollTop = scrollTop
@@ -86,8 +92,8 @@ export function useCylinderScroll(
     smoothScrollVel = smoothScrollVel * 0.7 + Math.max(-2.6, Math.min(2.6, rawVel)) * 0.3
 
     const velTilt = Math.max(-8, Math.min(8, smoothScrollVel * 4.2))
-    const botZoneStart = vh * 0.48
-    const botSpan = Math.max(130, vh * 0.48)
+    const botZoneStart = vh >= 680 ? vh * 0.64 : vh * 0.54
+    const botSpan = Math.max(120, vh - botZoneStart)
 
     cards.forEach((el) => {
       const cardH = el.offsetHeight
@@ -112,10 +118,11 @@ export function useCylinderScroll(
         topCurve = Math.max(0, Math.min(1, effectiveOver / span))
       }
 
-      // 2) Bottom cylindrical entry: cards entering from lower half roll smoothly up onto the cylinder face
+      // 2) Bottom cylindrical entry: cards entering from lower zone roll up onto the cylinder face,
+      //    and smoothly unfold completely flat as the user reaches the end of the scroll list
       let botCurve = 0
-      if (layoutTop > botZoneStart) {
-        botCurve = Math.max(0, Math.min(1, (layoutTop - botZoneStart) / botSpan))
+      if (botPresence > 0.004 && layoutTop > botZoneStart) {
+        botCurve = Math.max(0, Math.min(1, (layoutTop - botZoneStart) / botSpan)) * botPresence
       }
 
       if (topCurve > 0.006) {
