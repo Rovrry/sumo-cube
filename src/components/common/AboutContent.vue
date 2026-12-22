@@ -143,26 +143,22 @@ async function copyUninstallCmd() {
         :pointer-active="heroPointerActive"
         :intensity="1.05"
       />
-      <div class="relative z-10 flex min-h-[152px] flex-col justify-between">
+      <div class="relative z-10 flex flex-col items-center py-2 text-center">
         <div
-          class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border shadow-lg"
-          style="background: rgba(255, 255, 255, 0.92); border-color: rgba(255, 255, 255, 0.28)"
+          class="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border shadow-xl"
+          style="background: rgba(255, 255, 255, 0.94); border-color: rgba(255, 255, 255, 0.34); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(255, 255, 255, 0.06)"
         >
           <img :src="appIconUrl" :alt="info.appName" class="h-full w-full object-cover" />
         </div>
-        <div class="pt-7">
-          <div class="flex items-baseline gap-2.5">
-            <h1 class="text-[30px] font-semibold tracking-tight text-white/95" style="line-height: 1.08">
-              {{ info.appName }}
-            </h1>
-            <span class="font-mono text-xs font-medium tracking-wider text-white/50">
-              v{{ info.version }}
-            </span>
-          </div>
-          <p class="mt-1.5 font-mono text-[11px] tracking-widest text-white/45">
-            {{ info.platform.toUpperCase() }}{{ info.electronVersion ? ` · ELECTRON ${info.electronVersion}` : '' }} · MIT LICENSE
-          </p>
-        </div>
+        <h1
+          class="mt-3 text-[28px] font-bold tracking-[0.08em] text-white/95"
+          style="line-height: 1.1; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6)"
+        >
+          {{ isEn ? 'SuMo' : '素魔' }}
+        </h1>
+        <p class="mt-1.5 font-mono text-[10.5px] tracking-[0.18em] text-white/50">
+          {{ info.platform.toUpperCase() }}{{ info.electronVersion ? ` · ELECTRON ${info.electronVersion}` : '' }} · MIT LICENSE · OFFLINE
+        </p>
       </div>
     </div>
 

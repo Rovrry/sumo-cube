@@ -153,46 +153,41 @@ onBeforeUnmount(() => {
             style="background: linear-gradient(90deg, transparent 8%, rgba(255, 255, 255, 0.26) 50%, transparent 92%)"
           />
 
-          <!-- Interactive Top Hero Header (Seamless over Full-Modal Topographic Field) -->
+          <!-- Centered Top Hero Header (Seamless over Full-Modal Topographic Field) -->
           <div
             data-testid="about-topo-hero"
-            class="relative z-10 shrink-0 select-none border-b px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5"
+            class="relative z-10 shrink-0 select-none border-b px-6 pb-4 pt-5 sm:pb-5 sm:pt-6"
             style="border-color: rgba(255, 255, 255, 0.09)"
           >
-            <div class="flex min-h-[136px] flex-col justify-between">
-              <div class="flex items-start justify-between gap-3">
-                <div
-                  class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border shadow-lg"
-                  style="background: rgba(255, 255, 255, 0.92); border-color: rgba(255, 255, 255, 0.28)"
-                >
-                  <img :src="appIconUrl" :alt="info.appName" class="h-full w-full object-cover" />
-                </div>
+            <button
+              type="button"
+              data-testid="about-modal-close"
+              aria-label="Close about modal"
+              class="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border text-white/80 transition-all hover:bg-white/15 hover:text-white active:scale-90 sm:right-5 sm:top-5"
+              style="background: rgba(16, 15, 24, 0.56); border-color: rgba(255, 255, 255, 0.18)"
+              @click.stop="close"
+            >
+              <X class="h-4 w-4" />
+            </button>
 
-                <button
-                  type="button"
-                  data-testid="about-modal-close"
-                  aria-label="Close about modal"
-                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border text-white/80 transition-all hover:bg-white/15 hover:text-white active:scale-90"
-                  style="background: rgba(16, 15, 24, 0.56); border-color: rgba(255, 255, 255, 0.18)"
-                  @click.stop="close"
-                >
-                  <X class="h-4 w-4" />
-                </button>
+            <div class="flex flex-col items-center text-center">
+              <div
+                class="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border shadow-xl"
+                style="background: rgba(255, 255, 255, 0.94); border-color: rgba(255, 255, 255, 0.34); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(255, 255, 255, 0.06)"
+              >
+                <img :src="appIconUrl" :alt="info.appName" class="h-full w-full object-cover" />
               </div>
 
-              <div class="pt-6">
-                <div class="flex items-baseline gap-2.5">
-                  <h2 class="text-[28px] font-semibold tracking-tight text-white/95 sm:text-[31px]" style="line-height: 1.08; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55)">
-                    {{ isEn ? 'SuMo' : '素魔' }}
-                  </h2>
-                  <span class="font-mono text-xs font-medium tracking-wider text-white/55">
-                    v{{ info.version }}
-                  </span>
-                </div>
-                <p class="mt-1.5 font-mono text-[11px] tracking-widest text-white/50">
-                  {{ info.platform.toUpperCase() }} · MIT LICENSE · OFFLINE
-                </p>
-              </div>
+              <h2
+                class="mt-3 text-[26px] font-bold tracking-[0.08em] text-white/95 sm:text-[28px]"
+                style="line-height: 1.1; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6)"
+              >
+                {{ isEn ? 'SuMo' : '素魔' }}
+              </h2>
+
+              <p class="mt-1.5 font-mono text-[10.5px] tracking-[0.18em] text-white/50">
+                {{ info.platform.toUpperCase() }} · MIT LICENSE · OFFLINE
+              </p>
             </div>
           </div>
 
