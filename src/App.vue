@@ -6,6 +6,7 @@ import { PanelLeftOpen } from 'lucide-vue-next'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import MobileTabBar from '@/components/layout/MobileTabBar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
+import AboutModal from '@/components/common/AboutModal.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -146,6 +147,8 @@ function handleGlobalKeydown(e: KeyboardEvent) {
   } else if ((e.ctrlKey || e.metaKey) && e.key === '3') {
     e.preventDefault()
     void router.push('/smart-cube')
+  } else if (e.key === 'Escape' && ui.aboutOpen) {
+    ui.closeAbout()
   } else if (e.key === 'Escape' && ui.searchOpen) {
     ui.searchOpen = false
   } else if (e.key === 'Escape' && ui.mobileDetailOpen) {
@@ -167,6 +170,10 @@ onMounted(async () => {
       const handle = await CapApp.addListener('backButton', () => {
         if (ui.confirmState.visible) {
           ui.resolveConfirm(false)
+          return
+        }
+        if (ui.aboutOpen) {
+          ui.closeAbout()
           return
         }
         if (ui.searchOpen) {
@@ -285,6 +292,7 @@ onBeforeUnmount(() => {
     </main>
 
     <MobileTabBar v-if="isCompactNav" />
+    <AboutModal v-model="ui.aboutOpen" />
     <SearchModal />
     <ConfirmDialog />
     <ToastContainer />

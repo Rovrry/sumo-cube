@@ -1,0 +1,160 @@
+/* Offline Bundled SIL-OFL Open-Source Font Subsets (Zero runtime network calls) */
+
+/* Apple-inspired Crisp Neo-Grotesque (Inter Latin + Noto Sans SC Light) */
+@font-face {
+  font-family: 'SuMoAppleLatin';
+  src: url('../assets/fonts/apple-latin-0.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoApple0';
+  src: url('../assets/fonts/apple-cjk-0.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoApple1';
+  src: url('../assets/fonts/apple-cjk-1.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoApple2';
+  src: url('../assets/fonts/apple-cjk-2.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoApple3';
+  src: url('../assets/fonts/apple-cjk-3.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoApple4';
+  src: url('../assets/fonts/apple-cjk-4.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Kaiti Brush Script (LXGW WenKai, SIL OFL) */
+@font-face {
+  font-family: 'SuMoKaiti0';
+  src: url('../assets/fonts/kaiti-0.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoKaiti1';
+  src: url('../assets/fonts/kaiti-1.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoKaiti2';
+  src: url('../assets/fonts/kaiti-2.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoKaiti3';
+  src: url('../assets/fonts/kaiti-3.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoKaiti4';
+  src: url('../assets/fonts/kaiti-4.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Cursive Brush Script (Long Cang 草书, SIL OFL) */
+@font-face {
+  font-family: 'SuMoCursive0';
+  src: url('../assets/fonts/cursive-0.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoCursive1';
+  src: url('../assets/fonts/cursive-1.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoCursive2';
+  src: url('../assets/fonts/cursive-2.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoCursive3';
+  src: url('../assets/fonts/cursive-3.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoCursive4';
+  src: url('../assets/fonts/cursive-4.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Songti Classic Serif (Noto Serif SC, SIL OFL) */
+@font-face {
+  font-family: 'SuMoSongti0';
+  src: url('../assets/fonts/songti-0.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoSongti1';
+  src: url('../assets/fonts/songti-1.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoSongti2';
+  src: url('../assets/fonts/songti-2.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoSongti3';
+  src: url('../assets/fonts/songti-3.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SuMoSongti4';
+  src: url('../assets/fonts/songti-4.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+html[data-font-family='apple'] {
+  letter-spacing: -0.012em;
+}

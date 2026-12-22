@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Activity, BarChart3, Clock, Gauge, Layers, Trophy } from 'lucide-vue-next'
+import { Activity, BarChart3, Clock, Gauge, Trophy } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { computeTimerStats, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
 import GlassLens from '@/components/common/GlassLens.vue'
+import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
 import StatsFloppyDeck from '@/components/timer/StatsFloppyDeck.vue'
 import { useViewportLayout } from '@/utils/mobileEnv'
 import type { CubeMode, SolveRecord } from '@/types/domain'
@@ -850,104 +851,14 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
       </div>
     </section>
 
-    <!-- Row 5: Per-Mode Training Summary (Donut + Stacked Mode Mini-Bar Cards) -->
-    <section data-testid="stats-per-mode-card" class="cb-glass-panel rounded-2xl p-4">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <Layers class="h-4 w-4 text-sky-400" />
-          <h3 class="text-sm font-semibold" style="color: var(--text-primary)">
-            {{ isEn ? 'Per-Mode Training Breakdown' : '各阶数训练统计' }}
-          </h3>
-        </div>
-        <div
-          role="radiogroup"
-          aria-orientation="horizontal"
-          data-glass-host=""
-          class="cb-segmented flex items-center gap-0.5"
-          style="--cb-segmented-inactive-color: var(--text-muted)"
-        >
-          <GlassLens :value="breakdownMetric" orientation="horizontal" :disabled="!glassEnabled" />
-          <button
-            v-for="m in [
-              { id: 'count', zh: '次数', en: 'Count' },
-              { id: 'mean', zh: '均速', en: 'Mean' },
-              { id: 'best', zh: '最佳', en: 'Best' }
-            ] as const"
-            :key="m.id"
-            type="button"
-            role="radio"
-            :aria-checked="breakdownMetric === m.id"
-            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-0.5 text-[11px] font-medium transition-colors"
-            :style="breakdownMetric === m.id ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-            @click="breakdownMetric = m.id"
-          >
-            <span
-              v-if="breakdownMetric === m.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-            />
-            <span class="relative z-20">{{ isEn ? m.en : m.zh }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 items-center gap-5 md:grid-cols-[164px_minmax(0,1fr)]">
-        <!-- Left Mode Share Donut -->
-        <div class="relative mx-auto h-[142px] w-[142px]">
-          <svg viewBox="0 0 124 124" class="h-full w-full -rotate-90">
-            <circle cx="62" cy="62" r="50" fill="none" stroke="var(--border-subtle)" stroke-width="11" />
-            <circle
-              v-for="sl in perModeBreakdown.slices"
-              :key="sl.id"
-              cx="62"
-              cy="62"
-              r="50"
-              fill="none"
-              :stroke="sl.color"
-              stroke-width="11"
-              stroke-linecap="butt"
-              :stroke-dasharray="sl.dasharray"
-              :stroke-dashoffset="sl.dashoffset"
-            />
-          </svg>
-          <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span class="font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
-              {{ perModeBreakdown.totalSolves }}
-            </span>
-            <span class="text-[10px]" style="color: var(--text-muted)">{{ isEn ? 'All Modes' : '全阶累计' }}</span>
-          </div>
-        </div>
-
-        <!-- Right Stacked Per-Mode Cards with Mini Segmented Activity Bars -->
-        <div class="space-y-2.5">
-          <div
-            v-for="row in perModeBreakdown.rows"
-            :key="row.mode"
-            class="cb-glass-panel rounded-xl px-3.5 py-2.5"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 rounded-full" :style="{ backgroundColor: row.color }" />
-                <span class="font-semibold" style="color: var(--text-primary)">{{ row.label }}</span>
-                <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">{{ row.percent }}%</span>
-              </div>
-              <div class="flex items-center gap-3 font-mono text-[11.5px] tabular-nums">
-                <span style="color: var(--text-primary)">{{ row.metricDisplay }}</span>
-                <span style="color: var(--text-muted)">{{ isEn ? 'Best' : '最佳' }} {{ row.bestText }}</span>
-              </div>
-            </div>
-            <div class="mt-2 grid grid-cols-[repeat(24,minmax(0,1fr))] gap-1">
-              <div
-                v-for="bar in row.miniBars"
-                :key="bar.key"
-                class="h-2.5 rounded-[2px]"
-                :class="`cb-heat-lv-${bar.level}`"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+    <!-- Row 5: Per-Mode Training Summary (Interactive 3D / Flat Extruded Donut Card) -->
+    <PerMode3DDonutCard
+      :rows="perModeBreakdown.rows"
+      :total-solves="perModeBreakdown.totalSolves"
+      :metric="breakdownMetric"
+      :is-en="isEn"
+      :glass-enabled="glassEnabled"
+      @update:metric="breakdownMetric = $event"
+    />
   </div>
 </template>

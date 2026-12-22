@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { Download, Info, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
@@ -32,14 +31,13 @@ import { platformBridge } from '@/utils/platformBridge'
 import { ACCENT_SWEEP_PALETTES, buildHueSweepPalette, resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import type { AppLocale, BackupRecord, CubeMode, GlassEdgeEffect, ThemeTransitionStyle } from '@/types/domain'
 
-const router = useRouter()
 const { t, isEn } = useI18n()
 const mascot = useAiMascotStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
-const { isNarrowPhone, isAndroidTouchMode } = useViewportLayout()
+const { isNarrowPhone } = useViewportLayout()
 
 // Draft font sizes during slider drag: keeps the entire Settings page layout rock-steady
 // while dragging (no jarring rem reflow under the finger), updating Live Preview in real time
@@ -364,11 +362,11 @@ async function handleResetLetterIcon(letter: string) {
             {{ t('settings.title') }}
           </h1>
           <button
-            v-if="isNarrowPhone"
             type="button"
-            class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium"
+            data-testid="settings-about-btn"
+            class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-transform active:scale-95"
             style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-secondary)"
-            @click="router.push('/about')"
+            @click="ui.openAbout()"
           >
             <Info class="h-3.5 w-3.5" />
             <span>{{ isEn ? 'About' : '关于' }}</span>
@@ -392,7 +390,7 @@ async function handleResetLetterIcon(letter: string) {
             <GlassLens
               :value="activePane"
               orientation="horizontal"
-              :disabled="isNarrowPhone"
+              :disabled="false"
             />
             <button
               v-for="pane in SETTINGS_PANES"
@@ -449,7 +447,8 @@ async function handleResetLetterIcon(letter: string) {
           <GlassLens
             :value="settings.locale"
             orientation="grid"
-            :drag-select="!isAndroidTouchMode"
+            :drag-select="true"
+            :touch-hold-ms="190"
             :disabled="false"
           />
           <button
@@ -528,7 +527,8 @@ async function handleResetLetterIcon(letter: string) {
           <GlassLens
             :value="settings.themeTransitionStyle"
             orientation="grid"
-            :drag-select="!isAndroidTouchMode"
+            :drag-select="true"
+            :touch-hold-ms="190"
           />
           <button
             v-for="opt in TRANSITION_STYLES"
@@ -579,7 +579,8 @@ async function handleResetLetterIcon(letter: string) {
             <GlassLens
               :value="settings.glassEdgeEffect"
               orientation="grid"
-              :drag-select="!isAndroidTouchMode"
+              :drag-select="true"
+              :touch-hold-ms="190"
               :disabled="false"
             />
             <button
@@ -767,13 +768,14 @@ async function handleResetLetterIcon(letter: string) {
             aria-orientation="horizontal"
             :aria-label="t('settings.fontFamily')"
             data-glass-host=""
-            class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+            class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
             style="--cb-segmented-inactive-color: var(--text-primary)"
           >
             <GlassLens
               :value="settings.fontFamilyPreset"
               orientation="grid"
-              :drag-select="!isAndroidTouchMode"
+              :drag-select="true"
+              :touch-hold-ms="190"
               :disabled="false"
             />
             <button
@@ -800,6 +802,9 @@ async function handleResetLetterIcon(letter: string) {
               />
               <div class="relative z-20 text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
                 {{ isEn ? item.labelEn : item.label }}
+              </div>
+              <div class="relative z-20 mt-0.5 truncate text-[10.5px]" :style="{ fontFamily: item.sans, color: 'var(--text-muted)' }">
+                {{ isEn ? 'SuMo Aa 123' : '素魔公式 Aa' }}
               </div>
             </button>
           </div>

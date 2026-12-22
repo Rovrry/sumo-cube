@@ -392,7 +392,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let snapshotDirty = true
   let paintedSliceKey = ''
   let paintedThemeSig = ''
-  let cachedRootRect = { left: 0, top: 0, width: 0, height: 0 }
+  let cachedRootRect = { left: 0, top: 0, width: 0, height: 0, scaleX: 1, scaleY: 1 }
   let cachedGlassStyle = 'wave'
   let cachedEdgeMode = 'wca'
   let cachedIsDark = true
@@ -400,11 +400,15 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   const refreshRootRect = () => {
     const r = root.getBoundingClientRect()
+    const layoutW = root.offsetWidth || r.width
+    const layoutH = root.offsetHeight || r.height
     cachedRootRect = {
       left: r.left,
       top: r.top,
-      width: root.offsetWidth || r.width,
-      height: root.offsetHeight || r.height
+      width: layoutW,
+      height: layoutH,
+      scaleX: r.width > 1 && layoutW > 1 ? layoutW / r.width : 1,
+      scaleY: r.height > 1 && layoutH > 1 ? layoutH / r.height : 1
     }
   }
 
@@ -657,15 +661,24 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     mx.v = my.v = mw.v = mh.v = mr.v = 0
   }
 
-  const options = () =>
-    [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')]
+  const options = () => {
+    const a = root.getBoundingClientRect()
+    const sx = a.width > 1 && root.offsetWidth > 1 ? root.offsetWidth / a.width : 1
+    const sy = a.height > 1 && root.offsetHeight > 1 ? root.offsetHeight / a.height : 1
+    return [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')]
       .filter((el) => !el.closest('[data-open="false"]'))
       .map((el) => {
-        const a = root.getBoundingClientRect()
         const b = el.getBoundingClientRect()
-        return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
+        return {
+          el,
+          x: (b.left - a.left + b.width / 2) * sx,
+          y: (b.top - a.top + b.height / 2) * sy,
+          w: b.width * sx,
+          h: b.height * sy
+        }
       })
       .filter((o) => o.w > 2 && o.h > 2)
+  }
 
   const isColumn = (list: ReturnType<typeof options>) =>
     list.length >= 2 &&
@@ -825,8 +838,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
             )
             if (scroller.scrollTop !== prevTop) {
               refreshRootRect()
-              dragX = lastClientX - cachedRootRect.left
-              dragY = lastClientY - cachedRootRect.top
+              dragX = (lastClientX - cachedRootRect.left) * cachedRootRect.scaleX
+              dragY = (lastClientY - cachedRootRect.top) * cachedRootRect.scaleY
               view.dirty = true
             }
           }
@@ -1039,6 +1052,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const a = root.getBoundingClientRect()
     const b = el.getBoundingClientRect()
     if (b.width < 2 || b.height < 2) return null
+    const sx = a.width > 1 && root.offsetWidth > 1 ? root.offsetWidth / a.width : 1
+    const sy = a.height > 1 && root.offsetHeight > 1 ? root.offsetHeight / a.height : 1
     const s = engine.resolveColor(surfaceColorOf(root.parentElement))
     surface = [s[0], s[1], s[2]]
     const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
@@ -1047,15 +1062,15 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     color = [lerp(track[0], c[0], c[3]), lerp(track[1], c[1], c[3]), lerp(track[2], c[2], c[3])]
     const st = getComputedStyle(el)
     if (!active) selectedColor = st.color
-    let r = cornerOf(hl, b.width, b.height)
+    const w = b.width * sx
+    const h = b.height * sy
+    let r = cornerOf(hl, w, h)
     if (st.overflowX !== 'visible' || st.overflowY !== 'visible') {
-      r = Math.max(r, cornerOf(el, b.width, b.height))
+      r = Math.max(r, cornerOf(el, w, h))
     }
-    const w = b.width
-    const h = b.height
     return {
-      x: b.left - a.left + w / 2,
-      y: b.top - a.top + h / 2,
+      x: (b.left - a.left + b.width / 2) * sx,
+      y: (b.top - a.top + b.height / 2) * sy,
       w,
       h,
       r: r >= Math.min(w, h) / 2 - 0.5 ? null : r
@@ -1112,11 +1127,11 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let downY = 0
   let moved = false
   const localXYFromClient = (clientX: number, clientY: number) => ({
-    x: clientX - cachedRootRect.left,
-    y: clientY - cachedRootRect.top
+    x: (clientX - cachedRootRect.left) * cachedRootRect.scaleX,
+    y: (clientY - cachedRootRect.top) * cachedRootRect.scaleY
   })
-  const localX = (e: PointerEvent) => e.clientX - cachedRootRect.left
-  const localY = (e: PointerEvent) => e.clientY - cachedRootRect.top
+  const localX = (e: PointerEvent) => (e.clientX - cachedRootRect.left) * cachedRootRect.scaleX
+  const localY = (e: PointerEvent) => (e.clientY - cachedRootRect.top) * cachedRootRect.scaleY
 
   const engageTouchGridLock = () => {
     if (isTouchFinger && isGrid) {
@@ -1226,7 +1241,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   const applyDragCoords = (x: number, y: number) => {
     // On touch in a 2D scrollable grid, quick swipe before long-press activates lets native scrolling win
     if (isTouchFinger && isGrid && !touchScrollLocked) {
-      if (Math.hypot(x - downX, y - downY) > 10) {
+      if (Math.hypot(x - downX, y - downY) > 12) {
         abortTouchForScroll()
       }
       return
@@ -1268,7 +1283,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       if (touchScrollLocked) {
         if (e.cancelable) e.preventDefault()
         applyDragCoords(x, y)
-      } else if (Math.hypot(x - downX, y - downY) > 10) {
+      } else if (Math.hypot(x - downX, y - downY) > 12) {
         abortTouchForScroll()
       }
       return
@@ -1334,6 +1349,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const near = nearest(releaseX, releaseY, opts)
     const landedOnDifferentOption = Boolean(near && startOption && near.el !== startOption)
 
+    const wasTouchLocked = touchScrollLocked
     finger = -1
     activeTouchId = null
     downOptionEl = null
@@ -1348,7 +1364,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     clearTimeout(holdTimer)
     holdTimer = 0
     pressed = false
-    if ((wasMoved || landedOnDifferentOption) && commit) {
+    if ((wasMoved || landedOnDifferentOption || (wasTouchLocked && apart)) && commit) {
       // Suppress browser's delayed compatibility click on the original start button after a touch scrub
       if (sourceTouchEvent?.cancelable) {
         sourceTouchEvent.preventDefault()

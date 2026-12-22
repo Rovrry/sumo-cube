@@ -10,8 +10,10 @@ import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
 import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
+import MobileLibraryHeader from '@/components/layout/MobileLibraryHeader.vue'
 import StateWorkspace from '@/components/layout/StateWorkspace.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
+import AboutModal from '@/components/common/AboutModal.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SmartCubeView from '@/views/SmartCubeView.vue'
 import AboutView from '@/views/AboutView.vue'
@@ -621,14 +623,16 @@ describe('UI component smoke tests', () => {
     expect(settingsStore.locale).toBe('en-US')
     expect(settingsWrapper.text()).toContain('Settings, Theme & Data')
     expect(settingsWrapper.text()).toContain('Minimal Mono')
-    expect(settingsWrapper.text()).toContain('System Sans')
-    expect(settingsWrapper.text()).toContain('Modern Sans')
-    expect(settingsWrapper.text()).toContain('Classic Serif')
-    expect(settingsWrapper.text()).toContain('Geek Monospace')
+    expect(settingsWrapper.text()).toContain('System Default')
+    expect(settingsWrapper.text()).toContain('Apple Font')
+    expect(settingsWrapper.text()).toContain('Kaiti Brush')
+    expect(settingsWrapper.text()).toContain('Cursive Script')
+    expect(settingsWrapper.text()).toContain('Songti Serif')
     expect(settingsWrapper.text()).toContain('Live Typography Preview')
     expect(settingsWrapper.text()).toContain('Small 14px')
     expect(settingsWrapper.text()).toContain('Compact 16px')
-    expect(settingsWrapper.text()).not.toContain('系统黑体')
+    expect(settingsWrapper.text()).not.toContain('系统默认')
+    expect(settingsWrapper.text()).not.toContain('楷书字体')
     expect(settingsWrapper.text()).not.toContain('实时排版预览')
     expect(settingsWrapper.text()).not.toContain('极简黑白 Mono')
     await settingsWrapper.find('button[data-testid="locale-zh-CN"]').trigger('click')
@@ -679,9 +683,46 @@ describe('UI component smoke tests', () => {
     expect(settingsStore.uiFontSize).toBeLessThan(18)
     expect(document.documentElement.style.fontSize).toBe(`${settingsStore.uiFontSize}px`)
 
-    await settingsWrapper.find('button[data-testid="font-family-serif"]').trigger('click')
-    expect(settingsStore.fontFamilyPreset).toBe('serif')
-    expect(document.documentElement.getAttribute('data-font-family')).toBe('serif')
+    expect(settingsWrapper.find('button[data-testid="font-family-system"]').exists()).toBe(true)
+    expect(settingsWrapper.find('button[data-testid="font-family-apple"]').exists()).toBe(true)
+    expect(settingsWrapper.find('button[data-testid="font-family-kaiti"]').exists()).toBe(true)
+    expect(settingsWrapper.find('button[data-testid="font-family-cursive"]').exists()).toBe(true)
+    expect(settingsWrapper.find('button[data-testid="font-family-songti"]').exists()).toBe(true)
+    expect(settingsWrapper.find('button[data-testid="font-family-mono"]').exists()).toBe(false)
+
+    await settingsWrapper.find('button[data-testid="font-family-kaiti"]').trigger('click')
+    expect(settingsStore.fontFamilyPreset).toBe('kaiti')
+    expect(document.documentElement.getAttribute('data-font-family')).toBe('kaiti')
+
+    // Top-right About button & MobileLibraryHeader top-left brand icon both open the global animated secondary About modal
+    const uiStore = useUiStore()
+    const aboutModalHost = mount(
+      {
+        components: { AboutModal },
+        setup: () => ({ ui: uiStore }),
+        template: '<AboutModal v-model="ui.aboutOpen" />'
+      },
+      { global: { plugins: [pinia] } }
+    )
+    await settingsWrapper.find('button[data-testid="settings-about-btn"]').trigger('click')
+    await flushPromises()
+    expect(uiStore.aboutOpen).toBe(true)
+    expect(document.body.querySelector('[data-testid="about-secondary-modal"]')).not.toBeNull()
+    const closeAboutBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="about-modal-close"]')
+    closeAboutBtn?.click()
+    await flushPromises()
+    expect(uiStore.aboutOpen).toBe(false)
+    expect(document.body.querySelector('[data-testid="about-secondary-modal"]')).toBeNull()
+
+    const mobileHeaderWrapper = mount(MobileLibraryHeader, { global: { plugins: [pinia] } })
+    await mobileHeaderWrapper.find('button[data-testid="mobile-brand-about-btn"]').trigger('click')
+    await flushPromises()
+    expect(uiStore.aboutOpen).toBe(true)
+    expect(document.body.querySelector('[data-testid="about-secondary-modal"]')).not.toBeNull()
+    uiStore.closeAbout()
+    await flushPromises()
+    mobileHeaderWrapper.unmount()
+    aboutModalHost.unmount()
 
     await settingsWrapper.find('button[data-testid="font-reset-btn"]').trigger('click')
     expect(settingsStore.uiFontSize).toBe(16)
@@ -689,7 +730,7 @@ describe('UI component smoke tests', () => {
     expect(settingsStore.fontFamilyPreset).toBe('system')
   })
 
-  it('TimerView defaults to 1.0s hold-to-start, supports switching to instant mode, and custom key rebinding', async () => {
+  it('TimerView uses press-to-ready and release-to-start timing without legacy mode toggles, and supports custom key rebinding', async () => {
     localStorage.clear()
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -706,10 +747,11 @@ describe('UI component smoke tests', () => {
     const settings = useSettingStore()
 
     expect(settings.timerTriggerKey).toBe('Space')
-    expect(settings.timerStartMode).toBe('hold')
     const wrapper = mount(TimerView, { global: { plugins: [pinia, router] } })
     await flushPromises()
 
+    expect(wrapper.find('[data-testid="timer-mode-instant"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="timer-mode-hold"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('0.00')
     expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
     expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(true)
@@ -768,6 +810,17 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="stats-heatmap-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="stats-timeline-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="stats-per-mode-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="per-mode-3d-canvas"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="per-mode-view-3d"]').attributes('aria-checked')).toBe('true')
+    await wrapper.find('[data-testid="per-mode-view-flat"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="per-mode-view-flat"]').attributes('aria-checked')).toBe('true')
+    await wrapper.find('[data-testid="per-mode-legend-3x3"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="per-mode-legend-3x3"]').attributes('data-focused')).toBe('true')
+    await wrapper.find('[data-testid="per-mode-legend-3x3"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="per-mode-legend-3x3"]').attributes('data-focused')).toBe('false')
     expect(wrapper.find('[data-testid="stats-demo-toggle"]').exists()).toBe(false)
 
     // Verify Android/mobile fanned 3.5" floppy KPI deck stacks 3 cards and cycles/brings cards to front on tap
@@ -809,27 +862,18 @@ describe('UI component smoke tests', () => {
 
     const pad = wrapper.find('[data-testid="timer-pad"]')
 
-    // 1) In default 1.0s hold mode: short press (<1s) enters 'holding' with progress bar and cancels back to 'idle' on release
-    vi.useFakeTimers()
-    try {
-      await pad.trigger('pointerdown', { button: 0 })
-      expect(pad.attributes('data-state')).toBe('holding')
-      expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(true)
-      vi.advanceTimersByTime(450)
-      await pad.trigger('pointerup', { button: 0 })
-      expect(pad.attributes('data-state')).toBe('idle')
+    // 1) Press down immediately arms ('ready'), cancel aborts back to 'idle' without starting
+    await pad.trigger('pointerdown', { button: 0 })
+    expect(pad.attributes('data-state')).toBe('ready')
+    expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(true)
+    await pad.trigger('pointercancel')
+    expect(pad.attributes('data-state')).toBe('idle')
 
-      // 2) Holding >= 1.0s transitions 'holding' -> 'ready', and releasing starts 'running'
-      await pad.trigger('pointerdown', { button: 0 })
-      expect(pad.attributes('data-state')).toBe('holding')
-      vi.advanceTimersByTime(1020)
-      await wrapper.vm.$nextTick()
-      expect(pad.attributes('data-state')).toBe('ready')
-      await pad.trigger('pointerup', { button: 0 })
-      expect(pad.attributes('data-state')).toBe('running')
-    } finally {
-      vi.useRealTimers()
-    }
+    // 2) Press down ('ready') -> release immediately starts 'running' (no 1.0s wait)
+    await pad.trigger('pointerdown', { button: 0 })
+    expect(pad.attributes('data-state')).toBe('ready')
+    await pad.trigger('pointerup', { button: 0 })
+    expect(pad.attributes('data-state')).toBe('running')
 
     // Stop under real timers -> saves solve record & mounts Liquid Glass penalty bar with real timestamps
     await pad.trigger('pointerdown', { button: 0 })
@@ -851,22 +895,23 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('button[data-testid="timer-penalty-dnf"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('DNF')
 
-    // 3) Switch to instant mode and verify single-tap start/stop + custom key rebinding
-    await wrapper.find('button[data-testid="timer-mode-instant"]').trigger('click')
-    expect(settings.timerStartMode).toBe('instant')
-
+    // 3) Verify custom key rebinding with press-to-ready & release-to-start
     await wrapper.find('button[data-testid="timer-rebind-btn"]').trigger('click')
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
     await flushPromises()
     expect(settings.timerTriggerKey).toBe('KeyK')
 
-    // Wait out brief post-stop guard then verify Space is ignored and KeyK starts timer
-    await new Promise((r) => setTimeout(r, 240))
+    // Wait out brief post-stop guard then verify Space is ignored and KeyK press+release starts timer
+    await new Promise((r) => setTimeout(r, 250))
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }))
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('idle')
 
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('ready')
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyK', key: 'k' }))
     await flushPromises()
     expect(wrapper.find('[data-testid="timer-pad"]').attributes('data-state')).toBe('running')
 
@@ -1328,8 +1373,8 @@ describe('UI component smoke tests', () => {
         global: { plugins: [pinia] }
       })
       await flushPromises()
-      expect(aboutAndroidWrapper.find('[data-testid="uninstall-guide"]').text()).toContain('Android 彻底卸载')
-      expect(aboutAndroidWrapper.find('[data-testid="uninstall-command"]').exists()).toBe(false)
+      expect(aboutAndroidWrapper.find('[data-testid="uninstall-guide"]').exists()).toBe(false)
+      expect(aboutAndroidWrapper.find('[data-testid="about-attribution"]').text()).toContain('MIT License')
       aboutAndroidWrapper.unmount()
       window.cubebaseAPI = prevApi
     } finally {

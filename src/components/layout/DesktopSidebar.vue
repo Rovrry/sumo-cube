@@ -228,6 +228,13 @@ const cubeModeOptions = computed<GlassSegmentedOption[]>(() =>
   }))
 )
 
+function openAboutSecondaryModal() {
+  if (props.mobileDrawer) {
+    ui.closeMobileDrawer()
+  }
+  ui.openAbout()
+}
+
 function navigatePrimary(path: string) {
   ui.closeMobileDetail()
   if (props.mobileDrawer) {
@@ -399,7 +406,14 @@ function toggleThemeMode(event?: MouseEvent) {
   >
     <!-- macOS 52px Sidebar Top Header Bar -->
     <div class="flex h-[52px] shrink-0 items-center justify-between border-b px-3.5" style="border-color: var(--border-subtle)">
-      <div class="flex min-w-0 items-center gap-2.5">
+      <button
+        type="button"
+        data-testid="sidebar-brand-about-btn"
+        :aria-label="isEn ? 'About SuMo' : '关于素魔'"
+        :title="isEn ? 'About SuMo' : '关于素魔'"
+        class="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg py-0.5 pr-1.5 text-left transition-transform hover:opacity-90 active:scale-[0.97]"
+        @click="openAboutSecondaryModal"
+      >
         <div
           class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border shadow-sm"
           style="background: #ffffff; border-color: var(--border-subtle)"
@@ -414,7 +428,7 @@ function toggleThemeMode(event?: MouseEvent) {
           <div class="truncate text-[13.5px] font-semibold tracking-tight leading-tight" style="color: var(--text-primary)">{{ isEn ? 'SuMo' : '素魔' }}</div>
           <div class="truncate text-[10.5px] leading-tight" style="color: var(--text-muted)">{{ t('brand.subtitle') }}</div>
         </div>
-      </div>
+      </button>
 
       <div class="flex shrink-0 items-center gap-0.5">
         <button
@@ -813,9 +827,10 @@ function toggleThemeMode(event?: MouseEvent) {
       </button>
       <button
         type="button"
+        data-testid="sidebar-about-btn"
         class="cb-sidebar-row flex w-full items-center gap-2 px-2.5 py-1.5 text-xs font-medium"
-        :style="route.path === '/about' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
-        @click="navigatePrimary('/about')"
+        :style="ui.aboutOpen || route.path === '/about' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { color: 'var(--text-secondary)' }"
+        @click="openAboutSecondaryModal"
       >
         <Info class="h-3.5 w-3.5 shrink-0" />
         <span class="truncate">{{ t('nav.about') }}</span>

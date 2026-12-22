@@ -45,10 +45,9 @@ import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
-type TimerState = 'idle' | 'holding' | 'ready' | 'running'
+type TimerState = 'idle' | 'ready' | 'running'
 
-const HOLD_THRESHOLD_MS = 1000
-const POST_STOP_GUARD_MS = 200
+const POST_STOP_GUARD_MS = 220
 
 const router = useRouter()
 const { t, isEn } = useI18n()
@@ -79,19 +78,15 @@ const glassEnabled = computed(() => true)
 
 const timerState = ref<TimerState>('idle')
 const elapsedMs = ref<number>(0)
-const holdProgress = ref<number>(0)
-const holdAbortFlash = ref<boolean>(false)
-let holdAbortTimer: ReturnType<typeof setTimeout> | null = null
+const justLaunched = ref<boolean>(false)
+let launchPopTimer: ReturnType<typeof setTimeout> | null = null
 const isRecordingKey = ref<boolean>(false)
 const pbFlashActive = ref<boolean>(false)
 const pbFlashDelta = ref<string>('')
 
 let startTimestamp = 0
-let holdStartTimestamp = 0
 let lastStopTimestamp = 0
 let rafId: number | null = null
-let holdRafId: number | null = null
-let holdTimeoutId: ReturnType<typeof setTimeout> | null = null
 let pbFlashTimeoutId: ReturnType<typeof setTimeout> | null = null
 let dateIntervalId: ReturnType<typeof setInterval> | null = null
 let activeHoldSource: 'key' | 'mouse' | null = null
@@ -200,7 +195,7 @@ const displayText = computed(() => {
   if (timerState.value === 'running') {
     return formatTimerMs(elapsedMs.value)
   }
-  if (timerState.value === 'holding' || timerState.value === 'ready') {
+  if (timerState.value === 'ready') {
     return '0.00'
   }
   if (elapsedMs.value === 0 && latestSolve.value === null) {
@@ -213,7 +208,6 @@ const displayText = computed(() => {
 })
 
 const displayColor = computed(() => {
-  if (timerState.value === 'holding') return '#D97706'
   if (timerState.value === 'ready') return '#10B981'
   if (timerState.value === 'running') return 'var(--accent)'
   return 'var(--text-primary)'
@@ -247,19 +241,6 @@ async function copyScramble() {
   }
 }
 
-function clearHoldTimer() {
-  if (holdTimeoutId !== null) {
-    clearTimeout(holdTimeoutId)
-    holdTimeoutId = null
-  }
-  if (holdRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
-    cancelAnimationFrame(holdRafId)
-    holdRafId = null
-  }
-  holdProgress.value = 0
-  activeHoldSource = null
-}
-
 function stopRaf() {
   if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
     cancelAnimationFrame(rafId)
@@ -268,9 +249,16 @@ function stopRaf() {
 }
 
 function startRunning() {
-  clearHoldTimer()
+  activeHoldSource = null
   timerState.value = 'running'
-  void triggerMobileHaptic('light')
+  justLaunched.value = true
+  if (launchPopTimer !== null) clearTimeout(launchPopTimer)
+  launchPopTimer = setTimeout(() => {
+    justLaunched.value = false
+    launchPopTimer = null
+  }, 280)
+  void triggerMobileHaptic('medium')
+  timerWaterGlassRef.value?.triggerRipple(0.5, 0.5, 1.16, 4.8)
   startTimestamp = performance.now()
   elapsedMs.value = 0
 
@@ -395,62 +383,28 @@ function beginTriggerDown(source: 'key' | 'mouse') {
     return
   }
 
-  if (settings.timerStartMode === 'instant') {
-    startRunning()
-    return
-  }
-
   if (timerState.value !== 'idle') return
-  timerState.value = 'holding'
+  timerState.value = 'ready'
   activeHoldSource = source
-  holdStartTimestamp = performance.now()
-  holdProgress.value = 0
-
-  const tickHold = () => {
-    if (timerState.value !== 'holding' || activeHoldSource !== source) {
-      holdRafId = null
-      return
-    }
-    const elapsed = Math.max(0, performance.now() - holdStartTimestamp)
-    holdProgress.value = Math.min(100, Math.round((elapsed / HOLD_THRESHOLD_MS) * 100))
-    if (elapsed < HOLD_THRESHOLD_MS && typeof requestAnimationFrame !== 'undefined') {
-      holdRafId = requestAnimationFrame(tickHold)
-    }
+  void triggerMobileHaptic('light')
+  if (source === 'key') {
+    timerWaterGlassRef.value?.triggerRipple(0.5, 0.56, 0.92, 4.3)
   }
-  if (typeof requestAnimationFrame !== 'undefined') {
-    holdRafId = requestAnimationFrame(tickHold)
-  }
-
-  holdTimeoutId = setTimeout(() => {
-    holdTimeoutId = null
-    if (timerState.value === 'holding' && activeHoldSource === source) {
-      holdProgress.value = 100
-      timerState.value = 'ready'
-      void triggerMobileHaptic('medium')
-      timerWaterGlassRef.value?.triggerRipple(0.5, 0.58, 1.05, 4.6)
-    }
-  }, HOLD_THRESHOLD_MS)
 }
 
 function finishTriggerUp(source: 'key' | 'mouse') {
-  if (settings.timerStartMode !== 'hold') return
   if (activeHoldSource !== source) return
+  activeHoldSource = null
 
   if (timerState.value === 'ready') {
     startRunning()
-  } else if (timerState.value === 'holding') {
-    const abortedMidHold = holdProgress.value >= 12
-    clearHoldTimer()
+  }
+}
+
+function handleWindowBlur() {
+  if (timerState.value === 'ready') {
+    activeHoldSource = null
     timerState.value = 'idle'
-    if (abortedMidHold) {
-      holdAbortFlash.value = true
-      if (holdAbortTimer) clearTimeout(holdAbortTimer)
-      holdAbortTimer = setTimeout(() => {
-        holdAbortFlash.value = false
-        holdAbortTimer = null
-      }, 280)
-      void triggerMobileHaptic('light')
-    }
   }
 }
 
@@ -549,8 +503,8 @@ function handlePadPointerUp(e: PointerEvent) {
 
 function handlePadPointerCancel() {
   timerWaterGlassRef.value?.resetTrail()
-  if (activeHoldSource === 'mouse' && timerState.value === 'holding') {
-    clearHoldTimer()
+  if (activeHoldSource === 'mouse' && timerState.value === 'ready') {
+    activeHoldSource = null
     timerState.value = 'idle'
   }
 }
@@ -623,6 +577,7 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown)
   window.addEventListener('keyup', handleWindowKeyUp)
+  window.addEventListener('blur', handleWindowBlur)
   window.addEventListener('pointerdown', handleDocumentPointerDown)
   unsubscribeSmartMoves = smartStore.subscribeMoves((move, isSolvedAfter) => {
     if (!smartStore.isConnected || activeMode.value !== '3x3') return
@@ -650,7 +605,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopRaf()
-  clearHoldTimer()
+  activeHoldSource = null
+  if (launchPopTimer !== null) {
+    clearTimeout(launchPopTimer)
+    launchPopTimer = null
+  }
   if (pbFlashTimeoutId !== null) {
     clearTimeout(pbFlashTimeoutId)
     pbFlashTimeoutId = null
@@ -663,6 +622,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('keydown', handleWindowKeyDown)
   window.removeEventListener('keyup', handleWindowKeyUp)
+  window.removeEventListener('blur', handleWindowBlur)
   window.removeEventListener('pointerdown', handleDocumentPointerDown)
 })
 </script>
@@ -960,41 +920,29 @@ onBeforeUnmount(() => {
 
           <div
             data-testid="timer-display"
-            class="relative z-10 font-mono text-6xl font-bold tracking-tight tabular-nums sm:text-7xl xl:text-[5.75rem]"
+            class="relative z-10 font-mono text-6xl font-bold tracking-tight tabular-nums transition-colors duration-150 sm:text-7xl xl:text-[5.75rem]"
             :class="[
-              timerState === 'holding' && holdProgress >= 75 ? 'cb-timer-tremble' : '',
-              timerState === 'ready' ? 'cb-timer-ready-pop' : '',
-              holdAbortFlash && timerState === 'idle' ? 'cb-timer-hold-abort' : ''
+              timerState === 'ready' ? 'cb-timer-armed-breathe' : '',
+              justLaunched && timerState === 'running' ? 'cb-timer-launch-pop' : ''
             ]"
             :style="{ color: pbFlashActive && timerState === 'idle' ? '#F59E0B' : displayColor }"
           >
             {{ displayText }}
           </div>
 
-          <!-- Organic Elastic-Bulge Peristaltic Hold Charge Capsule (Synced across Android & Linux Desktop) -->
+          <!-- Organic Elastic Press-and-Release Timer Capsule (Synced across Android & Linux Desktop) -->
           <TimerChargeCapsule
             :state="timerState"
-            :progress="holdProgress"
-            :start-mode="settings.timerStartMode"
-            :abort-flash="holdAbortFlash"
             :is-dark="settings.themeMode === 'dark'"
             :is-en="isEn"
             :hint-text="
-              settings.timerStartMode === 'hold'
-                ? isAndroidTouchMode
-                  ? isEn
-                    ? 'Hold 1.0s to charge'
-                    : '长按此处 1.0s 蓄力起表'
-                  : isEn
-                    ? `Hold ${triggerKeyLabel} / click 1.0s`
-                    : `长按「${triggerKeyLabel}」或此处 1.0s`
-                : isAndroidTouchMode
-                  ? isEn
-                    ? 'Tap to start / stop'
-                    : '轻触此处立即起停'
-                  : isEn
-                    ? `Press ${triggerKeyLabel} / click`
-                    : `按「${triggerKeyLabel}」或点击起停`
+              isAndroidTouchMode
+                ? isEn
+                  ? 'Hold to ready, release to start'
+                  : '按住准备，松手开始计时'
+                : isEn
+                  ? `Hold ${triggerKeyLabel} / pad, release to start`
+                  : `按住「${triggerKeyLabel}」或此处，松手起表`
             "
           />
 
@@ -1084,12 +1032,12 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <!-- Compact Bottom Liquid Glass Keybinding & Trigger Mode Bar -->
+        <!-- Compact Desktop Liquid Glass Keybinding & Mouse Trigger Bar -->
         <section
-          class="cb-glass-panel flex flex-wrap items-center gap-2.5 rounded-xl px-4 py-2.5"
-          :class="isAndroidTouchMode ? 'justify-center' : 'justify-between'"
+          v-if="!isAndroidTouchMode"
+          class="cb-glass-panel flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-2.5"
         >
-          <div v-if="!isAndroidTouchMode" class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <div data-glass-host="" class="inline-flex">
               <button
                 type="button"
@@ -1127,7 +1075,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <div v-if="!isAndroidTouchMode" data-glass-host="" class="inline-flex">
+            <div data-glass-host="" class="inline-flex">
               <button
                 type="button"
                 data-testid="timer-mouse-toggle"
@@ -1147,56 +1095,6 @@ onBeforeUnmount(() => {
                 />
                 <MousePointerClick class="relative z-20 h-3.5 w-3.5" :style="settings.timerMouseEnabled ? { color: 'var(--accent)' } : undefined" />
                 <span class="relative z-20">{{ t('timer.mouseToggle') }}: {{ settings.timerMouseEnabled ? (isEn ? 'ON' : '开') : (isEn ? 'OFF' : '关') }}</span>
-              </button>
-            </div>
-
-            <div
-              role="radiogroup"
-              aria-orientation="horizontal"
-              :aria-label="isEn ? 'Timer Start Mode' : '计时器起表模式'"
-              data-glass-host=""
-              class="cb-segmented flex items-center gap-0.5"
-              style="--cb-segmented-inactive-color: var(--text-muted)"
-            >
-              <GlassLens
-                :value="settings.timerStartMode"
-                orientation="horizontal"
-                :disabled="!glassEnabled"
-              />
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="settings.timerStartMode === 'instant'"
-                data-testid="timer-mode-instant"
-                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
-                :style="settings.timerStartMode === 'instant' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-                @click="settings.setTimerStartMode('instant')"
-              >
-                <span
-                  v-if="settings.timerStartMode === 'instant'"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-                />
-                <span class="relative z-20">{{ t('timer.instantMode') }}</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="settings.timerStartMode === 'hold'"
-                data-testid="timer-mode-hold"
-                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
-                :style="settings.timerStartMode === 'hold' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-                title="长按 1.0 秒变绿后松手起表"
-                @click="settings.setTimerStartMode('hold')"
-              >
-                <span
-                  v-if="settings.timerStartMode === 'hold'"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-                />
-                <span class="relative z-20">{{ t('timer.holdMode') }}</span>
               </button>
             </div>
           </div>

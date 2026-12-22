@@ -25,9 +25,18 @@ export interface OriginCardRect {
 export const useUiStore = defineStore('ui', () => {
   const toasts = ref<ToastItem[]>([])
   const searchOpen = ref(false)
+  const aboutOpen = ref(false)
   const mobileDrawerOpen = ref(false)
   const mobileDetailOpen = ref(false)
   const mobileDetailOriginRect = ref<OriginCardRect | null>(null)
+
+  function openAbout() {
+    aboutOpen.value = true
+  }
+
+  function closeAbout() {
+    aboutOpen.value = false
+  }
 
   function openMobileDrawer() {
     mobileDrawerOpen.value = true
@@ -96,6 +105,9 @@ export const useUiStore = defineStore('ui', () => {
   return {
     toasts,
     searchOpen,
+    aboutOpen,
+    openAbout,
+    closeAbout,
     confirmState,
     mobileDrawerOpen,
     mobileDetailOpen,

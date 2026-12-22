@@ -19,7 +19,7 @@ const props = withDefaults(
 
 const settings = useSettingStore()
 const { isEn } = useI18n()
-const { isNarrowPhone, isAndroidTouchMode } = useViewportLayout()
+const { isNarrowPhone } = useViewportLayout()
 const phoneExpanded = ref(false)
 const isCollapsiblePhone = computed(() => props.compact && isNarrowPhone.value)
 
@@ -126,8 +126,9 @@ function labelOf(id: WcaColorId): string {
       >
         <GlassLens
           :value="settings.formulaBottomColor"
-          orientation="horizontal"
-          :drag-select="!isAndroidTouchMode"
+          :orientation="isCollapsiblePhone ? 'horizontal' : 'grid'"
+          :drag-select="true"
+          :touch-hold-ms="190"
           :disabled="!glassLensEnabled"
         />
         <button
@@ -200,8 +201,9 @@ function labelOf(id: WcaColorId): string {
         <GlassLens
           :key="settings.formulaBottomColor"
           :value="settings.formulaFrontColor"
-          orientation="horizontal"
-          :drag-select="!isAndroidTouchMode"
+          :orientation="isCollapsiblePhone ? 'horizontal' : 'grid'"
+          :drag-select="true"
+          :touch-hold-ms="190"
           :disabled="!glassLensEnabled"
         />
         <button

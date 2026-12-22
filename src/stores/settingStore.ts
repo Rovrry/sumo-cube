@@ -23,7 +23,6 @@ import type {
   LetterImageRecord,
   ThemeMode,
   ThemeTransitionStyle,
-  TimerStartMode,
   WcaColorId
 } from '@/types/domain'
 
@@ -39,7 +38,6 @@ const CUBE3D_ZOOM_KEY = 'cubebase-3d-zoom'
 const CUBE3D_STAGE_KEY = 'cubebase-3d-stage'
 const TIMER_TRIGGER_KEY = 'cubebase-timer-trigger-key'
 const TIMER_MOUSE_KEY = 'cubebase-timer-mouse-enabled'
-const TIMER_START_MODE_KEY = 'cubebase-timer-start-mode'
 const UI_FONT_SIZE_KEY = 'cubebase-ui-font-size'
 const FORMULA_FONT_SIZE_KEY = 'cubebase-formula-font-size'
 const FONT_FAMILY_KEY = 'cubebase-font-family'
@@ -107,8 +105,7 @@ const VALID_GLASS_EDGE_EFFECTS: GlassEdgeEffect[] = ['clean', 'accent', 'wca']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_CASE_CARD_SCALES: CaseCardScale[] = ['compact', 'comfortable', 'large']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
-const VALID_TIMER_START_MODES: TimerStartMode[] = ['instant', 'hold']
-const VALID_FONT_FAMILIES: FontFamilyPreset[] = ['system', 'sans', 'serif', 'mono']
+const VALID_FONT_FAMILIES: FontFamilyPreset[] = ['system', 'apple', 'kaiti', 'cursive', 'songti']
 const VALID_LOCALES: AppLocale[] = ['zh-CN', 'en-US']
 
 export const MIN_DETAIL_WIDTH = 360
@@ -134,39 +131,48 @@ export const FONT_FAMILY_OPTIONS: ReadonlyArray<{
 }> = [
   {
     id: 'system',
-    label: '系统黑体',
-    labelEn: 'System Sans',
-    desc: 'Noto Sans / Ubuntu 默认清晰黑体',
-    descEn: 'Noto Sans / Ubuntu crisp default UI font',
-    sans: '"Noto Sans CJK SC", "Noto Sans SC", "Inter", "Ubuntu", system-ui, -apple-system, sans-serif',
-    mono: '"JetBrains Mono", "Fira Code", "Ubuntu Mono", ui-monospace, monospace'
+    label: '系统默认',
+    labelEn: 'System Default',
+    desc: '跟随当前设备系统字体',
+    descEn: 'Use native device system font',
+    sans: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
+    mono: 'ui-monospace, "JetBrains Mono", "Roboto Mono", "Ubuntu Mono", monospace'
   },
   {
-    id: 'sans',
-    label: '现代无衬线',
-    labelEn: 'Modern Sans',
-    desc: '圆润柔和阅读体（WenQuanYi / DejaVu）',
-    descEn: 'Soft readable sans-serif (DejaVu / Inter)',
-    sans: '"WenQuanYi Micro Hei", "PingFang SC", "DejaVu Sans", "Noto Sans CJK SC", sans-serif',
-    mono: '"Fira Code", "DejaVu Sans Mono", "Ubuntu Mono", ui-monospace, monospace'
+    id: 'apple',
+    label: '苹果字体',
+    labelEn: 'Apple Font',
+    desc: 'SF Pro / 苹方精雅无衬线风格',
+    descEn: 'SF Pro & PingFang refined sans style',
+    sans: '"-apple-system", "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "SuMoAppleLatin", "SuMoApple0", "SuMoApple1", "SuMoApple2", "SuMoApple3", "SuMoApple4", sans-serif',
+    mono: '"SF Mono", "SuMoAppleLatin", ui-monospace, "JetBrains Mono", monospace'
   },
   {
-    id: 'serif',
-    label: '经典宋体',
-    labelEn: 'Classic Serif',
-    desc: '书卷衬线风格（Noto Serif / Georgia）',
-    descEn: 'Editorial serif style (Noto Serif / Georgia)',
-    sans: '"Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, "Liberation Serif", serif',
-    mono: '"JetBrains Mono", "Ubuntu Mono", ui-monospace, monospace'
+    id: 'kaiti',
+    label: '楷书字体',
+    labelEn: 'Kaiti Brush',
+    desc: '温润楷体笔韵（霞鹜文楷）',
+    descEn: 'Classic Kaiti brush calligraphy (LXGW WenKai)',
+    sans: '"Kaiti SC", "STKaiti", "SuMoKaiti0", "SuMoKaiti1", "SuMoKaiti2", "SuMoKaiti3", "SuMoKaiti4", "KaiTi", "AR PL UKai CN", serif',
+    mono: '"SuMoKaiti0", "JetBrains Mono", ui-monospace, monospace'
   },
   {
-    id: 'mono',
-    label: '极客等宽',
-    labelEn: 'Geek Monospace',
-    desc: '全界面等宽对齐，字母符号最醒目',
-    descEn: 'Monospace alignment across UI for crisp notation',
-    sans: '"JetBrains Mono", "Ubuntu Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", ui-monospace, monospace',
-    mono: '"JetBrains Mono", "Ubuntu Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", ui-monospace, monospace'
+    id: 'cursive',
+    label: '草书字体',
+    labelEn: 'Cursive Script',
+    desc: '飘逸行草书风（龙藏草书）',
+    descEn: 'Expressive Chinese cursive brush (Long Cang)',
+    sans: '"SuMoCursive0", "SuMoCursive1", "SuMoCursive2", "SuMoCursive3", "SuMoCursive4", "Xingkai SC", "STXingkai", cursive',
+    mono: '"SuMoCursive0", "JetBrains Mono", ui-monospace, monospace'
+  },
+  {
+    id: 'songti',
+    label: '宋体',
+    labelEn: 'Songti Serif',
+    desc: '端庄典雅印刷宋体（思源宋体）',
+    descEn: 'Editorial Songti serif (Noto Serif SC)',
+    sans: '"Songti SC", "STSong", "SuMoSongti0", "SuMoSongti1", "SuMoSongti2", "SuMoSongti3", "SuMoSongti4", "Noto Serif CJK SC", "AR PL UMing CN", serif',
+    mono: '"SuMoSongti0", "JetBrains Mono", ui-monospace, monospace'
   }
 ]
 
@@ -228,9 +234,6 @@ export const useSettingStore = defineStore('setting', () => {
   )
   const timerMouseEnabled = ref<boolean>(
     typeof localStorage !== 'undefined' ? localStorage.getItem(TIMER_MOUSE_KEY) !== 'false' : true
-  )
-  const timerStartMode = ref<TimerStartMode>(
-    readStored(TIMER_START_MODE_KEY, VALID_TIMER_START_MODES, 'hold')
   )
   const uiFontSize = ref<number>(
     Math.round(readStoredNumber(UI_FONT_SIZE_KEY, MIN_UI_FONT_SIZE, MAX_UI_FONT_SIZE, DEFAULT_UI_FONT_SIZE))
@@ -414,11 +417,6 @@ export const useSettingStore = defineStore('setting', () => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(TIMER_MOUSE_KEY, String(enabled))
   }
 
-  function setTimerStartMode(mode: TimerStartMode) {
-    timerStartMode.value = mode
-    if (typeof localStorage !== 'undefined') localStorage.setItem(TIMER_START_MODE_KEY, mode)
-  }
-
   function setUiFontSize(size: number) {
     const clamped = Math.min(MAX_UI_FONT_SIZE, Math.max(MIN_UI_FONT_SIZE, Math.round(size)))
     uiFontSize.value = clamped
@@ -565,7 +563,6 @@ export const useSettingStore = defineStore('setting', () => {
     cube3dStageSize,
     timerTriggerKey,
     timerMouseEnabled,
-    timerStartMode,
     uiFontSize,
     formulaFontSize,
     fontFamilyPreset,
@@ -593,7 +590,6 @@ export const useSettingStore = defineStore('setting', () => {
     setCube3dStageSize,
     setTimerTriggerKey,
     setTimerMouseEnabled,
-    setTimerStartMode,
     setUiFontSize,
     setFormulaFontSize,
     setFontFamilyPreset,

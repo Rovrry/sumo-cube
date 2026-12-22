@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { Info, Search } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
@@ -15,7 +14,6 @@ import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import type { CubeMode } from '@/types/domain'
 
-const router = useRouter()
 const { isEn, entityName, toggleLocale } = useI18n()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
@@ -102,9 +100,10 @@ onMounted(() => {
     <div class="flex items-center justify-between" :class="isNarrowPhone ? 'gap-2' : 'gap-2.5'">
       <button
         type="button"
-        class="flex min-w-0 shrink-0 items-center gap-2 rounded-xl transition-transform active:scale-95"
+        data-testid="mobile-brand-about-btn"
+        class="flex min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-xl transition-transform active:scale-95"
         :aria-label="isEn ? 'About SuMo' : '关于素魔'"
-        @click="router.push('/about')"
+        @click="ui.openAbout()"
       >
         <img
           :src="appIconUrl"
@@ -195,9 +194,10 @@ onMounted(() => {
         <button
           v-if="!isNarrowPhone"
           type="button"
+          data-testid="mobile-header-about-btn"
           :aria-label="isEn ? 'About' : '关于'"
           class="cb-btn-ghost flex h-9 w-9 items-center justify-center rounded-xl"
-          @click="router.push('/about')"
+          @click="ui.openAbout()"
         >
           <Info class="h-4 w-4" />
         </button>

@@ -63,7 +63,7 @@ const MESSAGES = {
 
     // Timer
     'timer.title': '魔方训练计时器',
-    'timer.subtitle': '按自定义快捷键或点击计时区启停，每把自动附带年月日时间与随机打乱存档',
+    'timer.subtitle': '按住触发键或计时区准备、松手开始计时，每把自动附带年月日时间与随机打乱存档',
     'timer.todayCount': '今日 {n} 次',
     'timer.smartLinked': '智能魔方联动中',
     'timer.scrambleLabel': '标准随机打乱',
@@ -74,9 +74,7 @@ const MESSAGES = {
     'timer.ao12': 'Ao12（去头尾）',
     'timer.history': '成绩记录',
     'timer.allDates': '全部日期',
-    'timer.empty': '按触发键或点击左侧面板开始第一次计时',
-    'timer.instantMode': '轻按即启停',
-    'timer.holdMode': '长按 1.0s 起表',
+    'timer.empty': '按住触发键或左侧面板，松手开始第一次计时',
     'timer.mouseToggle': '鼠标启停',
     'timer.replayExport': '回放 / 导出视频',
 
@@ -181,7 +179,7 @@ const MESSAGES = {
 
     // Timer
     'timer.title': 'Speedcubing Timer',
-    'timer.subtitle': 'Start/stop with your custom keybind or mouse click. Every solve stores full date, time & scramble.',
+    'timer.subtitle': 'Hold trigger key or pad and release to start timing. Every solve stores full date, time & scramble.',
     'timer.todayCount': 'Today: {n}',
     'timer.smartLinked': 'Smart Cube Linked',
     'timer.scrambleLabel': 'WCA Random Scramble',
@@ -192,9 +190,7 @@ const MESSAGES = {
     'timer.ao12': 'Ao12 (Trimmed)',
     'timer.history': 'Solve History',
     'timer.allDates': 'All Dates',
-    'timer.empty': 'Press trigger key or click the pad to start timing',
-    'timer.instantMode': 'Instant Tap',
-    'timer.holdMode': 'Hold 1.0s Start',
+    'timer.empty': 'Hold trigger key or pad, then release to start timing',
     'timer.mouseToggle': 'Mouse Trigger',
     'timer.replayExport': 'Replay / Export Video',
 

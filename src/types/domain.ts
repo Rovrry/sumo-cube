@@ -18,7 +18,7 @@ export type CaseCardScale = 'compact' | 'comfortable' | 'large'
 
 export type Cube3dStageSize = 'sm' | 'md' | 'lg'
 
-export type FontFamilyPreset = 'system' | 'sans' | 'serif' | 'mono'
+export type FontFamilyPreset = 'system' | 'apple' | 'kaiti' | 'cursive' | 'songti'
 
 export type AppLocale = 'zh-CN' | 'en-US'
 
@@ -27,8 +27,6 @@ export type WcaColorId = 'white' | 'yellow' | 'green' | 'blue' | 'orange' | 'red
 export type Cube3dFocusMode = 'full' | 'auto'
 
 export type SolvePenalty = 'ok' | '+2' | 'DNF'
-
-export type TimerStartMode = 'instant' | 'hold'
 
 export interface SolveRecord {
   id?: number
