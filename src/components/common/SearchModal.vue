@@ -202,7 +202,7 @@ onBeforeUnmount(() => {
       <div
         v-if="ui.searchOpen"
         data-testid="search-modal"
-        class="fixed inset-0 z-50 flex items-start justify-center bg-black/52 px-3 sm:px-4"
+        class="fixed inset-0 z-[120] flex items-start justify-center bg-black/52 px-3 sm:px-4"
         style="padding-top: max(1.5rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.75rem))"
         @click.self="closeSearch"
       >

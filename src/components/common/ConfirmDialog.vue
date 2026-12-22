@@ -10,7 +10,8 @@ const ui = useUiStore()
     <Transition name="cb-modal">
       <div
         v-if="ui.confirmState.visible"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+        data-testid="confirm-dialog-backdrop"
+        class="fixed inset-0 z-[140] flex items-center justify-center bg-black/48 p-4"
         @click.self="ui.resolveConfirm(false)"
       >
       <div class="cb-glass-modal w-full max-w-md rounded-2xl p-6">

@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
       <div
         v-if="modelValue"
         data-testid="about-secondary-modal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/62 px-3 py-5 sm:px-6"
+        class="fixed inset-0 z-[120] flex items-center justify-center bg-black/62 px-3 py-5 sm:px-6"
         style="padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem))"
         @click.self="close"
       >

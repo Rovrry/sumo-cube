@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { Info, Search } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
@@ -12,7 +12,7 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
-import type { CubeMode } from '@/types/domain'
+import type { CubeMode, ModuleRecord } from '@/types/domain'
 
 const { isEn, entityName, toggleLocale } = useI18n()
 const modeStore = useCubeModeStore()
@@ -22,13 +22,81 @@ const ui = useUiStore()
 const { isNarrowPhone } = useViewportLayout()
 
 const glassDisabled = computed(() => false)
+const lastCfopModuleId = ref<number | null>(null)
+
+interface MobileMethodEntry {
+  key: string
+  label: string
+  color: string
+  modules: ModuleRecord[]
+  isCfopGroup: boolean
+}
+
+const mobileMethodEntries = computed<MobileMethodEntry[]>(() => {
+  const entries: MobileMethodEntry[] = []
+  let cfopEntry: MobileMethodEntry | null = null
+
+  for (const mod of library.modules) {
+    if (mod.folder?.trim() === 'CFOP') {
+      if (!cfopEntry) {
+        cfopEntry = {
+          key: 'folder:CFOP',
+          label: 'CFOP',
+          color: '#2563EB',
+          modules: [],
+          isCfopGroup: true
+        }
+        entries.push(cfopEntry)
+      }
+      cfopEntry.modules.push(mod)
+    } else {
+      entries.push({
+        key: `mod:${mod.id ?? mod.name}`,
+        label: entityName(mod.name),
+        color: mod.color,
+        modules: [mod],
+        isCfopGroup: false
+      })
+    }
+  }
+  return entries
+})
+
+const cfopModules = computed<ModuleRecord[]>(() =>
+  mobileMethodEntries.value.find((e) => e.isCfopGroup)?.modules ?? []
+)
+
+const isCfopActive = computed<boolean>(() =>
+  cfopModules.value.some((m) => m.id === library.selectedModuleId)
+)
+
+const activeMethodKey = computed<string | null>(() => {
+  if (isCfopActive.value) return 'folder:CFOP'
+  const found = mobileMethodEntries.value.find(
+    (e) => !e.isCfopGroup && e.modules[0]?.id === library.selectedModuleId
+  )
+  return found?.key ?? null
+})
 
 const activeModuleSets = computed(() =>
   library.selectedModuleId ? library.getSetsByModule(library.selectedModuleId) : []
 )
 
-const methodsLayoutKey = computed(() => library.modules.map((m) => m.id ?? '').join(','))
+const methodsLayoutKey = computed(() => mobileMethodEntries.value.map((e) => e.key).join(','))
+const cfopLayoutKey = computed(() => cfopModules.value.map((m) => m.id ?? '').join(','))
 const setsLayoutKey = computed(() => activeModuleSets.value.map((s) => s.id ?? '').join(','))
+
+function getEntryProgress(entry: MobileMethodEntry): { mastered: number; total: number } {
+  let mastered = 0
+  let total = 0
+  for (const m of entry.modules) {
+    if (!m.id) continue
+    const p = library.getModuleProgress(m.id)
+    mastered += p.mastered
+    total += p.total
+  }
+  return { mastered, total }
+}
 
 async function switchMode(mode: CubeMode) {
   if (modeStore.currentMode === mode) return
@@ -40,6 +108,9 @@ async function switchMode(mode: CubeMode) {
 
 function selectModule(moduleId: number) {
   void triggerMobileHaptic('light')
+  if (cfopModules.value.some((m) => m.id === moduleId)) {
+    lastCfopModuleId.value = moduleId
+  }
   library.selectedModuleId = moduleId
   const modSets = library.getSetsByModule(moduleId)
   const defaultSet = modSets.find((s) => s.type === 'builtIn') ?? modSets[0]
@@ -47,6 +118,23 @@ function selectModule(moduleId: number) {
   const firstState = defaultSet?.id ? library.getStatesBySet(defaultSet.id)[0] : undefined
   library.selectedStateId = firstState?.id ?? null
   ui.closeMobileDetail()
+}
+
+function selectMethodEntry(entry: MobileMethodEntry) {
+  if (entry.isCfopGroup) {
+    if (isCfopActive.value) return
+    const target =
+      entry.modules.find((m) => m.id === lastCfopModuleId.value) ??
+      entry.modules[0]
+    if (target?.id != null) {
+      selectModule(target.id)
+    }
+    return
+  }
+  const modId = entry.modules[0]?.id
+  if (modId != null) {
+    selectModule(modId)
+  }
 }
 
 function selectSet(setId: number) {
@@ -93,7 +181,7 @@ onMounted(() => {
   <div
     data-testid="mobile-library-header"
     class="cb-toolbar flex shrink-0 flex-col border-b"
-    :class="isNarrowPhone ? 'gap-2 px-3 pb-2.5' : 'gap-2 px-3.5 pb-2.5'"
+    :class="isNarrowPhone ? 'gap-1.5 px-3 pb-2' : 'gap-2 px-3.5 pb-2.5'"
     style="border-color: var(--border-subtle)"
   >
     <!-- Row 1: Brand + 2x2/3x3/4x4 Liquid Glass Switcher + Quick Actions -->
@@ -204,9 +292,9 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Row 2: Horizontal Scrollable Algorithm Systems with Liquid Glass Slide -->
+    <!-- Row 2: Horizontal Scrollable Algorithm Systems (F2L/OLL/PLL merged into CFOP) with Long-Press Liquid Glass Drag -->
     <div
-      class="cb-hstrip-scroll w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden py-1"
+      class="cb-hstrip-scroll w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden py-1.5"
       style="scrollbar-width: none; -webkit-overflow-scrolling: touch"
       @scroll.passive="lockHorizontalScroll"
     >
@@ -220,22 +308,24 @@ onMounted(() => {
         style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
         <GlassLens
-          :value="library.selectedModuleId"
+          :value="activeMethodKey"
           orientation="horizontal"
-          :drag-select="false"
+          :drag-select="true"
+          :touch-hold-ms="140"
           :layout-key="methodsLayoutKey"
           :disabled="glassDisabled"
         />
         <button
-          v-for="mod in library.modules"
-          :key="mod.id"
+          v-for="entry in mobileMethodEntries"
+          :key="entry.key"
           type="button"
           role="radio"
-          :aria-checked="library.selectedModuleId === mod.id"
+          :aria-checked="activeMethodKey === entry.key"
+          :data-testid="entry.isCfopGroup ? 'mobile-method-cfop' : `mobile-method-${entry.modules[0]?.id ?? entry.key}`"
           class="relative inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-full border text-xs font-semibold leading-none transition-colors"
           :class="isNarrowPhone ? 'min-h-[32px] px-3 py-1.5' : 'h-9 px-3.5'"
           :style="
-            library.selectedModuleId === mod.id
+            activeMethodKey === entry.key
               ? {
                   color: 'var(--accent)',
                   borderColor: glassDisabled ? 'var(--accent)' : 'transparent',
@@ -247,27 +337,77 @@ onMounted(() => {
                   borderColor: 'var(--border-subtle)'
                 }
           "
-          @click="selectModule(mod.id!)"
+          @click="selectMethodEntry(entry)"
         >
           <span
-            v-if="library.selectedModuleId === mod.id"
+            v-if="activeMethodKey === entry.key"
             aria-hidden="true"
             data-glass-highlight=""
             class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-full"
           />
-          <span class="relative z-20 h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
-          <span class="relative z-20">{{ entityName(mod.name) }}</span>
+          <span class="relative z-20 h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: entry.color }" />
+          <span class="relative z-20">{{ entry.label }}</span>
           <span class="relative z-20 font-mono text-[10.5px] opacity-75">
-            {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
+            {{ getEntryProgress(entry).mastered }}/{{ getEntryProgress(entry).total }}
           </span>
         </button>
       </div>
     </div>
 
-    <!-- Row 3: Horizontal Scrollable State Sets with Liquid Glass Slide -->
+    <!-- Row 2b: CFOP Stage Switcher (F2L · OLL · PLL) with Direct Liquid Glass Drag -->
+    <div
+      v-if="isCfopActive && cfopModules.length > 1"
+      data-testid="mobile-cfop-stage-strip"
+      role="radiogroup"
+      aria-orientation="horizontal"
+      :aria-label="isEn ? 'CFOP Stages' : 'CFOP 阶段'"
+      data-glass-host=""
+      class="cb-segmented grid w-full shrink-0 gap-1 rounded-xl p-0.5"
+      :style="{
+        gridTemplateColumns: `repeat(${cfopModules.length}, minmax(0, 1fr))`,
+        '--cb-segmented-inactive-color': 'var(--text-secondary)'
+      }"
+    >
+      <GlassLens
+        :value="library.selectedModuleId"
+        orientation="horizontal"
+        :drag-select="true"
+        :layout-key="cfopLayoutKey"
+        :disabled="glassDisabled"
+      />
+      <button
+        v-for="mod in cfopModules"
+        :key="mod.id"
+        type="button"
+        role="radio"
+        :aria-checked="library.selectedModuleId === mod.id"
+        :data-testid="`mobile-cfop-stage-${mod.name.toLowerCase()}`"
+        class="relative inline-flex min-h-[30px] cursor-pointer select-none items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold transition-colors"
+        :style="
+          library.selectedModuleId === mod.id
+            ? { color: 'var(--accent)', fontWeight: 700 }
+            : { color: 'var(--text-secondary)' }
+        "
+        @click="selectModule(mod.id!)"
+      >
+        <span
+          v-if="library.selectedModuleId === mod.id"
+          aria-hidden="true"
+          data-glass-highlight=""
+          class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-lg"
+        />
+        <span class="relative z-20 h-1.5 w-1.5 shrink-0 rounded-full" :style="{ backgroundColor: mod.color }" />
+        <span class="relative z-20">{{ entityName(mod.name) }}</span>
+        <span class="relative z-20 font-mono text-[10px] opacity-75">
+          {{ library.getModuleProgress(mod.id!).mastered }}/{{ library.getModuleProgress(mod.id!).total }}
+        </span>
+      </button>
+    </div>
+
+    <!-- Row 3: Horizontal Scrollable State Sets with Long-Press Liquid Glass Drag -->
     <div
       v-if="activeModuleSets.length > 1"
-      class="cb-hstrip-scroll w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden py-1"
+      class="cb-hstrip-scroll w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden py-1.5"
       style="scrollbar-width: none; -webkit-overflow-scrolling: touch"
       @scroll.passive="lockHorizontalScroll"
     >
@@ -283,7 +423,8 @@ onMounted(() => {
         <GlassLens
           :value="library.selectedSetId"
           orientation="horizontal"
-          :drag-select="false"
+          :drag-select="true"
+          :touch-hold-ms="140"
           :layout-key="setsLayoutKey"
           :disabled="glassDisabled"
         />

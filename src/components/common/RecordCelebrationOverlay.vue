@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+  <div class="pointer-events-none fixed inset-0 z-[130] overflow-hidden">
     <!-- Centered Vertical Crystal Liquid-Glass Secondary Modal (Inspired by VisionOS / Frosted Glass Card) -->
     <Transition name="cb-pb-crystal">
       <div

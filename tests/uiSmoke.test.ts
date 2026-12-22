@@ -1328,12 +1328,45 @@ describe('UI component smoke tests', () => {
       expect(appWrapper.find('[data-testid="sidebar-drawer-slot"]').exists()).toBe(false)
       appWrapper.unmount()
 
+      const libStore = useLibraryStore()
+      const nowIso = '2026-01-01T00:00:00.000Z'
+      libStore.modules = [
+        { id: 1, cubeMode: '3x3', name: '新手层先法', desc: '', color: '#10B981', sort: 0, type: 'builtIn', createTime: nowIso },
+        { id: 2, cubeMode: '3x3', name: 'F2L', desc: '', color: '#2563EB', folder: 'CFOP', sort: 1, type: 'builtIn', createTime: nowIso },
+        { id: 3, cubeMode: '3x3', name: 'OLL', desc: '', color: '#4F46E5', folder: 'CFOP', sort: 2, type: 'builtIn', createTime: nowIso },
+        { id: 4, cubeMode: '3x3', name: 'PLL', desc: '', color: '#9333EA', folder: 'CFOP', sort: 3, type: 'builtIn', createTime: nowIso },
+        { id: 5, cubeMode: '3x3', name: 'Roux', desc: '', color: '#F59E0B', sort: 4, type: 'builtIn', createTime: nowIso }
+      ]
+      libStore.sets = [
+        { id: 11, moduleId: 1, cubeMode: '3x3', name: '全部状态', desc: '', type: 'builtIn', sort: 0, createTime: nowIso },
+        { id: 21, moduleId: 2, cubeMode: '3x3', name: '全部状态', desc: '', type: 'builtIn', sort: 0, createTime: nowIso },
+        { id: 31, moduleId: 3, cubeMode: '3x3', name: '全部状态', desc: '', type: 'builtIn', sort: 0, createTime: nowIso },
+        { id: 41, moduleId: 4, cubeMode: '3x3', name: '全部状态', desc: '', type: 'builtIn', sort: 0, createTime: nowIso },
+        { id: 51, moduleId: 5, cubeMode: '3x3', name: '全部状态', desc: '', type: 'builtIn', sort: 0, createTime: nowIso }
+      ]
+      libStore.selectedModuleId = 1
+      libStore.selectedSetId = 11
       const wsMobileWrapper = mount(StateWorkspace, {
         global: { plugins: [pinia, mobileRouter], stubs: { teleport: true } }
       })
       await flushPromises()
       expect(wsMobileWrapper.find('[data-testid="mobile-library-header"]').exists()).toBe(true)
       expect(wsMobileWrapper.find('[data-testid="mobile-methods-strip"]').exists()).toBe(true)
+      // Android header merges F2L, OLL, PLL into one CFOP method pill with dedicated F2L/OLL/PLL stage bar
+      const methodsStripText = wsMobileWrapper.find('[data-testid="mobile-methods-strip"]').text()
+      expect(methodsStripText).toContain('CFOP')
+      expect(methodsStripText).not.toContain('F2L')
+      expect(methodsStripText).not.toContain('OLL')
+      expect(methodsStripText).not.toContain('PLL')
+      await wsMobileWrapper.find('[data-testid="mobile-method-cfop"]').trigger('click')
+      await flushPromises()
+      expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-strip"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-f2l"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-oll"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-pll"]').exists()).toBe(true)
+      await wsMobileWrapper.find('[data-testid="mobile-cfop-stage-pll"]').trigger('click')
+      await flushPromises()
+      expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-pll"]').attributes('aria-checked')).toBe('true')
       wsMobileWrapper.unmount()
 
       const touchCubeWrapper = mount(Cube3DPlayer, {

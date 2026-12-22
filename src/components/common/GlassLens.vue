@@ -365,6 +365,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let lastClientX = 0
   let lastClientY = 0
   let activeScrollHost: HTMLElement | null = null
+  let activeHStrip: HTMLElement | null = null
 
   const findVerticalScrollHost = (startEl: HTMLElement): HTMLElement | null => {
     let cur: HTMLElement | null = startEl.parentElement
@@ -698,10 +699,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       vertical = attr === 'vertical' || attr === 'horizontal' ? attr === 'vertical' : isColumn(options())
     }
     if (!isGrid && props.dragSelect) {
-      // Multi-row wrapped hosts must always allow vertical page scrolling; compact single-row horizontal bars
-      // keep pan-y so vertical scroll passes through while intentional horizontal drags lock cleanly in onTouchMove.
-      const isWrapped = root.classList.contains('flex-wrap')
-      root.style.touchAction = vertical ? 'pan-x' : isWrapped ? 'pan-y' : 'pan-y'
+      // Horizontal scroll strips keep pan-x so quick swipes scroll smoothly while long-press locks liquid glass drag;
+      // fixed horizontal pill bars keep pan-y so vertical page scrolling passes through cleanly.
+      const inHStrip = Boolean(root.closest('.cb-hstrip-scroll'))
+      root.style.touchAction = vertical ? 'pan-x' : inHStrip ? 'pan-x' : 'pan-y'
     }
   }
 
@@ -759,6 +760,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     fade = null
     cachedOptions = null
     activeScrollHost = null
+    activeHStrip = null
     lockedSlice = null
     lastFrameGeom = null
     canvas.style.visibility = 'hidden'
@@ -844,6 +846,31 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
             }
           }
         }
+      } else if (pressed && active && activeHStrip && (touchScrollLocked || !isTouchFinger)) {
+        const sRect = activeHStrip.getBoundingClientRect()
+        const edgeZone = Math.min(54, Math.max(32, sRect.width * 0.16))
+        let scrollVelX = 0
+        const distLeft = lastClientX - sRect.left
+        const distRight = sRect.right - lastClientX
+        if (distRight < edgeZone && activeHStrip.scrollLeft + activeHStrip.clientWidth < activeHStrip.scrollWidth - 1) {
+          const ratio = clamp(1 - Math.max(0, distRight) / edgeZone, 0, 1)
+          scrollVelX = 140 + 380 * ratio * ratio
+        } else if (distLeft < edgeZone && activeHStrip.scrollLeft > 0) {
+          const ratio = clamp(1 - Math.max(0, distLeft) / edgeZone, 0, 1)
+          scrollVelX = -(140 + 380 * ratio * ratio)
+        }
+        if (scrollVelX !== 0) {
+          const prevLeft = activeHStrip.scrollLeft
+          activeHStrip.scrollLeft = Math.max(
+            0,
+            Math.min(activeHStrip.scrollWidth - activeHStrip.clientWidth, prevLeft + scrollVelX * dt)
+          )
+          if (activeHStrip.scrollLeft !== prevLeft) {
+            refreshRootRect()
+            dragX = (lastClientX - cachedRootRect.left) * cachedRootRect.scaleX
+            view.dirty = true
+          }
+        }
       }
       let goal: Box = target
       const dragging = dragX !== null || dragY !== null
@@ -908,8 +935,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const padX = isGrid ? 12 : vertical ? 10 : 16
       const tall = Math.max(target.h, mh.x)
       const inHStrip = Boolean(root.closest('.cb-hstrip-scroll'))
-      const padTop = inHStrip ? 4 : isGrid ? 18 : Math.round(tall * 0.3 + 6)
-      const padBottom = inHStrip ? 4 : isGrid ? 26 : Math.round(tall * 1.1 + 8)
+      const padTop = inHStrip ? 5 : isGrid ? 18 : Math.round(tall * 0.3 + 6)
+      const padBottom = inHStrip ? 5 : isGrid ? 26 : Math.round(tall * 1.1 + 8)
       if (cachedRootRect.width < 1 || cachedRootRect.height < 1) {
         refreshRootRect()
       }
@@ -1041,6 +1068,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       window.removeEventListener('touchcancel', onTouchEnd)
       dragX = dragY = null
       activeScrollHost = null
+      activeHStrip = null
       stop()
     }
   }
@@ -1134,7 +1162,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   const localY = (e: PointerEvent) => (e.clientY - cachedRootRect.top) * cachedRootRect.scaleY
 
   const engageTouchGridLock = () => {
-    if (isTouchFinger && isGrid) {
+    if (isTouchFinger && (isGrid || activeHStrip)) {
       touchScrollLocked = true
       void triggerMobileHaptic('light')
     }
@@ -1207,6 +1235,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     pressed = false
     dragX = dragY = null
     activeScrollHost = null
+    activeHStrip = null
     cachedOptions = null
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
@@ -1239,8 +1268,8 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   }
 
   const applyDragCoords = (x: number, y: number) => {
-    // On touch in a 2D scrollable grid, quick swipe before long-press activates lets native scrolling win
-    if (isTouchFinger && isGrid && !touchScrollLocked) {
+    // On touch in a 2D scrollable grid or horizontal scroll strip, quick swipe before long-press activates lets native scrolling win
+    if (isTouchFinger && (isGrid || activeHStrip) && !touchScrollLocked) {
       if (Math.hypot(x - downX, y - downY) > 12) {
         abortTouchForScroll()
       }
@@ -1257,7 +1286,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     } else {
       dragX = x
     }
-    if (holdTimer && !(isTouchFinger && isGrid)) {
+    if (holdTimer && !(isTouchFinger && (isGrid || activeHStrip))) {
       clearTimeout(holdTimer)
       appear()
     }
@@ -1279,7 +1308,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     lastClientY = touch.clientY
     const { x, y } = localXYFromClient(touch.clientX, touch.clientY)
 
-    if (isGrid) {
+    if (isGrid || activeHStrip) {
       if (touchScrollLocked) {
         if (e.cancelable) e.preventDefault()
         applyDragCoords(x, y)
@@ -1289,17 +1318,18 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       return
     }
 
-    // Horizontal / vertical pill bar: yield immediately to vertical page scrolling on touch so scrolling never commits options!
+    // Fixed horizontal / vertical pill bar: yield to vertical scroll if swiping steeply vertically,
+    // otherwise lock immediately onto the liquid glass lens so dragging tracks the finger 1:1.
     const dx = Math.abs(x - downX)
     const dy = Math.abs(y - downY)
     if (!vertical) {
       if (!touchScrollLocked) {
-        if (dy > 10 && dy > dx * 1.25) {
+        if (dy > 14 && dy > dx * 1.55 && !apart) {
           abortTouchForScroll()
           if (active) stop()
           return
         }
-        if (dx > 6 && dx >= dy) {
+        if (apart || (dx > 4 && dx >= dy * 0.7)) {
           touchScrollLocked = true
         } else {
           return
@@ -1378,6 +1408,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     }
     cachedOptions = null
     activeScrollHost = null
+    activeHStrip = null
     if (apart) {
       if (!commit) leave()
       else graceTimer = window.setTimeout(leave, GRACE_MS)
@@ -1441,6 +1472,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     lastClientX = e.clientX
     lastClientY = e.clientY
     activeScrollHost = isGrid ? findVerticalScrollHost(root) : null
+    activeHStrip = !isGrid ? root.closest<HTMLElement>('.cb-hstrip-scroll') : null
     downX = localX(e)
     downY = localY(e)
     cachedOptions = opts
@@ -1448,10 +1480,10 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       !active &&
       !option.querySelector('[data-glass-highlight]') &&
       !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
-    if (isTouchFinger && isGrid) {
-      // On touch in scrollable 2D grids / long vertical lists: wait for intentional long-press
-      // before summoning the liquid glass lens so quick vertical scrolling is never obstructed.
-      const holdDelay = props.touchHoldMs ?? TOUCH_GRID_HOLD_MS
+    if (isTouchFinger && (isGrid || activeHStrip)) {
+      // On touch in scrollable grids or horizontal strips: wait for intentional long-press
+      // before locking liquid glass drag so quick native scrolling is never obstructed.
+      const holdDelay = props.touchHoldMs ?? (activeHStrip ? 140 : TOUCH_GRID_HOLD_MS)
       holdTimer = window.setTimeout(other ? appear : activateSelectedTouchGrid, holdDelay)
     } else if (other) {
       holdTimer = window.setTimeout(appear, HOLD_MS)
@@ -1469,7 +1501,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       window.addEventListener('pointerup', onUp)
       window.addEventListener('pointercancel', onUp)
     }
-    if (!(isTouchFinger && isGrid)) {
+    if (!(isTouchFinger && (isGrid || activeHStrip))) {
       view.dirty = true
       engine.wake()
     }
@@ -1584,7 +1616,8 @@ function attachLazyTriggers() {
   if (!root) return
 
   if (props.dragSelect && props.orientation && props.orientation !== 'grid') {
-    root.style.touchAction = props.orientation === 'vertical' ? 'pan-x' : 'pan-y'
+    const inHStrip = Boolean(root.closest('.cb-hstrip-scroll'))
+    root.style.touchAction = props.orientation === 'vertical' ? 'pan-x' : inHStrip ? 'pan-x' : 'pan-y'
   }
 
   // Once glass modules are already loaded in memory, boot immediately so re-mounted segmented pills never miss a first drag
