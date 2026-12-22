@@ -63,25 +63,28 @@ float gnoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float elevation(vec2 uv, float t, vec2 aspect) {
-  vec2 p = uv * aspect * 2.15;
+float elevation(vec2 normP, vec2 normPtr, float t) {
+  vec2 p = normP * 2.45;
   float e = 0.0;
-  e += 0.56 * gnoise(p + vec2(t * 0.09, -t * 0.06));
-  e += 0.30 * gnoise(p * 1.92 + vec2(-t * 0.11, t * 0.09) + 3.7);
-  e += 0.14 * gnoise(p * 3.65 + vec2(t * 0.06, t * 0.07) + 9.2);
+  e += 0.56 * gnoise(p + vec2(t * 0.08, -t * 0.055));
+  e += 0.30 * gnoise(p * 1.92 + vec2(-t * 0.10, t * 0.085) + 3.7);
+  e += 0.14 * gnoise(p * 3.65 + vec2(t * 0.055, t * 0.065) + 9.2);
 
-  // Signature twin ambient topographic peaks matching reference card
-  vec2 dTeal = (uv - vec2(0.26, 0.64)) * aspect;
-  e += 0.38 * exp(-dot(dTeal, dTeal) / 0.085);
+  // Balanced multi-peak ambient topography across the full modal height
+  vec2 dTopTeal = normP - vec2(-0.24, -0.42);
+  e += 0.34 * exp(-dot(dTopTeal, dTopTeal) / 0.13);
 
-  vec2 dRight = (uv - vec2(0.82, 0.36)) * aspect;
-  e -= 0.28 * exp(-dot(dRight, dRight) / 0.105);
+  vec2 dMidRight = normP - vec2(0.32, 0.05);
+  e -= 0.28 * exp(-dot(dMidRight, dMidRight) / 0.16);
 
-  // Interactive Gaussian topographic mountain under pointer / finger
-  vec2 dp = (uv - u_pointer) * aspect;
+  vec2 dBotLeft = normP - vec2(-0.22, 0.52);
+  e += 0.30 * exp(-dot(dBotLeft, dBotLeft) / 0.18);
+
+  // Interactive Gaussian topographic mountain under cursor / finger anywhere in the modal
+  vec2 dp = normP - normPtr;
   float r2 = dot(dp, dp);
-  float mound = 0.68 * exp(-r2 / 0.044);
-  float ring = 0.12 * sin(sqrt(r2) * 24.0 - t * 2.4) * exp(-r2 / 0.072);
+  float mound = 0.64 * exp(-r2 / 0.065);
+  float ring = 0.11 * sin(sqrt(r2) * 20.0 - t * 2.4) * exp(-r2 / 0.105);
   e += u_hover * (mound + ring);
 
   return e;
@@ -104,33 +107,36 @@ vec3 topoPalette(float t) {
 }
 
 vec4 shadeTopo(vec2 vuv, float fwOverride) {
-  vec2 aspect = vec2(u_res.x / max(u_res.y, 1.0), 1.0);
+  float minDim = max(min(u_res.x, u_res.y), 1.0);
+  vec2 ratio = u_res / minDim;
   vec2 uv = vec2(vuv.x, 1.0 - vuv.y);
+  vec2 normP = (uv - 0.5) * ratio;
+  vec2 normPtr = (u_pointer - 0.5) * ratio;
 
-  float h = elevation(uv, u_time, aspect);
+  float h = elevation(normP, normPtr, u_time);
   float levels = 11.5;
   float scaled = h * levels;
 
   float fw = fwOverride;
   if (fw <= 0.0) {
     // Analytical finite-difference fallback when fwidth is unavailable
-    vec2 stepUv = 1.0 / max(u_res, vec2(1.0));
-    float hx = elevation(uv + vec2(stepUv.x, 0.0), u_time, aspect) * levels;
-    float hy = elevation(uv + vec2(0.0, stepUv.y), u_time, aspect) * levels;
+    float stepN = 1.0 / minDim;
+    float hx = elevation(normP + vec2(stepN, 0.0), normPtr, u_time) * levels;
+    float hy = elevation(normP + vec2(0.0, stepN), normPtr, u_time) * levels;
     fw = abs(hx - scaled) + abs(hy - scaled);
   }
   fw = max(fw, 0.0008);
 
   float cellDist = abs(fract(scaled - 0.5) - 0.5) / fw;
-  float line = 1.0 - smoothstep(0.55, 1.68, cellDist);
-  float softGlow = 1.0 - smoothstep(0.45, 4.6, cellDist);
+  float line = 1.0 - smoothstep(0.42, 1.42, cellDist);
+  float softGlow = 1.0 - smoothstep(0.4, 4.0, cellDist);
 
-  vec2 dp = (uv - u_pointer) * aspect;
+  vec2 dp = normP - normPtr;
   float dist = length(dp);
-  float spotCore = exp(-(dist * dist) / 0.042) * u_hover;
-  float spotHalo = exp(-(dist * dist) / 0.16) * u_hover;
+  float spotCore = exp(-(dist * dist) / 0.068) * u_hover;
+  float spotHalo = exp(-(dist * dist) / 0.24) * u_hover;
 
-  float paletteCoord = h * 0.56 + uv.x * 0.44 + (1.0 - uv.y) * 0.16 + 0.08;
+  float paletteCoord = h * 0.54 + uv.x * 0.42 + uv.y * 0.24 + 0.08;
   vec3 baseCol = topoPalette(paletteCoord);
 
   vec3 goldPeak = vec3(1.0, 0.89, 0.38);
@@ -138,22 +144,24 @@ vec4 shadeTopo(vec2 vuv, float fwOverride) {
   vec3 lineCol = mix(baseCol, roseRim, spotHalo * 0.48);
   lineCol = mix(lineCol, goldPeak, spotCore * 0.94);
 
-  vec3 bg = vec3(0.048, 0.044, 0.066);
-  vec2 dBgTeal = (uv - vec2(0.26, 0.66)) * aspect;
-  vec2 dBgRose = (uv - vec2(0.82, 0.28)) * aspect;
-  bg += vec3(0.02, 0.06, 0.07) * exp(-dot(dBgTeal, dBgTeal) / 0.22);
-  bg += vec3(0.07, 0.022, 0.068) * exp(-dot(dBgRose, dBgRose) / 0.24);
-  bg += vec3(0.11, 0.075, 0.02) * spotCore * 0.65;
+  vec3 bg = vec3(0.045, 0.042, 0.062);
+  vec2 dBgTeal = normP - vec2(-0.24, -0.35);
+  vec2 dBgRose = normP - vec2(0.32, 0.10);
+  vec2 dBgIndigo = normP - vec2(-0.18, 0.52);
+  bg += vec3(0.018, 0.056, 0.066) * exp(-dot(dBgTeal, dBgTeal) / 0.34);
+  bg += vec3(0.066, 0.02, 0.064) * exp(-dot(dBgRose, dBgRose) / 0.38);
+  bg += vec3(0.024, 0.032, 0.072) * exp(-dot(dBgIndigo, dBgIndigo) / 0.42);
+  bg += vec3(0.11, 0.075, 0.02) * spotCore * 0.6;
 
-  float restAlpha = (0.48 + 0.26 * smoothstep(-0.35, 0.55, h)) * u_intensity;
-  float activeAlpha = mix(restAlpha, 0.98 * u_intensity, spotCore * 0.9 + spotHalo * 0.28);
+  float restAlpha = (0.46 + 0.24 * smoothstep(-0.35, 0.55, h)) * u_intensity;
+  float activeAlpha = mix(restAlpha, 0.96 * u_intensity, spotCore * 0.9 + spotHalo * 0.28);
 
   vec2 edge = abs(vuv - 0.5) * 2.0;
-  float vig = 1.0 - smoothstep(0.72, 1.24, length(edge * vec2(0.84, 0.94)));
+  float vig = 1.0 - smoothstep(0.76, 1.28, length(edge * vec2(0.86, 0.92)));
 
   vec3 col = bg;
-  col += lineCol * softGlow * (0.18 + 0.32 * spotCore) * u_intensity * (0.65 + 0.35 * vig);
-  col = mix(col, lineCol, clamp(line * activeAlpha * (0.62 + 0.38 * vig), 0.0, 1.0));
+  col += lineCol * softGlow * (0.15 + 0.28 * spotCore) * u_intensity * (0.68 + 0.32 * vig);
+  col = mix(col, lineCol, clamp(line * activeAlpha * (0.64 + 0.36 * vig), 0.0, 1.0));
 
   return vec4(col, 1.0);
 }
@@ -165,9 +173,12 @@ in vec2 v_uv;
 out vec4 fragColor;
 ${SHARED_BODY}
 void main() {
-  vec2 aspect = vec2(u_res.x / max(u_res.y, 1.0), 1.0);
+  float minDim = max(min(u_res.x, u_res.y), 1.0);
+  vec2 ratio = u_res / minDim;
   vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
-  float scaled = elevation(uv, u_time, aspect) * 11.5;
+  vec2 normP = (uv - 0.5) * ratio;
+  vec2 normPtr = (u_pointer - 0.5) * ratio;
+  float scaled = elevation(normP, normPtr, u_time) * 11.5;
   fragColor = shadeTopo(v_uv, fwidth(scaled));
 }
 `

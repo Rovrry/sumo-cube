@@ -50,26 +50,26 @@ const cardClass = computed(() =>
 )
 const cardStyle = computed(() =>
   props.obsidian
-    ? { background: 'rgba(255, 255, 255, 0.035)', borderColor: 'rgba(255, 255, 255, 0.09)' }
+    ? { background: 'rgba(10, 9, 16, 0.50)', borderColor: 'rgba(255, 255, 255, 0.11)' }
     : undefined
 )
 const subBoxStyle = computed(() =>
   props.obsidian
-    ? { background: 'rgba(255, 255, 255, 0.03)', borderColor: 'rgba(255, 255, 255, 0.075)' }
+    ? { background: 'rgba(10, 9, 16, 0.36)', borderColor: 'rgba(255, 255, 255, 0.09)' }
     : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
 )
 const primaryTextStyle = computed(() =>
-  props.obsidian ? { color: 'rgba(248, 250, 252, 0.94)' } : { color: 'var(--text-primary)' }
+  props.obsidian ? { color: 'rgba(248, 250, 252, 0.96)' } : { color: 'var(--text-primary)' }
 )
 const secondaryTextStyle = computed(() =>
-  props.obsidian ? { color: 'rgba(203, 213, 225, 0.74)' } : { color: 'var(--text-secondary)' }
+  props.obsidian ? { color: 'rgba(226, 232, 240, 0.84)' } : { color: 'var(--text-secondary)' }
 )
 const linkBtnStyle = computed(() =>
   props.obsidian
     ? {
-        background: 'rgba(255, 255, 255, 0.05)',
-        borderColor: 'rgba(255, 255, 255, 0.12)',
-        color: 'rgba(226, 232, 240, 0.9)'
+        background: 'rgba(10, 9, 16, 0.52)',
+        borderColor: 'rgba(255, 255, 255, 0.16)',
+        color: 'rgba(241, 245, 249, 0.94)'
       }
     : undefined
 )

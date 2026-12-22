@@ -17,9 +17,9 @@ const emit = defineEmits<{
 }>()
 
 const { isEn } = useI18n()
-const heroCardRef = ref<HTMLElement | null>(null)
+const modalCardRef = ref<HTMLElement | null>(null)
 const pointerX = ref(0.56)
-const pointerY = ref(0.46)
+const pointerY = ref(0.28)
 const pointerActive = ref(false)
 let touchReleaseTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -39,7 +39,7 @@ function close() {
 }
 
 function updatePointerFromClient(clientX: number, clientY: number) {
-  const el = heroCardRef.value
+  const el = modalCardRef.value
   if (!el) return
   const rect = el.getBoundingClientRect()
   if (rect.width < 2 || rect.height < 2) return
@@ -120,39 +120,46 @@ onBeforeUnmount(() => {
         @click.self="close"
       >
         <div
+          ref="modalCardRef"
           data-topo-about-modal="true"
           class="cb-about-modal-card relative flex max-h-[86vh] w-full max-w-[540px] flex-col overflow-hidden rounded-[26px]"
+          @pointerdown="handleHeroPointerDown"
+          @pointermove="handleHeroPointerMove"
+          @pointerleave="handleHeroPointerLeave"
+          @touchstart.passive="handleHeroTouchMove"
+          @touchmove.passive="handleHeroTouchMove"
+          @touchend.passive="handleHeroTouchEnd"
+          @touchcancel.passive="handleHeroPointerLeave"
         >
-          <!-- Interactive Obsidian Iridescent Topographic Hero Card (Inspired by Reference Video) -->
+          <!-- Unified Full-Modal Obsidian Iridescent Topographic Contour Canvas -->
+          <TopographicContourCanvas
+            :pointer-x="pointerX"
+            :pointer-y="pointerY"
+            :pointer-active="pointerActive"
+            :intensity="1.05"
+          />
+
+          <!-- Subtle Soft Vertical Readability Veil (Contours Shine Through the Entire Modal) -->
           <div
-            ref="heroCardRef"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0 z-[1]"
+            style="background: linear-gradient(180deg, rgba(10, 9, 16, 0.04) 0%, rgba(10, 9, 16, 0.22) 34%, rgba(10, 9, 16, 0.38) 100%)"
+          />
+
+          <!-- Subtle Top-Edge Specular Rim Highlight -->
+          <div
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-px"
+            style="background: linear-gradient(90deg, transparent 8%, rgba(255, 255, 255, 0.26) 50%, transparent 92%)"
+          />
+
+          <!-- Interactive Top Hero Header (Seamless over Full-Modal Topographic Field) -->
+          <div
             data-testid="about-topo-hero"
-            class="relative shrink-0 touch-none select-none overflow-hidden border-b px-5 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5"
-            style="min-height: 192px; border-color: rgba(255, 255, 255, 0.09); background: #0c0b10"
-            @pointerdown="handleHeroPointerDown"
-            @pointermove="handleHeroPointerMove"
-            @pointerleave="handleHeroPointerLeave"
-            @touchstart.passive="handleHeroTouchMove"
-            @touchmove.passive="handleHeroTouchMove"
-            @touchend.passive="handleHeroTouchEnd"
-            @touchcancel.passive="handleHeroPointerLeave"
+            class="relative z-10 shrink-0 select-none border-b px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5"
+            style="border-color: rgba(255, 255, 255, 0.09)"
           >
-            <TopographicContourCanvas
-              :pointer-x="pointerX"
-              :pointer-y="pointerY"
-              :pointer-active="pointerActive"
-              :intensity="1.05"
-            />
-
-            <!-- Subtle Top-Edge Specular Rim Highlight -->
-            <div
-              aria-hidden="true"
-              class="pointer-events-none absolute inset-x-0 top-0 h-px"
-              style="background: linear-gradient(90deg, transparent 8%, rgba(255, 255, 255, 0.24) 50%, transparent 92%)"
-            />
-
-            <!-- Hero Foreground Layer: Minimal Top-Left Brand Emblem + Top-Right Close + Bottom-Left Signature Title -->
-            <div class="relative z-10 flex h-full min-h-[152px] flex-col justify-between">
+            <div class="flex min-h-[136px] flex-col justify-between">
               <div class="flex items-start justify-between gap-3">
                 <div
                   class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border shadow-lg"
@@ -165,35 +172,32 @@ onBeforeUnmount(() => {
                   type="button"
                   data-testid="about-modal-close"
                   aria-label="Close about modal"
-                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border text-white/75 transition-all hover:bg-white/15 hover:text-white active:scale-90"
-                  style="background: rgba(16, 15, 24, 0.65); border-color: rgba(255, 255, 255, 0.16)"
+                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border text-white/80 transition-all hover:bg-white/15 hover:text-white active:scale-90"
+                  style="background: rgba(16, 15, 24, 0.56); border-color: rgba(255, 255, 255, 0.18)"
                   @click.stop="close"
                 >
                   <X class="h-4 w-4" />
                 </button>
               </div>
 
-              <div class="pt-7">
+              <div class="pt-6">
                 <div class="flex items-baseline gap-2.5">
-                  <h2 class="text-[28px] font-semibold tracking-tight text-white/95 sm:text-[31px]" style="line-height: 1.08">
+                  <h2 class="text-[28px] font-semibold tracking-tight text-white/95 sm:text-[31px]" style="line-height: 1.08; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55)">
                     {{ isEn ? 'SuMo' : '素魔' }}
                   </h2>
-                  <span class="font-mono text-xs font-medium tracking-wider text-white/50">
+                  <span class="font-mono text-xs font-medium tracking-wider text-white/55">
                     v{{ info.version }}
                   </span>
                 </div>
-                <p class="mt-1.5 font-mono text-[11px] tracking-widest text-white/45">
+                <p class="mt-1.5 font-mono text-[11px] tracking-widest text-white/50">
                   {{ info.platform.toUpperCase() }} · MIT LICENSE · OFFLINE
                 </p>
               </div>
             </div>
           </div>
 
-          <!-- Scrollable Obsidian Info Sheet -->
-          <div
-            class="cb-scroll relative z-10 flex-1 overflow-y-auto p-4 sm:p-5"
-            style="background: linear-gradient(180deg, #0e0d14 0%, #0a090f 100%)"
-          >
+          <!-- Transparent Scrollable Obsidian Info Sheet (Contours Visible Underneath) -->
+          <div class="cb-scroll relative z-10 flex-1 overflow-y-auto p-4 sm:p-5">
             <AboutContent :compact="true" :obsidian="true" :hide-hero="true" />
           </div>
         </div>
