@@ -127,7 +127,7 @@ onBeforeUnmount(() => {
           <div
             ref="heroCardRef"
             data-testid="about-topo-hero"
-            class="relative shrink-0 select-none overflow-hidden border-b px-5 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5"
+            class="relative shrink-0 touch-none select-none overflow-hidden border-b px-5 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5"
             style="min-height: 192px; border-color: rgba(255, 255, 255, 0.09); background: #0c0b10"
             @pointerdown="handleHeroPointerDown"
             @pointermove="handleHeroPointerMove"

@@ -22,7 +22,16 @@ const props = withDefaults(
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 
-const VERT_SRC = `
+const VERT_300 = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`
+
+const VERT_100 = `
 attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() {
@@ -31,20 +40,13 @@ void main() {
 }
 `
 
-const FRAG_SRC = `
-#ifdef GL_OES_standard_derivatives
-#extension GL_OES_standard_derivatives : enable
-#endif
-precision highp float;
-
-varying vec2 v_uv;
+const SHARED_BODY = `
 uniform vec2 u_res;
 uniform float u_time;
 uniform vec2 u_pointer;
 uniform float u_hover;
 uniform float u_intensity;
 
-// Fast 2D hash & smooth value noise for crisp organic elevation fields
 vec2 hash2(vec2 p) {
   p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
   return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
@@ -64,33 +66,32 @@ float gnoise(vec2 p) {
 float elevation(vec2 uv, float t, vec2 aspect) {
   vec2 p = uv * aspect * 2.15;
   float e = 0.0;
-  e += 0.56 * gnoise(p + vec2(t * 0.08, -t * 0.06));
+  e += 0.56 * gnoise(p + vec2(t * 0.09, -t * 0.06));
   e += 0.30 * gnoise(p * 1.92 + vec2(-t * 0.11, t * 0.09) + 3.7);
   e += 0.14 * gnoise(p * 3.65 + vec2(t * 0.06, t * 0.07) + 9.2);
 
-  // Subtle multi-peak ambient topography reminiscent of the reference card
-  vec2 dTeal = (uv - vec2(0.24, 0.34)) * aspect;
-  e += 0.34 * exp(-dot(dTeal, dTeal) / 0.085);
+  // Signature twin ambient topographic peaks matching reference card
+  vec2 dTeal = (uv - vec2(0.26, 0.64)) * aspect;
+  e += 0.38 * exp(-dot(dTeal, dTeal) / 0.085);
 
-  vec2 dRight = (uv - vec2(0.84, 0.56)) * aspect;
-  e -= 0.24 * exp(-dot(dRight, dRight) / 0.11);
+  vec2 dRight = (uv - vec2(0.82, 0.36)) * aspect;
+  e -= 0.28 * exp(-dot(dRight, dRight) / 0.105);
 
-  // Interactive Gaussian topographic mound under cursor / finger
+  // Interactive Gaussian topographic mountain under pointer / finger
   vec2 dp = (uv - u_pointer) * aspect;
   float r2 = dot(dp, dp);
-  float mound = 0.62 * exp(-r2 / 0.046);
-  float ring = 0.11 * sin(sqrt(r2) * 24.0 - t * 2.2) * exp(-r2 / 0.075);
+  float mound = 0.68 * exp(-r2 / 0.044);
+  float ring = 0.12 * sin(sqrt(r2) * 24.0 - t * 2.4) * exp(-r2 / 0.072);
   e += u_hover * (mound + ring);
 
   return e;
 }
 
 vec3 topoPalette(float t) {
-  // Iridescent spectrum tuned to reference: deep teal -> electric violet -> orchid magenta -> warm gold
-  vec3 teal = vec3(0.08, 0.78, 0.72);
-  vec3 indigo = vec3(0.39, 0.38, 0.95);
-  vec3 magenta = vec3(0.88, 0.29, 0.66);
-  vec3 amber = vec3(0.95, 0.68, 0.22);
+  vec3 teal = vec3(0.11, 0.86, 0.78);
+  vec3 indigo = vec3(0.45, 0.44, 0.98);
+  vec3 magenta = vec3(0.92, 0.34, 0.72);
+  vec3 amber = vec3(0.98, 0.74, 0.26);
 
   float x = fract(t);
   if (x < 0.33) {
@@ -102,58 +103,81 @@ vec3 topoPalette(float t) {
   }
 }
 
-void main() {
+vec4 shadeTopo(vec2 vuv, float fwOverride) {
   vec2 aspect = vec2(u_res.x / max(u_res.y, 1.0), 1.0);
-  // Flip Y so u_pointer matches DOM top-down coordinates
-  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+  vec2 uv = vec2(vuv.x, 1.0 - vuv.y);
 
   float h = elevation(uv, u_time, aspect);
-
-  // Razor-crisp GPU anti-aliased iso-contour lines via screen-space derivatives
   float levels = 11.5;
   float scaled = h * levels;
-  float fw = max(fwidth(scaled), 0.0005);
+
+  float fw = fwOverride;
+  if (fw <= 0.0) {
+    // Analytical finite-difference fallback when fwidth is unavailable
+    vec2 stepUv = 1.0 / max(u_res, vec2(1.0));
+    float hx = elevation(uv + vec2(stepUv.x, 0.0), u_time, aspect) * levels;
+    float hy = elevation(uv + vec2(0.0, stepUv.y), u_time, aspect) * levels;
+    fw = abs(hx - scaled) + abs(hy - scaled);
+  }
+  fw = max(fw, 0.0008);
+
   float cellDist = abs(fract(scaled - 0.5) - 0.5) / fw;
-  float line = 1.0 - smoothstep(0.45, 1.48, cellDist);
+  float line = 1.0 - smoothstep(0.55, 1.68, cellDist);
+  float softGlow = 1.0 - smoothstep(0.45, 4.6, cellDist);
 
-  // Secondary whisper-thin contour glow
-  float softGlow = 1.0 - smoothstep(0.4, 4.2, cellDist);
-
-  // Interactive warm-gold spotlight centered on cursor / touch
   vec2 dp = (uv - u_pointer) * aspect;
   float dist = length(dp);
-  float spotCore = exp(-(dist * dist) / 0.038) * u_hover;
-  float spotHalo = exp(-(dist * dist) / 0.145) * u_hover;
+  float spotCore = exp(-(dist * dist) / 0.042) * u_hover;
+  float spotHalo = exp(-(dist * dist) / 0.16) * u_hover;
 
-  // Ambient teal highlight on lower-left valley + violet/magenta sweep across card
-  float paletteCoord = h * 0.58 + uv.x * 0.42 + (1.0 - uv.y) * 0.16 + 0.12;
+  float paletteCoord = h * 0.56 + uv.x * 0.44 + (1.0 - uv.y) * 0.16 + 0.08;
   vec3 baseCol = topoPalette(paletteCoord);
 
-  // Warm solar gold elevation highlight around active pointer
-  vec3 goldPeak = vec3(0.99, 0.87, 0.36);
-  vec3 roseRim = vec3(0.96, 0.44, 0.68);
+  vec3 goldPeak = vec3(1.0, 0.89, 0.38);
+  vec3 roseRim = vec3(0.97, 0.46, 0.72);
   vec3 lineCol = mix(baseCol, roseRim, spotHalo * 0.48);
-  lineCol = mix(lineCol, goldPeak, spotCore * 0.92);
+  lineCol = mix(lineCol, goldPeak, spotCore * 0.94);
 
-  // Deep obsidian surface base with subtle ambient radial depth
-  vec3 bg = vec3(0.047, 0.043, 0.063);
-  bg += vec3(0.015, 0.045, 0.055) * exp(-dot((uv - vec2(0.24, 0.68)) * aspect, (uv - vec2(0.24, 0.68)) * aspect) / 0.22);
-  bg += vec3(0.055, 0.018, 0.052) * exp(-dot((uv - vec2(0.82, 0.28)) * aspect, (uv - vec2(0.82, 0.28)) * aspect) / 0.24);
-  bg += vec3(0.08, 0.055, 0.015) * spotCore * 0.55;
+  vec3 bg = vec3(0.048, 0.044, 0.066);
+  vec2 dBgTeal = (uv - vec2(0.26, 0.66)) * aspect;
+  vec2 dBgRose = (uv - vec2(0.82, 0.28)) * aspect;
+  bg += vec3(0.02, 0.06, 0.07) * exp(-dot(dBgTeal, dBgTeal) / 0.22);
+  bg += vec3(0.07, 0.022, 0.068) * exp(-dot(dBgRose, dBgRose) / 0.24);
+  bg += vec3(0.11, 0.075, 0.02) * spotCore * 0.65;
 
-  // Contour visibility: moody subtle at rest, vividly illuminated near pointer
-  float restAlpha = (0.34 + 0.22 * smoothstep(-0.35, 0.55, h)) * u_intensity;
-  float activeAlpha = mix(restAlpha, 0.96 * u_intensity, spotCore * 0.88 + spotHalo * 0.25);
+  float restAlpha = (0.48 + 0.26 * smoothstep(-0.35, 0.55, h)) * u_intensity;
+  float activeAlpha = mix(restAlpha, 0.98 * u_intensity, spotCore * 0.9 + spotHalo * 0.28);
 
-  // Subtle edge vignette so card corners feel velvety
-  vec2 edge = abs(v_uv - 0.5) * 2.0;
-  float vig = 1.0 - smoothstep(0.68, 1.18, length(edge * vec2(0.85, 0.95)));
+  vec2 edge = abs(vuv - 0.5) * 2.0;
+  float vig = 1.0 - smoothstep(0.72, 1.24, length(edge * vec2(0.84, 0.94)));
 
   vec3 col = bg;
-  col += lineCol * softGlow * (0.14 + 0.28 * spotCore) * u_intensity * vig;
-  col = mix(col, lineCol, clamp(line * activeAlpha * (0.55 + 0.45 * vig), 0.0, 1.0));
+  col += lineCol * softGlow * (0.18 + 0.32 * spotCore) * u_intensity * (0.65 + 0.35 * vig);
+  col = mix(col, lineCol, clamp(line * activeAlpha * (0.62 + 0.38 * vig), 0.0, 1.0));
 
-  gl_FragColor = vec4(col, 1.0);
+  return vec4(col, 1.0);
+}
+`
+
+const FRAG_300 = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+${SHARED_BODY}
+void main() {
+  vec2 aspect = vec2(u_res.x / max(u_res.y, 1.0), 1.0);
+  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+  float scaled = elevation(uv, u_time, aspect) * 11.5;
+  fragColor = shadeTopo(v_uv, fwidth(scaled));
+}
+`
+
+const FRAG_100 = `
+precision highp float;
+varying vec2 v_uv;
+${SHARED_BODY}
+void main() {
+  gl_FragColor = shadeTopo(v_uv, 0.0);
 }
 `
 
@@ -162,6 +186,7 @@ let gl: WebGLRenderingContext | null = null
 let program: WebGLProgram | null = null
 let buffer: WebGLBuffer | null = null
 let ro: ResizeObserver | null = null
+let use2DFallback = false
 
 let smoothX = 0.5
 let smoothY = 0.5
@@ -182,22 +207,19 @@ function compileShader(ctx: WebGLRenderingContext, type: number, src: string): W
 }
 
 function initWebGL(canvas: HTMLCanvasElement): boolean {
-  const ctx =
-    (canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }) as
-      | WebGLRenderingContext
-      | null) ??
-    (canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }) as
-      | WebGLRenderingContext
-      | null)
+  const opts: WebGLContextAttributes = {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    powerPreference: 'low-power'
+  }
+  const gl2 = canvas.getContext('webgl2', opts) as WebGL2RenderingContext | null
+  const isGl2 = Boolean(gl2)
+  const ctx: WebGLRenderingContext | null = gl2 ?? (canvas.getContext('webgl', opts) as WebGLRenderingContext | null)
   if (!ctx) return false
 
-  // Enable fwidth() in WebGL1
-  if (typeof WebGL2RenderingContext === 'undefined' || !(ctx instanceof WebGL2RenderingContext)) {
-    ctx.getExtension('OES_standard_derivatives')
-  }
-
-  const vs = compileShader(ctx, ctx.VERTEX_SHADER, VERT_SRC)
-  const fs = compileShader(ctx, ctx.FRAGMENT_SHADER, FRAG_SRC)
+  const vs = compileShader(ctx, ctx.VERTEX_SHADER, isGl2 ? VERT_300 : VERT_100)
+  const fs = compileShader(ctx, ctx.FRAGMENT_SHADER, isGl2 ? FRAG_300 : FRAG_100)
   if (!vs || !fs) {
     if (vs) ctx.deleteShader(vs)
     if (fs) ctx.deleteShader(fs)
@@ -234,22 +256,64 @@ function initWebGL(canvas: HTMLCanvasElement): boolean {
   return true
 }
 
-function syncCanvasSize(canvas: HTMLCanvasElement) {
-  const rect = canvas.getBoundingClientRect()
+function syncCanvasSize(canvas: HTMLCanvasElement): boolean {
+  const cssW = canvas.clientWidth || canvas.parentElement?.clientWidth || 320
+  const cssH = canvas.clientHeight || canvas.parentElement?.clientHeight || 192
+  if (cssW < 2 || cssH < 2) return false
   const maxDpr = isAndroidNative() ? 1.5 : 2
   const dpr = Math.min(window.devicePixelRatio || 1, maxDpr)
-  const w = Math.max(2, Math.round(rect.width * dpr))
-  const h = Math.max(2, Math.round(rect.height * dpr))
+  const w = Math.max(2, Math.round(cssW * dpr))
+  const h = Math.max(2, Math.round(cssH * dpr))
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w
     canvas.height = h
+  }
+  return true
+}
+
+function render2DFallback(canvas: HTMLCanvasElement, t: number) {
+  const ctx2d = canvas.getContext('2d')
+  if (!ctx2d) return
+  const w = canvas.width
+  const h = canvas.height
+  ctx2d.fillStyle = '#0c0b10'
+  ctx2d.fillRect(0, 0, w, h)
+
+  const px = smoothX * w
+  const py = smoothY * h
+  const rings = 9
+  for (let i = 0; i < rings; i++) {
+    const baseR = (i + 1) * Math.min(w, h) * 0.13
+    const hue = 175 + i * 24 + smoothHover * 45
+    ctx2d.beginPath()
+    for (let a = 0; a <= 64; a++) {
+      const ang = (a / 64) * Math.PI * 2
+      const wobble =
+        Math.sin(ang * 3 + t * 0.9 + i) * 14 +
+        Math.cos(ang * 2 - t * 0.6 + i * 0.7) * 10
+      const cx = w * 0.28 + (px - w * 0.28) * smoothHover * 0.65
+      const cy = h * 0.62 + (py - h * 0.62) * smoothHover * 0.65
+      const r = baseR + wobble
+      const x = cx + Math.cos(ang) * r * 1.35
+      const y = cy + Math.sin(ang) * r * 0.85
+      if (a === 0) ctx2d.moveTo(x, y)
+      else ctx2d.lineTo(x, y)
+    }
+    ctx2d.closePath()
+    ctx2d.strokeStyle = smoothHover > 0.2 && i < 4
+      ? `hsla(${46 + i * 8}, 95%, 64%, ${0.42 + smoothHover * 0.4})`
+      : `hsla(${hue % 360}, 78%, 58%, ${0.26 + (i % 3) * 0.08})`
+    ctx2d.lineWidth = Math.max(1.2, w / 360)
+    ctx2d.stroke()
   }
 }
 
 onMounted(() => {
   const canvas = canvasRef.value
   if (!canvas || typeof window === 'undefined') return
-  if (!initWebGL(canvas) || !gl || !program) return
+
+  const glOk = initWebGL(canvas)
+  use2DFallback = !glOk
 
   syncCanvasSize(canvas)
   if (typeof ResizeObserver !== 'undefined') {
@@ -257,11 +321,11 @@ onMounted(() => {
     ro.observe(canvas)
   }
 
-  const uRes = gl.getUniformLocation(program, 'u_res')
-  const uTime = gl.getUniformLocation(program, 'u_time')
-  const uPointer = gl.getUniformLocation(program, 'u_pointer')
-  const uHover = gl.getUniformLocation(program, 'u_hover')
-  const uIntensity = gl.getUniformLocation(program, 'u_intensity')
+  const uRes = gl && program ? gl.getUniformLocation(program, 'u_res') : null
+  const uTime = gl && program ? gl.getUniformLocation(program, 'u_time') : null
+  const uPointer = gl && program ? gl.getUniformLocation(program, 'u_pointer') : null
+  const uHover = gl && program ? gl.getUniformLocation(program, 'u_hover') : null
+  const uIntensity = gl && program ? gl.getUniformLocation(program, 'u_intensity') : null
 
   const reduced =
     typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -270,7 +334,10 @@ onMounted(() => {
   lastFrameTs = startTime
 
   const renderFrame = (now: number) => {
-    if (!gl || !program || !canvasRef.value) return
+    const c = canvasRef.value
+    if (!c) return
+    syncCanvasSize(c)
+
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTs) / 1000))
     lastFrameTs = now
 
@@ -280,14 +347,20 @@ onMounted(() => {
     smoothY += (props.pointerY - smoothY) * kPos
     smoothHover += ((props.pointerActive ? 1 : 0) - smoothHover) * kHover
 
-    gl.viewport(0, 0, canvasRef.value.width, canvasRef.value.height)
-    gl.useProgram(program)
-    gl.uniform2f(uRes, canvasRef.value.width, canvasRef.value.height)
-    gl.uniform1f(uTime, reduced ? 0.8 : (now - startTime) * 0.001)
-    gl.uniform2f(uPointer, smoothX, smoothY)
-    gl.uniform1f(uHover, smoothHover)
-    gl.uniform1f(uIntensity, props.intensity)
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    const tSec = reduced ? 0.8 : (now - startTime) * 0.001
+
+    if (!use2DFallback && gl && program) {
+      gl.viewport(0, 0, c.width, c.height)
+      gl.useProgram(program)
+      gl.uniform2f(uRes, c.width, c.height)
+      gl.uniform1f(uTime, tSec)
+      gl.uniform2f(uPointer, smoothX, smoothY)
+      gl.uniform1f(uHover, smoothHover)
+      gl.uniform1f(uIntensity, props.intensity)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    } else {
+      render2DFallback(c, tSec)
+    }
 
     if (!reduced) {
       rafId = requestAnimationFrame(renderFrame)
@@ -307,6 +380,7 @@ onBeforeUnmount(() => {
   if (gl) {
     if (buffer) gl.deleteBuffer(buffer)
     if (program) gl.deleteProgram(program)
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
     gl = null
     buffer = null
     program = null
