@@ -7,7 +7,6 @@ import {
   Grid,
   List,
   Plus,
-  Search,
   Trash2,
   X
 } from 'lucide-vue-next'
@@ -106,7 +105,6 @@ function primaryFormulaText(stateId: number): string {
 
 const filterMode = ref<'all' | 'mastered' | 'unmastered'>('all')
 const viewMode = ref<'grid' | 'list'>('grid')
-const keyword = ref('')
 const multiSelect = ref(false)
 const selectedIds = ref<number[]>([])
 const showAddStateModal = ref(false)
@@ -143,17 +141,11 @@ const rawStates = computed(() =>
 )
 
 const filteredStates = computed(() => {
-  const q = keyword.value.trim().toLowerCase()
   const matched = rawStates.value.filter((st) => {
     const mastered = st.id !== undefined && library.isStateMastered(st.id)
     if (filterMode.value === 'mastered' && !mastered) return false
     if (filterMode.value === 'unmastered' && mastered) return false
-    if (!q) return true
-    if (st.code.toLowerCase().includes(q) || st.name.toLowerCase().includes(q) || st.desc.toLowerCase().includes(q)) {
-      return true
-    }
-    const forms = library.getFormulasByState(st.id!)
-    return forms.some((f) => f.formatted.toLowerCase().includes(q))
+    return true
   })
   // Automatically place mastered cases after unmastered cases while preserving relative order inside each group
   const unmasteredList: typeof matched = []
@@ -374,18 +366,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           </button>
         </div>
 
-        <div class="flex items-center justify-end" :class="isNarrowPhone ? 'shrink-0 gap-1.5' : 'flex-1 gap-2'">
-          <div v-if="!isNarrowPhone" class="relative max-w-xs flex-1">
-            <Search class="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5" style="color: var(--text-muted)" />
-            <input
-              v-model="keyword"
-              type="text"
-              :placeholder="isEn ? 'Filter in current group...' : '当前集合内筛选...'"
-              class="h-8 w-full rounded-lg border pl-8 pr-3 text-xs"
-              style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
-            />
-          </div>
-
+        <div class="flex shrink-0 items-center justify-end" :class="isNarrowPhone ? 'gap-1.5' : 'gap-2'">
           <div
             role="radiogroup"
             aria-orientation="horizontal"
