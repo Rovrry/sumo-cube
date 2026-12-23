@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Layers } from 'lucide-vue-next'
+import { ArrowLeft, Layers } from 'lucide-vue-next'
 import GlassLens from '@/components/common/GlassLens.vue'
 import { playWheelTickSound } from '@/core/petSoundEngine'
 import { useSettingStore } from '@/stores/settingStore'
@@ -8,6 +8,17 @@ import { isAndroidNative, triggerMobileHaptic } from '@/utils/mobileEnv'
 import type { CubeMode } from '@/types/domain'
 
 export type BreakdownMetric = 'count' | 'mean' | 'best'
+
+export interface ModeQuarterStat {
+  id: 'night' | 'dawn' | 'morning' | 'afternoon'
+  shortZh: string
+  shortEn: string
+  fullZh: string
+  fullEn: string
+  count: number
+  percent: number
+  meanText: string
+}
 
 export interface PerModeRowItem {
   mode: CubeMode
@@ -19,7 +30,15 @@ export interface PerModeRowItem {
   meanText: string
   metricValue: number
   metricDisplay: string
+  quarters?: ModeQuarterStat[]
 }
+
+const DEFAULT_QUARTERS: ModeQuarterStat[] = [
+  { id: 'night', shortZh: '夜', shortEn: 'Night', fullZh: '夜间 18–24h', fullEn: 'Night 18–24h', count: 0, percent: 25, meanText: '--' },
+  { id: 'dawn', shortZh: '晨', shortEn: 'Dawn', fullZh: '凌晨 00–06h', fullEn: 'Dawn 00–06h', count: 0, percent: 25, meanText: '--' },
+  { id: 'morning', shortZh: '早', shortEn: 'AM', fullZh: '上午 06–12h', fullEn: 'Morning 06–12h', count: 0, percent: 25, meanText: '--' },
+  { id: 'afternoon', shortZh: '午', shortEn: 'PM', fullZh: '下午 12–18h', fullEn: 'Afternoon 12–18h', count: 0, percent: 25, meanText: '--' }
+]
 
 const props = withDefaults(
   defineProps<{
@@ -41,646 +60,826 @@ const emit = defineEmits<{
 const settings = useSettingStore()
 const isDark = computed(() => settings.themeMode === 'dark')
 
-// View mode: '3d' (extruded isometric donut) vs 'flat' (clean 2D segmented ring)
-const viewStyle = ref<'3d' | 'flat'>('3d')
-const lockedMode = ref<CubeMode | null>(null)
+// Overview vs Drill-Down state (clicking a mode sector or bottom card drills into its 4-quarter emerald wheel!)
+const drilledMode = ref<CubeMode | null>(null)
 const hoveredMode = ref<CubeMode | null>(null)
+const activeQuarterIdx = ref<number>(0)
+const hoveredQuarterIdx = ref<number | null>(null)
 
-const focusedMode = computed<CubeMode | null>(() => hoveredMode.value ?? lockedMode.value)
-const focusedRow = computed<PerModeRowItem | null>(() => {
-  const m = focusedMode.value
-  if (!m) return null
-  return props.rows.find((r) => r.mode === m) ?? null
+const stageWrapRef = ref<HTMLDivElement | null>(null)
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+
+const drilledRow = computed<PerModeRowItem | null>(() =>
+  drilledMode.value ? props.rows.find((r) => r.mode === drilledMode.value) ?? null : null
+)
+
+const drilledQuarters = computed<ModeQuarterStat[]>(() => {
+  const qs = drilledRow.value?.quarters
+  return qs && qs.length === 4 ? qs : DEFAULT_QUARTERS
 })
 
-// Center Hero Readout (animates cleanly when switching slice / metric)
-const centerHeadline = computed(() => {
-  const row = focusedRow.value
-  if (row) {
-    if (props.metric === 'count') return `${row.count}`
-    if (props.metric === 'mean') return row.meanText === '--' ? '--' : `${row.meanText}s`
-    return row.bestText === '--' ? '--' : `${row.bestText}s`
-  }
-  return `${props.totalSolves}`
-})
-
-const centerSubline = computed(() => {
-  const row = focusedRow.value
-  if (row) {
-    if (props.metric === 'count') {
-      return `${row.label} · ${row.percent}%`
+const peakQuarterIdx = computed<number>(() => {
+  let bestIdx = 0
+  let bestVal = -1
+  drilledQuarters.value.forEach((q, idx) => {
+    if (q.count > bestVal) {
+      bestVal = q.count
+      bestIdx = idx
     }
-    return `${row.label} · ${row.count} ${props.isEn ? 'solves' : '次'}`
-  }
-  return props.isEn ? 'All Modes' : '全阶累计'
+  })
+  return bestIdx
 })
 
-// Rich, harmonious palette per cube mode (vibrant cobalt / vivid amber-orange / emerald-violet)
-const MODE_3D_COLORS: Record<CubeMode, { top: string; side: string }> = {
-  '3x3': { top: '#3B6EF6', side: '#2349BA' },
-  '2x2': { top: '#F59E0B', side: '#B46906' },
-  '4x4': { top: '#10B981', side: '#0A7D56' }
-}
+const focusedQuarterIdx = computed<number>(() => hoveredQuarterIdx.value ?? activeQuarterIdx.value)
+const focusedQuarter = computed<ModeQuarterStat>(() => drilledQuarters.value[focusedQuarterIdx.value] ?? DEFAULT_QUARTERS[0])
 
-interface SegmentGeom {
-  mode: CubeMode
-  startAngle: number
-  endAngle: number
-  midAngle: number
-  topRgb: [number, number, number]
-  sideRgb: [number, number, number]
-  isEmptyPlaceholder: boolean
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '')
-  const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t
-}
-
-function mixRgb(a: [number, number, number], b: [number, number, number], t: number): string {
-  const r = Math.round(lerp(a[0], b[0], t))
-  const g = Math.round(lerp(a[1], b[1], t))
-  const bl = Math.round(lerp(a[2], b[2], t))
-  return `rgb(${r}, ${g}, ${bl})`
-}
-
-// Compute proportional angular spans (with graceful equal 3-slice placeholder when total === 0)
-const segments = computed<SegmentGeom[]>(() => {
-  const activeRows = props.rows.filter((r) => r.metricValue > 0)
-  const total = activeRows.reduce((acc, r) => acc + r.metricValue, 0)
-  const gapRad = activeRows.length <= 1 && total > 0 ? 0.04 : 0.09
-
-  if (total <= 0) {
-    // Sculptural 3-slice matte placeholder ring when no solves yet
-    const span = (Math.PI * 2) / 3
-    return props.rows.map((r, i) => {
-      const start = -Math.PI / 2 + i * span + gapRad / 2
-      const end = -Math.PI / 2 + (i + 1) * span - gapRad / 2
-      const pal = MODE_3D_COLORS[r.mode]
-      return {
-        mode: r.mode,
-        startAngle: start,
-        endAngle: end,
-        midAngle: (start + end) / 2,
-        topRgb: hexToRgb(pal.top),
-        sideRgb: hexToRgb(pal.side),
-        isEmptyPlaceholder: true
-      }
-    })
+const headlineText = computed(() => {
+  if (drilledRow.value) {
+    const pq = drilledQuarters.value[peakQuarterIdx.value]
+    if (drilledRow.value.count === 0) {
+      return props.isEn ? `${drilledRow.value.label} · No solves yet` : `${drilledRow.value.label} · 暂无训练记录`
+    }
+    return props.isEn
+      ? `${pq.percent}% in ${pq.fullEn}`
+      : `${drilledRow.value.label} · ${pq.fullZh} 占比 ${pq.percent}%`
   }
+  return props.isEn ? 'Training Breakdown by Cube' : '各阶数训练统计'
+})
 
-  const usable = Math.PI * 2 - gapRad * activeRows.length
-  let cursor = -Math.PI / 2 + gapRad / 2
-  return activeRows.map((r) => {
-    const rawSpan = (r.metricValue / total) * usable
-    const span = Math.max(0.16, rawSpan)
+// Compute Overview Sector Arcs clockwise starting from -PI/2 (12 o'clock)
+interface SectorArc {
+  row: PerModeRowItem
+  start: number
+  end: number
+  mid: number
+}
+
+const overviewArcs = computed<SectorArc[]>(() => {
+  const totalMetric = props.rows.reduce((acc, r) => acc + Math.max(0, r.metricValue), 0)
+  const gap = 0.032
+  const count = Math.max(1, props.rows.length)
+  const usable = Math.PI * 2 - gap * count
+  let cursor = -Math.PI / 2
+
+  return props.rows.map((row) => {
+    const frac = totalMetric > 0 ? Math.max(0.06, row.metricValue / totalMetric) : 1 / count
+    return { row, frac }
+  }).map((item, _idx, arr) => {
+    const normSum = arr.reduce((a, b) => a + b.frac, 0)
+    const span = (item.frac / normSum) * usable
     const start = cursor
     const end = cursor + span
-    cursor = end + gapRad
-    const pal = MODE_3D_COLORS[r.mode]
-    return {
-      mode: r.mode,
-      startAngle: start,
-      endAngle: end,
-      midAngle: (start + end) / 2,
-      topRgb: hexToRgb(pal.top),
-      sideRgb: hexToRgb(pal.side),
-      isEmptyPlaceholder: false
-    }
+    cursor = end + gap
+    return { row: item.row, start, end, mid: (start + end) * 0.5 }
   })
 })
 
-// Spring-driven 60fps 3D extrusion / tilt / focus spotlight canvas renderer
-const canvasRef = ref<HTMLCanvasElement | null>(null)
-const STAGE_W = 290
-const STAGE_H = 198
+// Floating Glass Tooltip state
+const tooltipInfo = computed<{
+  visible: boolean
+  title: string
+  value: string
+  sub: string
+  xPct: number
+  yPct: number
+}>(() => {
+  if (drilledRow.value) {
+    const qIdx = focusedQuarterIdx.value
+    const q = focusedQuarter.value
+    // Quarter centers: 0 = top (-PI/2), 1 = right (0), 2 = bottom (PI/2), 3 = left (PI)
+    const qAng = -Math.PI / 2 + qIdx * (Math.PI / 2)
+    const xPct = 50 + Math.cos(qAng) * 18
+    const yPct = 50 + Math.sin(qAng) * 16
+    return {
+      visible: true,
+      title: props.isEn ? q.fullEn : q.fullZh,
+      value: `${q.count}${props.isEn ? ' solves' : ' 次'} · ${q.percent}%`,
+      sub: q.meanText !== '--' ? `${props.isEn ? 'Mean' : '均速'} ${q.meanText}s` : '',
+      xPct,
+      yPct
+    }
+  }
+  if (hoveredMode.value) {
+    const arc = overviewArcs.value.find((a) => a.row.mode === hoveredMode.value)
+    if (arc) {
+      const xPct = 50 + Math.cos(arc.mid) * 26
+      const yPct = 50 + Math.sin(arc.mid) * 24
+      return {
+        visible: true,
+        title: arc.row.label,
+        value: `${arc.row.metricDisplay} · ${arc.row.percent}%`,
+        sub: arc.row.bestText !== '--' ? `${props.isEn ? 'Best' : '最佳'} ${arc.row.bestText}s` : '',
+        xPct,
+        yPct
+      }
+    }
+  }
+  return { visible: false, title: '', value: '', sub: '', xPct: 50, yPct: 50 }
+})
 
-let morph3D = viewStyle.value === '3d' ? 1 : 0 // 0 = Flat, 1 = 3D Extruded
-let morph3DVel = 0
-let spinOffset = 0
-let spinVel = 0
+// === High-Performance Typed-Array Stippled Particle Vortex Engine ===
+const PARTICLE_COUNT = isAndroidNative() ? 1850 : 2700
+const px = new Float32Array(PARTICLE_COUNT)
+const py = new Float32Array(PARTICLE_COUNT)
+const vx = new Float32Array(PARTICLE_COUNT)
+const vy = new Float32Array(PARTICLE_COUNT)
+const tx = new Float32Array(PARTICLE_COUNT)
+const ty = new Float32Array(PARTICLE_COUNT)
+const pSize = new Float32Array(PARTICLE_COUNT)
+const pSeed = new Float32Array(PARTICLE_COUNT)
+const pGroup = new Int8Array(PARTICLE_COUNT) // overview sector idx (0..2) OR drilldown quad idx (0..3) / outer halo (-1)
+const pSpawnOrder = new Float32Array(PARTICLE_COUNT) // 0..1 clockwise reveal order
 
-const sliceLift: Record<CubeMode, number> = { '2x2': 0, '3x3': 0, '4x4': 0 }
-const sliceDim: Record<CubeMode, number> = { '2x2': 0, '3x3': 0, '4x4': 0 }
-
-let rafId: number | null = null
+let rafId = 0
 let lastTs = 0
+let animClock = 0
+let spiralProgress = 0 // 0..1 initial clockwise comet-tail assembly (frames 000..002)
+let morphBurst = 0 // 0..1 swirling galaxy vortex impulse on overview <-> drilldown transition (frame 007!)
+let colorBlend = 0 // 0 = silver-stipple overview, 1 = luminous emerald-mint drilldown
+let stageW = 340
+let stageH = 264
+let ro: ResizeObserver | null = null
+let settledFrames = 0
 
-function traceRoundedRingArc(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  innerR: number,
-  outerR: number,
-  startAng: number,
-  endAng: number,
-  cornerPx: number
-): void {
-  const span = endAng - startAng
-  if (span <= 0.02) return
-  const thickness = outerR - innerR
-  const cr = Math.min(cornerPx, thickness * 0.42, (span * innerR) * 0.36)
-  const dOuter = cr / outerR
-  const dInner = cr / innerR
+function assignOverviewTargets(resetToSpiral: boolean) {
+  const cx = stageW * 0.5
+  const cy = stageH * 0.5
+  const baseR = Math.min(stageW, stageH) * 0.375
+  const innerR = baseR * 0.54
+  const outerR = baseR * 0.96
+  const arcs = overviewArcs.value
+  const totalSpan = arcs.reduce((s, a) => s + (a.end - a.start), 0) || Math.PI * 2
 
-  const a1 = startAng
-  const a2 = endAng
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const u = (i + 0.5) / PARTICLE_COUNT
+    const targetThetaOffset = u * totalSpan
+    let acc = 0
+    let sIdx = 0
+    let ang = -Math.PI / 2
+    for (let k = 0; k < arcs.length; k++) {
+      const span = arcs[k].end - arcs[k].start
+      if (targetThetaOffset <= acc + span || k === arcs.length - 1) {
+        sIdx = k
+        const localFrac = span > 0 ? Math.min(1, Math.max(0, (targetThetaOffset - acc) / span)) : 0.5
+        // Slight edge jitter inside sector so boundaries stay razor crisp
+        const margin = Math.min(0.025, span * 0.08)
+        ang = arcs[k].start + margin + localFrac * Math.max(0.01, span - margin * 2)
+        break
+      }
+      acc += span
+    }
 
-  // Start on outer arc just after start corner
-  ctx.beginPath()
-  ctx.arc(cx, cy, outerR, a1 + dOuter, a2 - dOuter, false)
+    // Uniform area distribution across annulus with subtle dense rim bias (matching frame 002!)
+    const randR = Math.pow(Math.random(), 0.78)
+    const r = innerR + randR * (outerR - innerR)
+    const gx = cx + Math.cos(ang) * r
+    const gy = cy + Math.sin(ang) * r
+    tx[i] = gx
+    ty[i] = gy
+    pGroup[i] = sIdx
+    pSpawnOrder[i] = u
 
-  // Outer-end rounded corner -> radial end edge
-  const ox2 = cx + Math.cos(a2) * outerR
-  const oy2 = cy + Math.sin(a2) * outerR
-  const ex2 = cx + Math.cos(a2) * (outerR - cr)
-  const ey2 = cy + Math.sin(a2) * (outerR - cr)
-  ctx.quadraticCurveTo(ox2, oy2, ex2, ey2)
-
-  // Radial inward edge at endAng
-  const ix2 = cx + Math.cos(a2) * (innerR + cr)
-  const iy2 = cy + Math.sin(a2) * (innerR + cr)
-  ctx.lineTo(ix2, iy2)
-
-  // Inner-end rounded corner -> inner arc back to start
-  const icx2 = cx + Math.cos(a2) * innerR
-  const icy2 = cy + Math.sin(a2) * innerR
-  const ia2x = cx + Math.cos(a2 - dInner) * innerR
-  const ia2y = cy + Math.sin(a2 - dInner) * innerR
-  ctx.quadraticCurveTo(icx2, icy2, ia2x, ia2y)
-
-  ctx.arc(cx, cy, innerR, a2 - dInner, a1 + dInner, true)
-
-  // Inner-start rounded corner -> radial outward edge at startAng
-  const icx1 = cx + Math.cos(a1) * innerR
-  const icy1 = cy + Math.sin(a1) * innerR
-  const sx1 = cx + Math.cos(a1) * (innerR + cr)
-  const sy1 = cy + Math.sin(a1) * (innerR + cr)
-  ctx.quadraticCurveTo(icx1, icy1, sx1, sy1)
-
-  const ox1Inner = cx + Math.cos(a1) * (outerR - cr)
-  const oy1Inner = cy + Math.sin(a1) * (outerR - cr)
-  ctx.lineTo(ox1Inner, oy1Inner)
-
-  // Outer-start rounded corner closing smoothly back to outer arc
-  const ox1 = cx + Math.cos(a1) * outerR
-  const oy1 = cy + Math.sin(a1) * outerR
-  const oa1x = cx + Math.cos(a1 + dOuter) * outerR
-  const oa1y = cy + Math.sin(a1 + dOuter) * outerR
-  ctx.quadraticCurveTo(ox1, oy1, oa1x, oa1y)
-  ctx.closePath()
+    if (resetToSpiral) {
+      // Spiral comet tail curled inward at 12 o'clock (exact frame 000..001 look!)
+      const curlAng = -Math.PI / 2 - (1 - u) * 0.45
+      const curlR = innerR * 0.72 + Math.random() * (outerR - innerR) * 0.45
+      px[i] = cx + Math.cos(curlAng) * curlR
+      py[i] = cy + Math.sin(curlAng) * curlR
+      vx[i] = 0
+      vy[i] = 0
+    }
+  }
 }
 
-function renderFrame(): void {
+function assignDrillDownTargets() {
+  const cx = stageW * 0.5
+  const cy = stageH * 0.5
+  const baseR = Math.min(stageW, stageH) * 0.395
+  const outerHaloR = baseR * 0.96
+  const innerWheelR = baseR * 0.62
+  const quarters = drilledQuarters.value
+  const maxQ = Math.max(1, ...quarters.map((q) => q.count))
+  const hasAny = quarters.some((q) => q.count > 0)
+
+  // ~32% of particles form the crisp outer emerald halo ring; ~68% form the 4-quadrant stippled petals
+  const haloCount = Math.floor(PARTICLE_COUNT * 0.32)
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    if (i < haloCount) {
+      const ang = (i / haloCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.02
+      const thickness = (Math.random() - 0.5) * (baseR * 0.095)
+      const r = outerHaloR + thickness
+      tx[i] = cx + Math.cos(ang) * r
+      ty[i] = cy + Math.sin(ang) * r
+      pGroup[i] = -1
+      pSpawnOrder[i] = i / haloCount
+    } else {
+      const qIdx = (i - haloCount) % 4
+      const q = quarters[qIdx]
+      // Quarter 0 centered at -PI/2 (top), 1 at 0 (right), 2 at PI/2 (bottom), 3 at PI (left)
+      const qCenter = -Math.PI / 2 + qIdx * (Math.PI / 2)
+      const halfSpan = Math.PI / 4 - 0.075
+      const ang = qCenter + (Math.random() * 2 - 1) * halfSpan
+      // Scale petal reach subtly by quarter intensity (while keeping crisp readable 4-petal silhouette)
+      const intensityScale = hasAny ? 0.68 + 0.32 * (q.count / maxQ) : 0.85
+      const rMax = innerWheelR * intensityScale
+      const r = Math.max(5, Math.sqrt(Math.random()) * rMax)
+      tx[i] = cx + Math.cos(ang) * r
+      ty[i] = cy + Math.sin(ang) * r
+      pGroup[i] = qIdx
+      pSpawnOrder[i] = (i - haloCount) / Math.max(1, PARTICLE_COUNT - haloCount)
+    }
+  }
+}
+
+function triggerSwirlImpulse(inward: boolean) {
+  const cx = stageW * 0.5
+  const cy = stageH * 0.5
+  morphBurst = 1.0
+  settledFrames = 0
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const dx = px[i] - cx
+    const dy = py[i] - cy
+    const dist = Math.max(8, Math.hypot(dx, dy))
+    const nx = dx / dist
+    const ny = dy / dist
+    // Tangential swirl + radial vortex pull/push (exact frame 007 galaxy swirl!)
+    const swirl = (115 + Math.random() * 145) * (inward ? 1 : -1)
+    const radial = (inward ? -95 : 115) * (0.5 + Math.random() * 0.7)
+    vx[i] += -ny * swirl + nx * radial
+    vy[i] += nx * swirl + ny * radial
+  }
+  wakeLoop()
+}
+
+function initParticles() {
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    pSize[i] = 0.95 + Math.random() * 0.85
+    pSeed[i] = Math.random() * Math.PI * 2
+  }
+  if (drilledMode.value) {
+    assignDrillDownTargets()
+    colorBlend = 1
+    spiralProgress = 1
+  } else {
+    assignOverviewTargets(true)
+    colorBlend = 0
+    spiralProgress = 0
+  }
+  settledFrames = 0
+}
+
+function syncStageSize(): boolean {
+  const host = stageWrapRef.value
   const canvas = canvasRef.value
-  if (!canvas) return
+  if (!host || !canvas) return false
+  const w = Math.max(220, Math.round(host.clientWidth || 340))
+  const h = Math.max(210, Math.round(host.clientHeight || 260))
+  const maxDpr = isAndroidNative() ? 1.5 : 2
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr)
+  const changed = w !== stageW || h !== stageH
+  stageW = w
+  stageH = h
+  const pw = Math.round(w * dpr)
+  const ph = Math.round(h * dpr)
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw
+    canvas.height = ph
+  }
+  return changed
+}
+
+function wakeLoop() {
+  settledFrames = 0
+  if (rafId || typeof requestAnimationFrame === 'undefined') return
+  lastTs = performance.now()
+  rafId = requestAnimationFrame(stepAndDraw)
+}
+
+function drawScene(ctx: CanvasRenderingContext2D) {
+  const cx = stageW * 0.5
+  const cy = stageH * 0.5
+  const dark = isDark.value
+  const isDrill = Boolean(drilledMode.value)
+  const baseR = Math.min(stageW, stageH) * (isDrill ? 0.395 : 0.375)
+  const innerR = baseR * 0.54
+  const outerR = baseR * 0.96
+
+  ctx.clearRect(0, 0, stageW, stageH)
+
+  // Subtle radial ambient center vignette
+  const bgGlow = ctx.createRadialGradient(cx, cy, baseR * 0.15, cx, cy, baseR * 1.32)
+  if (colorBlend > 0.2) {
+    bgGlow.addColorStop(0, `rgba(16, 185, 129, ${(0.08 * colorBlend).toFixed(3)})`)
+    bgGlow.addColorStop(0.7, `rgba(16, 185, 129, ${(0.03 * colorBlend).toFixed(3)})`)
+    bgGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  } else {
+    bgGlow.addColorStop(0, dark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.03)')
+    bgGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  }
+  ctx.fillStyle = bgGlow
+  ctx.fillRect(0, 0, stageW, stageH)
+
+  // Draw crisp architectural sector / quadrant hairlines (matching frames 002..008)
+  ctx.save()
+  if (!isDrill && spiralProgress > 0.35) {
+    const lineAlpha = Math.min(1, (spiralProgress - 0.35) / 0.55) * (dark ? 0.24 : 0.2)
+    ctx.strokeStyle = dark ? `rgba(255, 255, 255, ${lineAlpha.toFixed(3)})` : `rgba(15, 23, 42, ${lineAlpha.toFixed(3)})`
+    ctx.lineWidth = 1
+    // Outer & inner hairline circles
+    ctx.beginPath()
+    ctx.arc(cx, cy, outerR + 1, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx, cy, innerR - 1, 0, Math.PI * 2)
+    ctx.stroke()
+
+    // Sector dividers + active hovered sector crisp highlight arc
+    for (const arc of overviewArcs.value) {
+      const isHov = hoveredMode.value === arc.row.mode
+      ctx.beginPath()
+      ctx.moveTo(cx + Math.cos(arc.start) * innerR, cy + Math.sin(arc.start) * innerR)
+      ctx.lineTo(cx + Math.cos(arc.start) * outerR, cy + Math.sin(arc.start) * outerR)
+      ctx.stroke()
+      if (isHov) {
+        ctx.save()
+        ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.72)' : arc.row.color
+        ctx.lineWidth = 1.6
+        ctx.beginPath()
+        ctx.arc(cx, cy, outerR + 1.5, arc.start, arc.end)
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
+  } else if (isDrill) {
+    // Drill-down crisp outer halo border + 4-quadrant petal outlines (frames 003..006)
+    const innerWheelR = baseR * 0.62
+    ctx.strokeStyle = dark ? 'rgba(110, 231, 183, 0.48)' : 'rgba(16, 185, 129, 0.5)'
+    ctx.lineWidth = 1.25
+    ctx.beginPath()
+    ctx.arc(cx, cy, outerR + 1.5, 0, Math.PI * 2)
+    ctx.stroke()
+
+    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.16)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.arc(cx, cy, outerR - baseR * 0.095, 0, Math.PI * 2)
+    ctx.stroke()
+
+    // Highlight active quadrant crisp rim arc (matching frame 004 / 005 / 006!)
+    const fIdx = focusedQuarterIdx.value
+    const qCenter = -Math.PI / 2 + fIdx * (Math.PI / 2)
+    const halfSpan = Math.PI / 4 - 0.065
+    ctx.strokeStyle = dark ? 'rgba(167, 243, 208, 0.88)' : 'rgba(5, 150, 105, 0.85)'
+    ctx.lineWidth = 1.75
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.arc(cx, cy, innerWheelR + 2, qCenter - halfSpan, qCenter + halfSpan)
+    ctx.closePath()
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  // Draw all stippled micro-particles!
+  const hoveredIdx = hoveredMode.value
+    ? overviewArcs.value.findIndex((a) => a.row.mode === hoveredMode.value)
+    : -1
+  const focusedQ = focusedQuarterIdx.value
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    // Clockwise comet-tail progressive reveal in overview mode
+    if (!isDrill && spiralProgress < 0.999) {
+      const revealDelta = spiralProgress * 1.18 - pSpawnOrder[i]
+      if (revealDelta <= 0) continue
+    }
+
+    const g = pGroup[i]
+    const twinkle = 0.72 + 0.28 * Math.sin(animClock * 2.2 + pSeed[i])
+    let alpha = 0.56 * twinkle
+    let rCol = dark ? 226 : 51
+    let gCol = dark ? 232 : 65
+    let bCol = dark ? 240 : 85
+
+    if (colorBlend > 0.05) {
+      // Blend toward luminous emerald-mint stipple palette (frames 003..007)
+      const isFocusedQuad = isDrill && g === focusedQ
+      const isOuterHalo = isDrill && g === -1
+      const emR = isFocusedQuad ? 167 : isOuterHalo ? 110 : 52
+      const emG = isFocusedQuad ? 243 : isOuterHalo ? 231 : 211
+      const emB = isFocusedQuad ? 208 : isOuterHalo ? 183 : 153
+      rCol = Math.round(rCol + (emR - rCol) * colorBlend)
+      gCol = Math.round(gCol + (emG - gCol) * colorBlend)
+      bCol = Math.round(bCol + (emB - bCol) * colorBlend)
+      if (isDrill) {
+        alpha = (isFocusedQuad ? 0.92 : isOuterHalo ? 0.68 : 0.34) * twinkle
+      }
+    }
+
+    if (!isDrill && hoveredIdx >= 0) {
+      alpha = (g === hoveredIdx ? 0.92 : 0.26) * twinkle
+    }
+
+    const s = pSize[i]
+    ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${Math.min(1, alpha).toFixed(2)})`
+    ctx.fillRect(px[i] - s * 0.5, py[i] - s * 0.5, s, s)
+  }
+
+  // Draw Crisp Radial Outer Labels (Overview: 3×3 / 2×2 / 4×4; Drill-down: 夜间 / 清晨 / 上午 / 下午)
+  ctx.save()
+  ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  if (!isDrill) {
+    const lblR = outerR + 22
+    for (const arc of overviewArcs.value) {
+      const lx = cx + Math.cos(arc.mid) * lblR
+      const ly = cy + Math.sin(arc.mid) * lblR
+      const isHov = hoveredMode.value === arc.row.mode
+      ctx.fillStyle = isHov
+        ? dark
+          ? 'rgba(255, 255, 255, 0.96)'
+          : '#0F172A'
+        : dark
+          ? 'rgba(203, 213, 225, 0.66)'
+          : 'rgba(51, 65, 85, 0.72)'
+      ctx.fillText(arc.row.label, lx, ly)
+    }
+  } else {
+    const qLblR = baseR * 0.78
+    drilledQuarters.value.forEach((q, idx) => {
+      const qAng = -Math.PI / 2 + idx * (Math.PI / 2)
+      const lx = cx + Math.cos(qAng) * qLblR
+      const ly = cy + Math.sin(qAng) * qLblR
+      const isAct = idx === focusedQ
+      ctx.fillStyle = isAct
+        ? dark
+          ? '#A7F3D0'
+          : '#047857'
+        : dark
+          ? 'rgba(203, 213, 225, 0.62)'
+          : 'rgba(51, 65, 85, 0.68)'
+      ctx.fillText(props.isEn ? q.shortEn : q.shortZh, lx, ly)
+    })
+  }
+  ctx.restore()
+}
+
+function stepAndDraw(now: number) {
+  const canvas = canvasRef.value
+  if (!canvas) {
+    rafId = 0
+    return
+  }
   let ctx: CanvasRenderingContext2D | null = null
   try {
     ctx = canvas.getContext('2d')
   } catch {
+    rafId = 0
     return
   }
-  if (!ctx) return
-
-  const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
-  const targetW = Math.round(STAGE_W * dpr)
-  const targetH = Math.round(STAGE_H * dpr)
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW
-    canvas.height = targetH
-  }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.clearRect(0, 0, STAGE_W, STAGE_H)
-
-  const m3 = Math.max(0, Math.min(1.15, morph3D))
-  const m3Clamped = Math.max(0, Math.min(1, morph3D))
-  const scaleY = lerp(1, 0.62, m3Clamped)
-  const extrudePx = 17 * m3Clamped
-  const cx = STAGE_W / 2
-  const cy = STAGE_H / 2 - extrudePx * 0.28
-  const outerR = lerp(74, 88, m3Clamped)
-  const innerR = lerp(49, 58, m3Clamped)
-  const cornerR = 6.5
-
-  const mutedTop: [number, number, number] = isDark.value ? [48, 53, 66] : [229, 232, 238]
-  const mutedSide: [number, number, number] = isDark.value ? [30, 34, 44] : [201, 206, 215]
-
-  // Sort segments back-to-front by their screen Y midpoint so front slices cleanly occlude rear slices in 3D
-  const ordered = [...segments.value].sort(
-    (a, b) => Math.sin(a.midAngle + spinOffset) - Math.sin(b.midAngle + spinOffset)
-  )
-
-  const layers = m3Clamped > 0.03 ? 14 : 0
-
-  for (const seg of ordered) {
-    const lift = sliceLift[seg.mode]
-    const dim = seg.isEmptyPlaceholder ? Math.max(0, 1 - lift) : sliceDim[seg.mode]
-    const a1 = seg.startAngle + spinOffset
-    const a2 = seg.endAngle + spinOffset
-    const mid = seg.midAngle + spinOffset
-
-    const explode = lift * 5.2
-    const ox = Math.cos(mid) * explode
-    const oy = Math.sin(mid) * explode * scaleY
-    const liftY = -lift * (4.5 + 5.5 * m3Clamped)
-
-    const topColor = mixRgb(seg.topRgb, mutedTop, dim)
-    const sideBaseRgb: [number, number, number] = [
-      Math.round(lerp(seg.sideRgb[0], mutedSide[0], dim)),
-      Math.round(lerp(seg.sideRgb[1], mutedSide[1], dim)),
-      Math.round(lerp(seg.sideRgb[2], mutedSide[2], dim))
-    ]
-    const sideBottomRgb: [number, number, number] = [
-      Math.max(0, sideBaseRgb[0] - 18),
-      Math.max(0, sideBaseRgb[1] - 18),
-      Math.max(0, sideBaseRgb[2] - 18)
-    ]
-
-    // 1) Soft grounded ambient shadow beneath each extruded block
-    if (m3Clamped > 0.05 || lift > 0.05) {
-      ctx.save()
-      ctx.translate(cx + ox, cy + oy + extrudePx + 5 + lift * 2.5)
-      ctx.scale(1, scaleY)
-      traceRoundedRingArc(ctx, 0, 0, innerR + 1, outerR + 1, a1, a2, cornerR)
-      ctx.fillStyle = isDark.value
-        ? `rgba(0, 0, 0, ${(0.28 * m3Clamped + 0.14 * lift).toFixed(3)})`
-        : `rgba(15, 23, 42, ${(0.075 * m3Clamped + 0.06 * lift).toFixed(3)})`
-      ctx.fill()
-      ctx.restore()
-    }
-
-    // 2) Smooth 3D vertical extrusion side wall stack (bottom -> top)
-    for (let k = layers; k >= 1; k--) {
-      const frac = k / layers // 1 = bottom, 0 = top
-      const dy = extrudePx * frac + liftY
-      ctx.save()
-      ctx.translate(cx + ox, cy + oy + dy)
-      ctx.scale(1, scaleY)
-      traceRoundedRingArc(ctx, 0, 0, innerR, outerR, a1, a2, cornerR)
-      ctx.fillStyle = mixRgb(sideBaseRgb, sideBottomRgb, frac * 0.85)
-      ctx.fill()
-      ctx.restore()
-    }
-
-    // 3) Luminous crisp top surface face with delicate top specular bevel
-    ctx.save()
-    ctx.translate(cx + ox, cy + oy + liftY)
-    ctx.scale(1, scaleY)
-    traceRoundedRingArc(ctx, 0, 0, innerR, outerR, a1, a2, cornerR)
-    ctx.fillStyle = topColor
-    ctx.fill()
-
-    // Subtle glossy rim highlight along top face
-    const rimGrad = ctx.createLinearGradient(0, -outerR, 0, outerR)
-    rimGrad.addColorStop(0, `rgba(255, 255, 255, ${(isDark.value ? 0.16 : 0.28) * (1 - dim * 0.55)})`)
-    rimGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0)')
-    rimGrad.addColorStop(1, `rgba(0, 0, 0, ${(isDark.value ? 0.12 : 0.04) * m3})`)
-    ctx.fillStyle = rimGrad
-    ctx.fill()
-    ctx.restore()
-  }
-}
-
-function wakeLoop(): void {
-  if (rafId !== null || typeof requestAnimationFrame === 'undefined') {
-    if (typeof requestAnimationFrame === 'undefined') renderFrame()
+  if (!ctx) {
+    rafId = 0
     return
   }
-  lastTs = typeof performance !== 'undefined' ? performance.now() : Date.now()
-  rafId = requestAnimationFrame(stepAnim)
-}
 
-function stepAnim(now: number): void {
-  const dt = Math.min(0.032, Math.max(0.001, (now - lastTs) / 1000))
+  if (syncStageSize()) {
+    if (drilledMode.value) assignDrillDownTargets()
+    else assignOverviewTargets(false)
+  }
+
+  const dt = Math.min(0.036, Math.max(0.004, (now - lastTs) / 1000))
   lastTs = now
-  let keepRunning = false
+  animClock += dt
 
-  // 1) 3D <-> Flat morph spring
-  const target3D = viewStyle.value === '3d' ? 1 : 0
-  const f3 = (target3D - morph3D) * 210 - morph3DVel * 20
-  morph3DVel += f3 * dt
-  morph3D += morph3DVel * dt
-  if (Math.abs(target3D - morph3D) > 0.001 || Math.abs(morph3DVel) > 0.003) {
-    keepRunning = true
-  } else {
-    morph3D = target3D
-    morph3DVel = 0
+  // Advance clockwise comet-tail reveal
+  if (spiralProgress < 1) {
+    spiralProgress = Math.min(1, spiralProgress + dt * 0.85)
+  }
+  morphBurst = Math.max(0, morphBurst - dt * 1.45)
+
+  const targetColor = drilledMode.value ? 1 : 0
+  colorBlend += (targetColor - colorBlend) * (1 - Math.exp(-7.5 * dt))
+
+  // Integrate damped particle springs toward target coordinates
+  const stiffness = morphBurst > 0.15 ? 24 : 38
+  const damping = Math.exp(-7.2 * dt)
+  let maxErr = 0
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const dx = tx[i] - px[i]
+    const dy = ty[i] - py[i]
+    vx[i] = (vx[i] + dx * stiffness * dt) * damping
+    vy[i] = (vy[i] + dy * stiffness * dt) * damping
+    px[i] += vx[i] * dt
+    py[i] += vy[i] * dt
+    const err = Math.abs(dx) + Math.abs(dy)
+    if (err > maxErr) maxErr = err
   }
 
-  // 2) Graceful spin settle when switching 3D <-> Flat
-  const sf = (0 - spinOffset) * 140 - spinVel * 17
-  spinVel += sf * dt
-  spinOffset += spinVel * dt
-  if (Math.abs(spinOffset) > 0.001 || Math.abs(spinVel) > 0.003) {
-    keepRunning = true
+  const dpr = canvas.width / Math.max(1, stageW)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  drawScene(ctx)
+
+  const colorDone = Math.abs(colorBlend - targetColor) < 0.01
+  if (spiralProgress >= 1 && morphBurst <= 0.01 && colorDone && maxErr < 0.65) {
+    settledFrames++
   } else {
-    spinOffset = 0
-    spinVel = 0
+    settledFrames = 0
   }
 
-  // 3) Per-slice spotlight lift & muted-gray dim interpolation
-  const focus = focusedMode.value
-  const rate = 1 - Math.exp(-15 * dt)
-  for (const mode of ['2x2', '3x3', '4x4'] as CubeMode[]) {
-    const goalLift = focus === mode ? 1 : 0
-    const goalDim = focus !== null && focus !== mode ? 1 : 0
-    sliceLift[mode] += (goalLift - sliceLift[mode]) * rate
-    sliceDim[mode] += (goalDim - sliceDim[mode]) * rate
-    if (Math.abs(goalLift - sliceLift[mode]) > 0.004 || Math.abs(goalDim - sliceDim[mode]) > 0.004) {
-      keepRunning = true
-    } else {
-      sliceLift[mode] = goalLift
-      sliceDim[mode] = goalDim
-    }
-  }
-
-  renderFrame()
-
-  if (keepRunning) {
-    rafId = requestAnimationFrame(stepAnim)
+  // Stop rAF once completely settled (zero idle GPU/CPU drain; wakes instantly on hover/tap/switch!)
+  if (settledFrames > 18) {
+    rafId = 0
   } else {
-    rafId = null
+    rafId = requestAnimationFrame(stepAndDraw)
   }
 }
 
-function hitTestMode(clientX: number, clientY: number): CubeMode | null {
-  const canvas = canvasRef.value
-  if (!canvas) return null
-  const rect = canvas.getBoundingClientRect()
-  if (rect.width < 10 || rect.height < 10) return null
+function hitTestCanvas(clientX: number, clientY: number): {
+  mode: CubeMode | null
+  quarterIdx: number | null
+  insideOuterRing: boolean
+} {
+  const el = stageWrapRef.value
+  if (!el) return { mode: null, quarterIdx: null, insideOuterRing: false }
+  const rect = el.getBoundingClientRect()
+  const x = clientX - rect.left - rect.width * 0.5
+  const y = clientY - rect.top - rect.height * 0.5
+  const dist = Math.hypot(x, y)
+  const baseR = Math.min(rect.width, rect.height) * (drilledMode.value ? 0.395 : 0.375)
+  let ang = Math.atan2(y, x)
+  // Normalize angle into [-PI/2 .. 3*PI/2) matching clockwise start at 12 o'clock
+  if (ang < -Math.PI / 2) ang += Math.PI * 2
 
-  const x = ((clientX - rect.left) / rect.width) * STAGE_W
-  const y = ((clientY - rect.top) / rect.height) * STAGE_H
+  if (drilledMode.value) {
+    if (dist <= baseR * 0.68) {
+      // Shift by +PI/4 so Top quarter (-PI/2) spans [-3*PI/4 .. -PI/4] -> idx 0
+      const shifted = (Math.atan2(y, x) + Math.PI * 2 + Math.PI * 0.75) % (Math.PI * 2)
+      const qIdx = Math.floor(shifted / (Math.PI / 2)) % 4
+      return { mode: null, quarterIdx: qIdx, insideOuterRing: false }
+    }
+    return { mode: null, quarterIdx: null, insideOuterRing: dist <= baseR * 1.05 }
+  }
 
-  const m3Clamped = Math.max(0, Math.min(1, morph3D))
-  const scaleY = lerp(1, 0.62, m3Clamped)
-  const extrudePx = 17 * m3Clamped
-  const cx = STAGE_W / 2
-  const cy = STAGE_H / 2 - extrudePx * 0.28
-  const outerR = lerp(74, 88, m3Clamped) + 8
-  const innerR = lerp(49, 58, m3Clamped) - 6
-
-  // Check top face first, then slight downward offset for 3D side wall clicks
-  for (const yOff of [0, extrudePx * 0.65]) {
-    const dx = x - cx
-    const dy = (y - (cy + yOff)) / scaleY
-    const r = Math.hypot(dx, dy)
-    if (r < innerR || r > outerR) continue
-
-    let ang = Math.atan2(dy, dx) - spinOffset
-    // Normalize into [-PI/2, 3*PI/2) matching segment construction
-    while (ang < -Math.PI / 2) ang += Math.PI * 2
-    while (ang >= (Math.PI * 3) / 2) ang -= Math.PI * 2
-
-    for (const seg of segments.value) {
-      if (ang >= seg.startAngle - 0.04 && ang <= seg.endAngle + 0.04) {
-        return seg.mode
+  if (dist >= baseR * 0.45 && dist <= baseR * 1.05) {
+    for (const arc of overviewArcs.value) {
+      if (ang >= arc.start && ang <= arc.end) {
+        return { mode: arc.row.mode, quarterIdx: null, insideOuterRing: true }
       }
     }
   }
-  return null
+  return { mode: null, quarterIdx: null, insideOuterRing: false }
 }
 
-function toggleModeSelection(mode: CubeMode): void {
-  const row = props.rows.find((r) => r.mode === mode)
-  if (!row || (props.totalSolves > 0 && row.metricValue <= 0)) return
-  lockedMode.value = lockedMode.value === mode ? null : mode
-  if (isAndroidNative()) {
-    void triggerMobileHaptic('light')
-  }
-  playWheelTickSound()
-  wakeLoop()
-}
-
-function setViewStyle(next: '3d' | 'flat'): void {
-  if (viewStyle.value === next) return
-  viewStyle.value = next
-  // Crisp subtle swirl impulse just like Frames #1 -> #3 in the reference video!
-  spinOffset = next === '3d' ? -0.45 : 0.45
-  if (isAndroidNative()) {
-    void triggerMobileHaptic('light')
-  }
-  wakeLoop()
-}
-
-function onCanvasPointerMove(e: PointerEvent): void {
-  if (e.pointerType === 'touch') return
-  const hit = hitTestMode(e.clientX, e.clientY)
-  if (hit !== hoveredMode.value) {
-    hoveredMode.value = hit
-    wakeLoop()
+function handleCanvasPointerMove(e: PointerEvent) {
+  const hit = hitTestCanvas(e.clientX, e.clientY)
+  if (drilledMode.value) {
+    if (hit.quarterIdx !== hoveredQuarterIdx.value) {
+      hoveredQuarterIdx.value = hit.quarterIdx
+      if (hit.quarterIdx !== null) {
+        activeQuarterIdx.value = hit.quarterIdx
+      }
+      wakeLoop()
+    }
+  } else {
+    if (hit.mode !== hoveredMode.value) {
+      hoveredMode.value = hit.mode
+      wakeLoop()
+    }
   }
 }
 
-function onCanvasPointerLeave(): void {
-  if (hoveredMode.value !== null) {
+function handleCanvasPointerLeave() {
+  if (hoveredMode.value !== null || hoveredQuarterIdx.value !== null) {
     hoveredMode.value = null
+    hoveredQuarterIdx.value = null
     wakeLoop()
   }
 }
 
-function onCanvasClick(e: MouseEvent): void {
-  const hit = hitTestMode(e.clientX, e.clientY)
-  if (hit) {
-    toggleModeSelection(hit)
-  } else if (lockedMode.value !== null) {
-    lockedMode.value = null
-    wakeLoop()
+function toggleDrillMode(mode: CubeMode) {
+  void triggerMobileHaptic('light')
+  playWheelTickSound()
+  if (drilledMode.value === mode) {
+    drilledMode.value = null
+    hoveredQuarterIdx.value = null
+    assignOverviewTargets(false)
+    triggerSwirlImpulse(false)
+  } else {
+    drilledMode.value = mode
+    hoveredMode.value = null
+    activeQuarterIdx.value = peakQuarterIdx.value
+    assignDrillDownTargets()
+    triggerSwirlImpulse(true)
+  }
+}
+
+function handleCanvasClick(e: MouseEvent) {
+  const hit = hitTestCanvas(e.clientX, e.clientY)
+  if (drilledMode.value) {
+    if (hit.quarterIdx !== null) {
+      void triggerMobileHaptic('light')
+      playWheelTickSound()
+      activeQuarterIdx.value = hit.quarterIdx
+      hoveredQuarterIdx.value = hit.quarterIdx
+      wakeLoop()
+    } else if (hit.insideOuterRing) {
+      toggleDrillMode(drilledMode.value)
+    }
+  } else if (hit.mode) {
+    toggleDrillMode(hit.mode)
   }
 }
 
 watch(
-  [() => props.rows, () => props.metric, isDark],
+  () => [props.metric, props.totalSolves, props.rows.map((r) => `${r.mode}:${r.metricValue}`).join(',')] as const,
   () => {
-    wakeLoop()
-  },
-  { deep: true }
+    if (drilledMode.value) {
+      assignDrillDownTargets()
+      triggerSwirlImpulse(true)
+    } else {
+      assignOverviewTargets(false)
+      triggerSwirlImpulse(false)
+    }
+  }
 )
 
+watch(isDark, () => {
+  wakeLoop()
+})
+
 onMounted(() => {
-  renderFrame()
+  syncStageSize()
+  initParticles()
+  if (typeof ResizeObserver !== 'undefined' && stageWrapRef.value) {
+    ro = new ResizeObserver(() => {
+      if (syncStageSize()) {
+        if (drilledMode.value) assignDrillDownTargets()
+        else assignOverviewTargets(false)
+        wakeLoop()
+      }
+    })
+    ro.observe(stageWrapRef.value)
+  }
+  wakeLoop()
 })
 
 onBeforeUnmount(() => {
-  if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+  if (rafId && typeof cancelAnimationFrame !== 'undefined') {
     cancelAnimationFrame(rafId)
-    rafId = null
+    rafId = 0
   }
+  ro?.disconnect()
+  ro = null
 })
 </script>
 
 <template>
-  <section data-testid="stats-per-mode-card" class="cb-glass-panel rounded-2xl p-4 sm:p-5">
-    <!-- Top Header: Title + 3D/Flat Toggle + Metric Switcher -->
+  <section
+    data-testid="stats-per-mode-card"
+    class="cb-glass-panel relative overflow-hidden rounded-2xl p-4"
+  >
+    <!-- Header Bar: Dynamic Headline + Back Chip (when drilled in) + Metric Switcher -->
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <Layers class="h-4 w-4 text-sky-400" />
-        <h3 class="text-sm font-semibold" style="color: var(--text-primary)">
-          {{ isEn ? 'Per-Mode Training' : '各阶数训练统计' }}
+      <div class="flex min-w-0 items-center gap-2">
+        <button
+          v-if="drilledMode"
+          type="button"
+          data-testid="per-mode-back-btn"
+          class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors hover:border-emerald-400/50"
+          style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: #10B981"
+          @click="toggleDrillMode(drilledMode)"
+        >
+          <ArrowLeft class="h-3 w-3" />
+          <span>{{ isEn ? 'All' : '总览' }}</span>
+        </button>
+        <Layers v-else class="h-4 w-4 shrink-0 text-emerald-400" />
+        <h3 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+          {{ headlineText }}
         </h3>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5">
-        <!-- Metric Switcher (次数 / 均速 / 最佳) -->
-        <div
-          role="radiogroup"
-          aria-orientation="horizontal"
-          data-glass-host=""
-          class="cb-segmented flex items-center gap-0.5"
-          style="--cb-segmented-inactive-color: var(--text-muted)"
+      <div
+        role="radiogroup"
+        aria-orientation="horizontal"
+        data-glass-host=""
+        class="cb-segmented flex items-center gap-0.5"
+        style="--cb-segmented-inactive-color: var(--text-muted)"
+      >
+        <GlassLens :value="metric" orientation="horizontal" :disabled="!glassEnabled" />
+        <button
+          v-for="m in [
+            { id: 'count', zh: '次数', en: 'Count' },
+            { id: 'mean', zh: '均速', en: 'Mean' },
+            { id: 'best', zh: '最佳', en: 'Best' }
+          ] as const"
+          :key="m.id"
+          type="button"
+          role="radio"
+          :aria-checked="metric === m.id"
+          class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+          :style="metric === m.id ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+          @click="emit('update:metric', m.id)"
         >
-          <GlassLens :value="metric" orientation="horizontal" :disabled="!glassEnabled" />
-          <button
-            v-for="m in [
-              { id: 'count', zh: '次数', en: 'Count' },
-              { id: 'mean', zh: '均速', en: 'Mean' },
-              { id: 'best', zh: '最佳', en: 'Best' }
-            ] as const"
-            :key="m.id"
-            type="button"
-            role="radio"
-            :aria-checked="metric === m.id"
-            class="relative cursor-pointer select-none rounded-[7px] px-2 py-0.5 text-[11px] font-medium transition-colors"
-            :style="metric === m.id ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-            @click="emit('update:metric', m.id)"
-          >
-            <span
-              v-if="metric === m.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-            />
-            <span class="relative z-20">{{ isEn ? m.en : m.zh }}</span>
-          </button>
-        </div>
-
-        <!-- 3D | Flat View Mode Switcher (Matches Reference Video Top-Right Toggle!) -->
-        <div
-          role="radiogroup"
-          aria-orientation="horizontal"
-          data-glass-host=""
-          class="cb-segmented flex items-center gap-0.5"
-          style="--cb-segmented-inactive-color: var(--text-muted)"
-        >
-          <GlassLens :value="viewStyle" orientation="horizontal" :disabled="!glassEnabled" />
-          <button
-            v-for="v in [
-              { id: '3d', label: '3D' },
-              { id: 'flat', label: isEn ? 'Flat' : '平面' }
-            ] as const"
-            :key="v.id"
-            type="button"
-            role="radio"
-            :aria-checked="viewStyle === v.id"
-            :data-testid="`per-mode-view-${v.id}`"
-            class="relative cursor-pointer select-none rounded-[7px] px-2 py-0.5 text-[11px] font-semibold transition-colors"
-            :style="viewStyle === v.id ? { color: 'var(--text-primary)' } : { color: 'var(--text-muted)' }"
-            @click="setViewStyle(v.id)"
-          >
-            <span
-              v-if="viewStyle === v.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-            />
-            <span class="relative z-20">{{ v.label }}</span>
-          </button>
-        </div>
+          <span
+            v-if="metric === m.id"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+          />
+          <span class="relative z-20">{{ isEn ? m.en : m.zh }}</span>
+        </button>
       </div>
     </div>
 
-    <!-- Centered 3D Extruded / Flat Interactive Donut Stage -->
-    <div class="relative mx-auto mt-2 flex h-[198px] w-full max-w-[290px] items-center justify-center">
+    <!-- Interactive Stippled Particle-Swirl Donut & Drill-Down Stage -->
+    <div
+      ref="stageWrapRef"
+      class="relative mt-2 h-[248px] w-full select-none sm:h-[268px]"
+      :class="hoveredMode || hoveredQuarterIdx !== null ? 'cursor-pointer' : 'cursor-default'"
+      @pointermove="handleCanvasPointerMove"
+      @pointerleave="handleCanvasPointerLeave"
+      @click="handleCanvasClick"
+    >
       <canvas
         ref="canvasRef"
         data-testid="per-mode-3d-canvas"
-        class="h-full w-full cursor-pointer select-none"
-        @pointermove="onCanvasPointerMove"
-        @pointerleave="onCanvasPointerLeave"
-        @click="onCanvasClick"
+        class="h-full w-full"
       />
 
-      <!-- Floating Center Readout (Matches the bold centered "$359" / "$61" inside the ring!) -->
-      <div
-        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center transition-transform duration-200"
-        :style="{ transform: viewStyle === '3d' ? 'translateY(-7px)' : 'translateY(0)' }"
-      >
+      <!-- Floating Dark Glass Tooltip Pill (Echoes reference frames 003..008!) -->
+      <Transition name="cb-tooltip-fade">
         <div
-          data-testid="per-mode-center-value"
-          class="font-mono text-[28px] font-bold leading-none tracking-tight tabular-nums"
-          style="color: var(--text-primary)"
+          v-if="tooltipInfo.visible"
+          data-testid="per-mode-floating-tooltip"
+          class="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-xl border px-2.5 py-1.5 shadow-xl"
+          :style="{
+            left: `${Math.min(82, Math.max(18, tooltipInfo.xPct))}%`,
+            top: `${Math.min(82, Math.max(18, tooltipInfo.yPct))}%`,
+            background: isDark ? 'rgba(15, 17, 24, 0.88)' : 'rgba(15, 23, 42, 0.88)',
+            borderColor: drilledMode ? 'rgba(110, 231, 183, 0.35)' : 'rgba(255, 255, 255, 0.16)'
+          }"
         >
-          {{ centerHeadline }}
+          <div class="text-[10.5px] font-medium text-white/70">{{ tooltipInfo.title }}</div>
+          <div class="mt-0.5 font-mono text-xs font-bold text-white tabular-nums">{{ tooltipInfo.value }}</div>
+          <div v-if="tooltipInfo.sub" class="font-mono text-[10px] text-emerald-300/90 tabular-nums">
+            {{ tooltipInfo.sub }}
+          </div>
         </div>
-        <div class="mt-1 text-[11px] font-medium tabular-nums" style="color: var(--text-muted)">
-          {{ centerSubline }}
-        </div>
-      </div>
+      </Transition>
     </div>
 
-    <!-- Compact Interactive Legend Pills (Spotlight highlight matching reference video!) -->
-    <div class="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+    <!-- Bottom Segmented Mode Strip (Matches reference bottom cards: click to drill down, click again to swirl back!) -->
+    <div class="mt-2 grid grid-cols-3 gap-1.5">
       <button
         v-for="row in rows"
         :key="row.mode"
         type="button"
         :data-testid="`per-mode-legend-${row.mode}`"
-        :data-focused="focusedMode === row.mode ? 'true' : 'false'"
-        class="inline-flex cursor-pointer select-none items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 active:scale-95"
+        :data-focused="drilledMode === row.mode ? 'true' : 'false'"
+        class="cursor-pointer rounded-xl border px-2.5 py-2 text-left transition-all active:scale-[0.98]"
         :style="
-          focusedMode === row.mode
+          drilledMode === row.mode
             ? {
-                background: 'var(--bg-surface-muted)',
-                color: 'var(--text-primary)',
-                fontWeight: 600,
-                boxShadow: 'inset 0 0 0 1px var(--border-strong)'
+                background: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.1)',
+                borderColor: 'rgba(16, 185, 129, 0.55)'
               }
             : {
-                background: 'transparent',
-                color: focusedMode !== null ? 'var(--text-muted)' : 'var(--text-secondary)',
-                opacity: focusedMode !== null ? 0.55 : 1
+                background: 'var(--bg-surface-muted)',
+                borderColor: 'var(--border-subtle)'
               }
         "
-        @pointerenter="hoveredMode = row.mode; wakeLoop()"
-        @pointerleave="hoveredMode = null; wakeLoop()"
-        @click="toggleModeSelection(row.mode)"
+        @click="toggleDrillMode(row.mode)"
       >
-        <span
-          class="h-2 w-2 shrink-0 rounded-full transition-colors duration-200"
-          :style="{
-            backgroundColor:
-              focusedMode !== null && focusedMode !== row.mode
-                ? 'var(--text-muted)'
-                : MODE_3D_COLORS[row.mode].top
-          }"
-        />
-        <span>{{ row.label }}</span>
-        <span class="font-mono text-[11px] tabular-nums opacity-80">{{ row.percent }}%</span>
+        <div class="flex items-center justify-between gap-1">
+          <span
+            class="truncate text-[11.5px] font-semibold"
+            :style="{ color: drilledMode === row.mode ? '#10B981' : 'var(--text-secondary)' }"
+          >
+            {{ row.label }}
+          </span>
+          <span
+            class="h-1.5 w-1.5 shrink-0 rounded-full"
+            :style="{ backgroundColor: drilledMode === row.mode ? '#10B981' : row.color }"
+          />
+        </div>
+        <div class="mt-1 flex items-baseline justify-between gap-1 font-mono tabular-nums">
+          <span class="text-sm font-bold" style="color: var(--text-primary)">{{ row.percent }}%</span>
+          <span class="truncate text-[10px]" style="color: var(--text-muted)">{{ row.metricDisplay }}</span>
+        </div>
       </button>
-    </div>
-
-    <!-- Focused Mode Micro Telemetry Strip (shows Best & Mean cleanly when inspecting a slice) -->
-    <div
-      class="mt-3 flex flex-wrap items-center justify-center gap-3 border-t pt-2.5 font-mono text-[11px] tabular-nums"
-      style="border-color: var(--border-subtle); color: var(--text-muted)"
-    >
-      <template v-if="focusedRow">
-        <span style="color: var(--text-primary)">{{ focusedRow.label }}</span>
-        <span>{{ isEn ? 'Solves' : '次数' }} {{ focusedRow.count }}</span>
-        <span>{{ isEn ? 'Mean' : '均速' }} {{ focusedRow.meanText }}</span>
-        <span>{{ isEn ? 'Best' : '最佳' }} {{ focusedRow.bestText }}</span>
-      </template>
-      <template v-else>
-        <span v-for="row in rows" :key="`meta-${row.mode}`" class="inline-flex items-center gap-1">
-          <span class="h-1.5 w-1.5 rounded-full" :style="{ backgroundColor: MODE_3D_COLORS[row.mode].top }" />
-          <span>{{ row.mode }}: {{ row.bestText }}</span>
-        </span>
-      </template>
     </div>
   </section>
 </template>
+
+<style scoped>
+.cb-tooltip-fade-enter-active,
+.cb-tooltip-fade-leave-active {
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cb-tooltip-fade-enter-from,
+.cb-tooltip-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -44%) scale(0.92);
+}
+</style>
