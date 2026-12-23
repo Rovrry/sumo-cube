@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Activity, BarChart3, Clock, Gauge, Trophy } from 'lucide-vue-next'
+import { Activity, Clock, Gauge, Trophy } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { computeTimerStats, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
 import GlassLens from '@/components/common/GlassLens.vue'
 import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
+import StardustHeatmapCard, { type HeatmapMatrixCell } from '@/components/timer/StardustHeatmapCard.vue'
 import StatsFloppyDeck from '@/components/timer/StatsFloppyDeck.vue'
 import { useViewportLayout } from '@/utils/mobileEnv'
 import type { CubeMode, SolveRecord } from '@/types/domain'
@@ -171,15 +172,9 @@ const kpiSparklines = computed(() => {
   }
 })
 
-// Row 2: Training Activity Heatmap (28 columns x 7 rows = 28 days x 7 daily time slots, crisp blue intensity matrix)
+// Row 2: Training Activity Heatmap (28 columns x 7 rows = 28 days x 7 daily time slots, stardust-coalesce violet->rose->gold matrix)
 const HEATMAP_COLS = 28
 const HEATMAP_ROWS = 7
-
-interface HeatmapCell {
-  key: string
-  level: 0 | 1 | 2 | 3 | 4
-  title: string
-}
 
 const heatmapData = computed(() => {
   const now = new Date()
@@ -227,9 +222,9 @@ const heatmapData = computed(() => {
     }
   }
 
-  const rows: HeatmapCell[][] = []
+  const rows: HeatmapMatrixCell[][] = []
   for (let r = 0; r < HEATMAP_ROWS; r++) {
-    const rowCells: HeatmapCell[] = []
+    const rowCells: HeatmapMatrixCell[] = []
     for (let c = 0; c < HEATMAP_COLS; c++) {
       const cnt = gridCount[r][c]
       const mean = gridValid[r][c] > 0 ? Math.round(gridSum[r][c] / gridValid[r][c]) : null
@@ -246,11 +241,31 @@ const heatmapData = computed(() => {
       const hourStart = Math.round((r / HEATMAP_ROWS) * 24)
       const hourEnd = Math.round(((r + 1) / HEATMAP_ROWS) * 24)
       const dayStr = dayKeys[c]
+      const hourLabel = `${String(hourStart).padStart(2, '0')}:00`
+      const metricLabel =
+        cnt === 0
+          ? '--'
+          : heatmapMetric.value === 'count'
+            ? `${cnt}${isEn.value ? 'x' : '次'}`
+            : heatmapMetric.value === 'mean'
+              ? formatTimerMs(mean)
+              : formatTimerMs(best)
       const title =
         cnt === 0
-          ? `${dayStr} ${String(hourStart).padStart(2, '0')}:00–${String(hourEnd).padStart(2, '0')}:00 · ${isEn.value ? 'No solves' : '无训练'}`
-          : `${dayStr} ${String(hourStart).padStart(2, '0')}:00–${String(hourEnd).padStart(2, '0')}:00 · ${cnt}${isEn.value ? ' solves' : ' 次'} · ${isEn.value ? 'Mean' : '均速'} ${formatTimerMs(mean)} · ${isEn.value ? 'Best' : '最佳'} ${formatTimerMs(best)}`
-      rowCells.push({ key: `${r}-${c}`, level, title })
+          ? `${dayStr} ${hourLabel}–${String(hourEnd).padStart(2, '0')}:00 · ${isEn.value ? 'No solves' : '无训练'}`
+          : `${dayStr} ${hourLabel}–${String(hourEnd).padStart(2, '0')}:00 · ${cnt}${isEn.value ? ' solves' : ' 次'} · ${isEn.value ? 'Mean' : '均速'} ${formatTimerMs(mean)} · ${isEn.value ? 'Best' : '最佳'} ${formatTimerMs(best)}`
+      rowCells.push({
+        key: `${r}-${c}`,
+        row: r,
+        col: c,
+        level,
+        rawScore: raw,
+        count: cnt,
+        dayLabel: dayStr.slice(5),
+        hourLabel,
+        metricLabel,
+        title
+      })
     }
     rows.push(rowCells)
   }
@@ -648,69 +663,17 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
       </div>
     </section>
 
-    <!-- Row 2: Training Activity Heatmap Matrix -->
-    <section data-testid="stats-heatmap-card" class="cb-glass-panel rounded-2xl p-4">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <BarChart3 class="h-4 w-4 text-blue-400" />
-          <h3 class="text-sm font-semibold" style="color: var(--text-primary)">
-            {{ isEn ? 'Training Activity Heatmap' : '训练活跃热力图' }}
-          </h3>
-        </div>
-        <div
-          role="radiogroup"
-          aria-orientation="horizontal"
-          data-glass-host=""
-          class="cb-segmented flex items-center gap-0.5"
-          style="--cb-segmented-inactive-color: var(--text-muted)"
-        >
-          <GlassLens :value="heatmapMetric" orientation="horizontal" :disabled="!glassEnabled" />
-          <button
-            v-for="m in [
-              { id: 'count', zh: '次数', en: 'Count' },
-              { id: 'mean', zh: '均速', en: 'Mean' },
-              { id: 'best', zh: '最佳', en: 'Best' }
-            ] as const"
-            :key="m.id"
-            type="button"
-            role="radio"
-            :aria-checked="heatmapMetric === m.id"
-            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-0.5 text-[11px] font-medium transition-colors"
-            :style="heatmapMetric === m.id ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-            @click="heatmapMetric = m.id"
-          >
-            <span
-              v-if="heatmapMetric === m.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-            />
-            <span class="relative z-20">{{ isEn ? m.en : m.zh }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="space-y-1">
-        <div
-          v-for="(row, rIdx) in heatmapData.rows"
-          :key="rIdx"
-          class="grid gap-1"
-          :style="{ gridTemplateColumns: `repeat(${HEATMAP_COLS}, minmax(0, 1fr))` }"
-        >
-          <div
-            v-for="cell in row"
-            :key="cell.key"
-            :title="cell.title"
-            class="aspect-square rounded-[3px] transition-transform duration-150 hover:scale-125"
-            :class="`cb-heat-lv-${cell.level}`"
-          />
-        </div>
-      </div>
-
-      <div class="mt-2.5 flex items-center justify-between font-mono text-[10.5px] tabular-nums" style="color: var(--text-muted)">
-        <span v-for="(tk, i) in heatmapData.ticks" :key="i">{{ tk }}</span>
-      </div>
-    </section>
+    <!-- Row 2: Training Activity Heatmap Matrix with Stardust Coalesce Reveal -->
+    <StardustHeatmapCard
+      :rows="heatmapData.rows"
+      :cols="HEATMAP_COLS"
+      :ticks="heatmapData.ticks"
+      :metric="heatmapMetric"
+      :glass-enabled="glassEnabled"
+      :is-en="isEn"
+      :reveal-key="`${timeRange}:${modeFilter}:${scopedSolves.length}`"
+      @update:metric="heatmapMetric = $event"
+    />
 
     <!-- Row 3: Mode Consistency / Health Timeline -->
     <section data-testid="stats-timeline-card" class="cb-glass-panel rounded-2xl p-4">

@@ -857,49 +857,58 @@ html[data-theme-mode='light'] .cb-reel-pill--crystal {
     0 8px 18px -6px rgba(0, 0, 0, 0.4);
 }
 
-/* Timer Analytics Dashboard Heatmap & Consistency Timeline Cells */
-.cb-heat-lv-0,
+/* Timer Analytics Dashboard Heatmap (Cosmic Indigo -> Violet -> Orchid Rose -> Solar Gold) & Consistency Timeline Cells */
+.cb-heat-lv-0 {
+  background-color: rgba(139, 92, 246, 0.11);
+}
+
 .cb-timeline-empty {
   background-color: rgba(255, 255, 255, 0.055);
 }
 
 .cb-heat-lv-1 {
-  background-color: rgba(37, 99, 235, 0.32);
+  background-color: rgba(124, 92, 230, 0.36);
 }
 
 .cb-heat-lv-2 {
-  background-color: rgba(37, 99, 235, 0.55);
+  background-color: rgba(167, 108, 246, 0.62);
 }
 
 .cb-heat-lv-3 {
-  background-color: rgba(59, 130, 246, 0.78);
+  background-color: rgba(236, 102, 196, 0.86);
+  box-shadow: 0 0 6px -2px rgba(236, 102, 196, 0.55);
 }
 
 .cb-heat-lv-4 {
-  background-color: #3b82f6;
-  box-shadow: 0 0 8px -2px rgba(59, 130, 246, 0.65);
+  background-color: #fde047;
+  box-shadow:
+    0 0 11px -1px rgba(253, 224, 71, 0.72),
+    0 0 4px rgba(251, 146, 60, 0.62);
 }
 
-html[data-theme-mode='light'] .cb-heat-lv-0,
+html[data-theme-mode='light'] .cb-heat-lv-0 {
+  background-color: rgba(99, 102, 241, 0.085);
+}
+
 html[data-theme-mode='light'] .cb-timeline-empty {
   background-color: rgba(15, 23, 42, 0.065);
 }
 
 html[data-theme-mode='light'] .cb-heat-lv-1 {
-  background-color: rgba(37, 99, 235, 0.22);
+  background-color: rgba(124, 92, 230, 0.28);
 }
 
 html[data-theme-mode='light'] .cb-heat-lv-2 {
-  background-color: rgba(37, 99, 235, 0.44);
+  background-color: rgba(147, 51, 234, 0.54);
 }
 
 html[data-theme-mode='light'] .cb-heat-lv-3 {
-  background-color: rgba(37, 99, 235, 0.72);
+  background-color: rgba(219, 39, 119, 0.78);
 }
 
 html[data-theme-mode='light'] .cb-heat-lv-4 {
-  background-color: #2563eb;
-  box-shadow: 0 0 6px -2px rgba(37, 99, 235, 0.45);
+  background-color: #f59e0b;
+  box-shadow: 0 0 8px -1px rgba(245, 158, 11, 0.55);
 }
 
 [data-glass-moving] [data-glass-highlight] {
