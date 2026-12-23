@@ -1114,6 +1114,8 @@ describe('UI component smoke tests', () => {
     expect(celebration.activeCelebration?.source).toBe('smart-cube')
     expect(overlayWrapper.find('[data-testid="record-celebration-banner"]').exists()).toBe(true)
     expect(overlayWrapper.find('[data-testid="record-confetti-canvas"]').exists()).toBe(false)
+    expect(overlayWrapper.find('[data-testid="record-edge-aura-canvas"]').exists()).toBe(false)
+    expect(overlayWrapper.find('[data-testid="record-prismatic-shockwave"]').exists()).toBe(true)
 
     // PB secondary card stays open indefinitely until manually dismissed (never auto-dismisses)
     vi.useFakeTimers()
