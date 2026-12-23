@@ -753,6 +753,7 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="timer-mode-instant"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="timer-mode-hold"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('0.00')
+    expect(wrapper.find('[data-testid="timer-water-tank-canvas"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
     expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(false)
 

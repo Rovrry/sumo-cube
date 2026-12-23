@@ -37,10 +37,10 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import GlassDateReel from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
-import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import OdometerNumber from '@/components/common/OdometerNumber.vue'
 import TimerChargeCapsule from '@/components/timer/TimerChargeCapsule.vue'
 import TimerStatsDashboard from '@/components/timer/TimerStatsDashboard.vue'
+import TimerWaterTankCanvas from '@/components/timer/TimerWaterTankCanvas.vue'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
@@ -70,7 +70,7 @@ const reelDate = ref<Date>(new Date())
 const activeDateReel = ref<'header' | null>(null)
 const headerReelWrapRef = ref<HTMLElement | null>(null)
 const timerPadRef = ref<HTMLElement | null>(null)
-const timerWaterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
+const timerWaterGlassRef = ref<InstanceType<typeof TimerWaterTankCanvas> | null>(null)
 const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
 const selectedSolveKey = ref<string | null>(null)
 const glassEnabled = computed(() => true)
@@ -147,6 +147,12 @@ const todayCount = computed(() =>
   solves.value.filter((s) => getLocalDateKey(s.createdAt) === todayKey.value).length
 )
 
+// Daily training water tank fill ratio (0.28 resting -> 0.84 full at 10+ solves today)
+const timerWaterFillRatio = computed(() =>
+  Math.min(0.84, 0.28 + Math.min(todayCount.value, 10) * 0.056)
+)
+const showTimerWaterDuck = computed(() => todayCount.value >= 5 || pbFlashActive.value)
+
 const filteredSolves = computed(() => {
   if (selectedDateFilter.value === 'all') return solves.value
   return solves.value.filter((s) => getLocalDateKey(s.createdAt) === selectedDateFilter.value)
@@ -185,9 +191,11 @@ const displayText = computed(() => {
 })
 
 const displayColor = computed(() => {
-  if (timerState.value === 'ready') return '#10B981'
-  if (timerState.value === 'running') return 'var(--accent)'
-  return 'var(--text-primary)'
+  if (timerState.value === 'ready') return settings.themeMode === 'dark' ? '#34D399' : '#065F46'
+  if (timerState.value === 'running') {
+    return settings.themeMode === 'dark' || timerWaterFillRatio.value >= 0.48 ? '#FFFFFF' : '#16131B'
+  }
+  return settings.themeMode === 'dark' || timerWaterFillRatio.value >= 0.52 ? '#FFFFFF' : '#18131A'
 })
 
 async function loadSolves() {
@@ -262,7 +270,7 @@ async function stopRunningAndSave(capturedSolution?: string, solveSource: 'manua
   timerState.value = 'idle'
   lastStopTimestamp = performance.now()
   nowDate.value = new Date()
-  timerWaterGlassRef.value?.triggerRipple(0.5, 0.5, 0.95, 4.4)
+  timerWaterGlassRef.value?.triggerPour(920)
 
   const solutionStr = (capturedSolution ?? liveSmartMoves.value.join(' ')).trim()
   liveSmartMoves.value = []
@@ -578,6 +586,7 @@ async function clearAllSolves() {
   allModeSolves.value = allModeSolves.value.filter((s) => s.cubeMode !== activeMode.value)
   elapsedMs.value = 0
   selectedDateFilter.value = 'all'
+  timerWaterGlassRef.value?.triggerDrain()
   ui.notify('已清空当前阶数计时记录', 'info')
 }
 
@@ -923,13 +932,14 @@ onBeforeUnmount(() => {
           @pointerleave="handlePadPointerLeave"
           @touchmove.passive="handlePadTouchMove"
         >
-          <!-- Real-Time Shallow-Water Ripple Glass Layer (Synced across Android & Linux Desktop) -->
+          <!-- Pixel-Dithered Shallow-Water Physics Tank Background (Synced across Android & Linux Desktop) -->
           <div class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[16px]">
-            <ModalWaterGlass
+            <TimerWaterTankCanvas
               ref="timerWaterGlassRef"
-              :ambient-only="true"
+              :fill-ratio="timerWaterFillRatio"
+              :timer-state="timerState"
+              :show-duck="showTimerWaterDuck"
               :is-dark="settings.themeMode === 'dark'"
-              :accent-key="settings.accentTheme"
             />
           </div>
 
@@ -961,7 +971,13 @@ onBeforeUnmount(() => {
               timerState === 'ready' ? 'cb-timer-armed-breathe' : '',
               justLaunched && timerState === 'running' ? 'cb-timer-launch-pop' : ''
             ]"
-            :style="{ color: pbFlashActive && timerState === 'idle' ? '#F59E0B' : displayColor }"
+            :style="{
+              color: pbFlashActive && timerState === 'idle' ? '#FEF08A' : displayColor,
+              textShadow:
+                settings.themeMode === 'dark' || timerWaterFillRatio >= 0.48
+                  ? '0 3px 16px rgba(6, 36, 46, 0.45)'
+                  : '0 2px 12px rgba(255, 255, 255, 0.24)'
+            }"
           >
             {{ displayText }}
           </div>
