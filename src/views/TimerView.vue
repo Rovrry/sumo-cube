@@ -67,10 +67,8 @@ const solves = ref<SolveRecord[]>([])
 const allModeSolves = ref<SolveRecord[]>([])
 const nowDate = ref<Date>(new Date())
 const reelDate = ref<Date>(new Date())
-const activeDateReel = ref<'header' | 'history' | null>(null)
-const historyReelOpenUp = ref(false)
+const activeDateReel = ref<'header' | null>(null)
 const headerReelWrapRef = ref<HTMLElement | null>(null)
-const historyReelWrapRef = ref<HTMLElement | null>(null)
 const timerPadRef = ref<HTMLElement | null>(null)
 const timerWaterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
 const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
@@ -114,29 +112,8 @@ const solvesCountOnReelDate = computed(
   () => solves.value.filter((s) => getLocalDateKey(s.createdAt) === reelDateKey.value).length
 )
 
-const historyDateFilterLabel = computed(() => {
-  if (selectedDateFilter.value === 'all') {
-    return `${t('timer.allDates')} (${solves.value.length})`
-  }
-  const cnt = solves.value.filter((s) => getLocalDateKey(s.createdAt) === selectedDateFilter.value).length
-  if (selectedDateFilter.value === todayKey.value) {
-    return `${selectedDateFilter.value} (${isEn.value ? 'Today' : '今天'} · ${cnt})`
-  }
-  return `${selectedDateFilter.value} (${cnt})`
-})
-
-function toggleDateReel(source: 'header' | 'history') {
-  if (activeDateReel.value === source) {
-    activeDateReel.value = null
-    return
-  }
-  if (source === 'history' && historyReelWrapRef.value && typeof window !== 'undefined') {
-    const rect = historyReelWrapRef.value.getBoundingClientRect()
-    const spaceBelow = window.innerHeight - rect.bottom
-    const spaceAbove = rect.top
-    historyReelOpenUp.value = spaceBelow < 340 && spaceAbove > spaceBelow
-  }
-  activeDateReel.value = source
+function toggleDateReel(source: 'header') {
+  activeDateReel.value = activeDateReel.value === source ? null : source
 }
 
 function handleReelDateUpdate(next: Date) {
@@ -149,10 +126,8 @@ function handleReelDateFilter(dateKey: string) {
 
 function handleDocumentPointerDown(e: PointerEvent) {
   if (!activeDateReel.value) return
-  if (e.target instanceof Node) {
-    if (headerReelWrapRef.value?.contains(e.target) || historyReelWrapRef.value?.contains(e.target)) {
-      return
-    }
+  if (e.target instanceof Node && headerReelWrapRef.value?.contains(e.target)) {
+    return
   }
   activeDateReel.value = null
 }
@@ -719,6 +694,7 @@ onBeforeUnmount(() => {
                     <button
                       type="button"
                       data-testid="timer-date-header"
+                      :data-value="selectedDateFilter"
                       :aria-expanded="activeDateReel === 'header'"
                       class="cb-glass-action-btn relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
                       :style="{ color: activeDateReel === 'header' ? 'var(--text-primary)' : 'var(--text-secondary)' }"
@@ -1206,61 +1182,6 @@ onBeforeUnmount(() => {
             >
               <Trash2 class="h-3 w-3" />{{ t('common.clear') }}
             </button>
-          </div>
-
-          <!-- Date Filter Row (3D Liquid Glass Date Reel Trigger) -->
-          <div ref="historyReelWrapRef" class="relative z-40 mt-2.5">
-            <span data-glass-host="" class="block w-full">
-              <button
-                type="button"
-                data-testid="timer-date-filter"
-                :data-value="selectedDateFilter"
-                :aria-expanded="activeDateReel === 'history'"
-                class="cb-glass-action-btn relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-xs outline-none"
-                style="color: var(--text-primary)"
-                :title="isEn ? 'Click to open 3D Liquid Glass Date Reel' : '点击打开 3D 液态玻璃日期滚轮'"
-                @click="toggleDateReel('history')"
-              >
-                <span
-                  v-if="(activeDateReel === 'history' || selectedDateFilter !== 'all') && glassEnabled"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-lg"
-                />
-                <span class="relative z-20 inline-flex min-w-0 items-center gap-2 truncate">
-                  <Calendar class="h-3.5 w-3.5 shrink-0" style="color: var(--accent)" />
-                  <span class="truncate">{{ historyDateFilterLabel }}</span>
-                </span>
-                <ChevronDown
-                  class="relative z-20 h-3.5 w-3.5 shrink-0 transition-transform duration-200"
-                  :class="activeDateReel === 'history' ? 'rotate-180' : ''"
-                  style="color: var(--text-muted)"
-                />
-              </button>
-            </span>
-
-            <Transition name="cb-modal">
-              <div
-                v-if="activeDateReel === 'history'"
-                :class="
-                  isNarrowPhone
-                    ? 'fixed inset-0 z-[80] flex items-center justify-center bg-black/32 px-4'
-                    : ['absolute right-0 z-[80]', historyReelOpenUp ? 'bottom-full mb-2' : 'top-full mt-2']
-                "
-                @click.self="activeDateReel = null"
-              >
-                <GlassDateReel
-                  :model-value="reelDate"
-                  :active-filter="selectedDateFilter"
-                  :solve-count-on-date="solvesCountOnReelDate"
-                  :total-solves="solves.length"
-                  :glass-enabled="glassEnabled"
-                  @update:model-value="handleReelDateUpdate"
-                  @select-date-filter="handleReelDateFilter"
-                  @close="activeDateReel = null"
-                />
-              </div>
-            </Transition>
           </div>
 
           <div

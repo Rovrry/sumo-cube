@@ -754,7 +754,7 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="timer-mode-hold"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('0.00')
     expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
-    expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(false)
 
     // 0) Clicking date pill opens 3-column (Year/Month/Day only) 3D Liquid Glass Date Reel, and clicking a date does NOT leave drag stuck on hover
     await wrapper.find('[data-testid="timer-date-header"]').trigger('click')
@@ -785,22 +785,14 @@ describe('UI component smoke tests', () => {
 
     await wrapper.find('[data-testid="date-reel-preset-confirm"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="timer-date-filter"]').attributes('data-value')).not.toBe('all')
+    expect(wrapper.find('[data-testid="timer-date-header"]').attributes('data-value')).not.toBe('all')
     expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
 
     await wrapper.find('[data-testid="timer-date-header"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="date-reel-preset-all"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="timer-date-filter"]').attributes('data-value')).toBe('all')
-    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
-
-    // History panel date filter button also opens the exact same 3D Liquid Glass Date Reel
-    await wrapper.find('[data-testid="timer-date-filter"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(true)
-    await wrapper.find('[data-testid="timer-date-filter"]').trigger('click')
-    await flushPromises()
+    expect(wrapper.find('[data-testid="timer-date-header"]').attributes('data-value')).toBe('all')
     expect(wrapper.find('[data-testid="glass-date-reel"]').exists()).toBe(false)
 
     // Analytics dashboard tab renders KPI sparklines, heatmap, consistency timeline, and per-mode breakdown
