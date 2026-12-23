@@ -804,14 +804,16 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="stats-timeline-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="stats-per-mode-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="per-mode-3d-canvas"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="per-mode-view-3d"]').attributes('aria-checked')).toBe('true')
+    await wrapper.find('[data-testid="per-mode-view-flat"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="per-mode-view-flat"]').attributes('aria-checked')).toBe('true')
     await wrapper.find('[data-testid="per-mode-legend-3x3"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="per-mode-legend-3x3"]').attributes('data-focused')).toBe('true')
-    expect(wrapper.find('[data-testid="per-mode-back-btn"]').exists()).toBe(true)
     await wrapper.find('[data-testid="per-mode-legend-3x3"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="per-mode-legend-3x3"]').attributes('data-focused')).toBe('false')
-    expect(wrapper.find('[data-testid="per-mode-back-btn"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="stats-demo-toggle"]').exists()).toBe(false)
 
     // Verify Android/mobile fanned 3.5" floppy KPI deck stacks 3 cards and cycles/brings cards to front on tap

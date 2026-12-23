@@ -419,32 +419,6 @@ const perModeBreakdown = computed(() => {
           ? `${isEn.value ? 'Mean' : '均'} ${formatTimerMs(st.mean)}`
           : `${isEn.value ? 'Best' : '最'} ${formatTimerMs(st.best)}`
 
-    // 4 time-of-day quarters for interactive drill-down wheel (Night top, Dawn right, Morning bottom, Afternoon left)
-    const quarterBuckets = [
-      { id: 'night' as const, shortZh: '夜', shortEn: 'Night', fullZh: '夜间 18–24h', fullEn: 'Night 18–24h', minH: 18, maxH: 24 },
-      { id: 'dawn' as const, shortZh: '晨', shortEn: 'Dawn', fullZh: '凌晨 00–06h', fullEn: 'Dawn 00–06h', minH: 0, maxH: 6 },
-      { id: 'morning' as const, shortZh: '早', shortEn: 'AM', fullZh: '上午 06–12h', fullEn: 'Morning 06–12h', minH: 6, maxH: 12 },
-      { id: 'afternoon' as const, shortZh: '午', shortEn: 'PM', fullZh: '下午 12–18h', fullEn: 'Afternoon 12–18h', minH: 12, maxH: 18 }
-    ]
-    const quarters = quarterBuckets.map((qb) => {
-      const qSolves = modeSolves.filter((s) => {
-        const h = new Date(s.createdAt).getHours()
-        return h >= qb.minH && h < qb.maxH
-      })
-      const qStats = computeTimerStats(qSolves)
-      const pct = modeSolves.length > 0 ? Math.round((qSolves.length / modeSolves.length) * 100) : 0
-      return {
-        id: qb.id,
-        shortZh: qb.shortZh,
-        shortEn: qb.shortEn,
-        fullZh: qb.fullZh,
-        fullEn: qb.fullEn,
-        count: qSolves.length,
-        percent: pct,
-        meanText: formatTimerMs(qStats.mean)
-      }
-    })
-
     return {
       mode,
       label: isEn.value ? MODE_SHORT_LABELS[mode] : MODE_LABELS[mode],
@@ -454,8 +428,7 @@ const perModeBreakdown = computed(() => {
       meanText: formatTimerMs(st.mean),
       metricValue,
       metricDisplay,
-      miniBars,
-      quarters
+      miniBars
     }
   })
 
