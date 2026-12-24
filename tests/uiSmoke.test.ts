@@ -582,19 +582,25 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.find('[data-testid="theme-transition-style-band"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="theme-transition-style-classic"]').exists()).toBe(false)
 
-    // Clicking the colour pill blooms the 19-dot gooey metaball hex picker, clicking a colour enters shades, and picking a shade commits custom hue
-    await settingsWrapper.find('button[data-testid="liquid-hue-pill"]').trigger('click')
-    await flushPromises()
-    expect(settingsWrapper.find('[data-testid="liquid-hue-hex-stage"]').exists()).toBe(true)
-    await settingsWrapper.find('[data-testid="liquid-hue-dot-8"]').trigger('pointerdown', { button: 0, clientX: 140, clientY: 80, pointerId: 1 })
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140, clientY: 80 }))
+    // Dragging the anime perspective elastic hue slider updates accentTheme to custom & advances accentHue
+    const hueTrackEl = settingsWrapper.find('[data-testid="liquid-hue-track"]')
+    expect(hueTrackEl.exists()).toBe(true)
+    vi.spyOn(hueTrackEl.element, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 170,
+      right: 300,
+      bottom: 170,
+      toJSON: () => ({})
+    } as DOMRect)
+    await hueTrackEl.trigger('pointerdown', { button: 0, clientX: 250, clientY: 105, pointerId: 1, pointerType: 'mouse' })
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 250, clientY: 105 }))
     await flushPromises()
     expect(useSettingStore().accentTheme).toBe('custom')
     expect(useSettingStore().accentHue).toBeGreaterThan(260)
-    // Clicking a shade dot collapses back to the pill cleanly
-    await settingsWrapper.find('[data-testid="liquid-hue-dot-4"]').trigger('pointerdown', { button: 0, clientX: 130, clientY: 110, pointerId: 2 })
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 130, clientY: 110 }))
-    await flushPromises()
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
