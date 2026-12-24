@@ -614,6 +614,13 @@ describe('UI component smoke tests', () => {
     expect(useSettingStore().accentHue).toBeGreaterThan(260)
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
+    // Custom protocol picker opens cleanly in-app without native Android WebView <select>
+    expect(settingsWrapper.find('[data-testid="ai-model-config-card"] select').exists()).toBe(false)
+    await settingsWrapper.find('button[data-testid="ai-protocol-select"]').trigger('click')
+    expect(settingsWrapper.find('[data-testid="ai-protocol-menu"]').exists()).toBe(true)
+    await settingsWrapper.find('button[data-testid="ai-protocol-option-anthropic"]').trigger('click')
+    expect(settingsWrapper.find('[data-testid="ai-protocol-menu"]').exists()).toBe(false)
+    expect(settingsWrapper.find('button[data-testid="ai-protocol-select"]').text()).toContain('Claude Anthropic')
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="mascot-visible-toggle"]').exists()).toBe(true)

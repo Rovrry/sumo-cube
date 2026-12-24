@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Brain,
+  Check,
   CheckCircle2,
+  ChevronDown,
   KeyRound,
   PlugZap,
   RefreshCw,
@@ -47,6 +49,55 @@ const fetchedModels = ref<AiFetchedModelItem[]>([])
 const modelFilter = ref('')
 const fetchingModels = ref(false)
 const fetchModelsError = ref('')
+const protocolMenuOpen = ref(false)
+const protocolDropdownRef = ref<HTMLElement | null>(null)
+
+const PROTOCOL_OPTIONS: ReadonlyArray<{
+  id: AiApiProtocol
+  labelZh: string
+  labelEn: string
+  badgeZh: string
+  badgeEn: string
+}> = [
+  {
+    id: 'openai-compat',
+    labelZh: 'OpenAI 兼容协议',
+    labelEn: 'OpenAI Compatible',
+    badgeZh: '/chat/completions',
+    badgeEn: '/chat/completions'
+  },
+  {
+    id: 'anthropic',
+    labelZh: 'Claude Anthropic 原生',
+    labelEn: 'Claude Anthropic Native',
+    badgeZh: '/messages',
+    badgeEn: '/messages'
+  },
+  {
+    id: 'ollama',
+    labelZh: '本地 Ollama',
+    labelEn: 'Local Ollama',
+    badgeZh: '免 API Key',
+    badgeEn: 'No API Key'
+  }
+]
+
+const activeProtocolOption = computed(
+  () => PROTOCOL_OPTIONS.find((item) => item.id === protocol.value) ?? PROTOCOL_OPTIONS[0]
+)
+
+function selectProtocol(next: AiApiProtocol) {
+  protocol.value = next
+  protocolMenuOpen.value = false
+}
+
+function onDocumentPointerDown(e: PointerEvent) {
+  if (!protocolMenuOpen.value) return
+  const host = protocolDropdownRef.value
+  if (host && e.target instanceof Node && !host.contains(e.target)) {
+    protocolMenuOpen.value = false
+  }
+}
 
 const saving = ref(false)
 const testing = ref(false)
@@ -79,10 +130,19 @@ watch(
 )
 
 onMounted(async () => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  }
   if (!smartStore.aiConfigLoaded) {
     await smartStore.loadAiConfig()
   }
   syncFromStore()
+})
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  }
 })
 
 function applyPreset(id: string) {
@@ -229,17 +289,63 @@ async function handleTestConnection() {
 
     <!-- Protocol + Base URL -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-      <div class="flex flex-col gap-1">
+      <div ref="protocolDropdownRef" class="flex flex-col gap-1">
         <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'API Protocol' : '接口协议' }}</label>
-        <select
-          v-model="protocol"
+        <button
+          type="button"
+          role="combobox"
           data-testid="ai-protocol-select"
-          class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          :aria-expanded="protocolMenuOpen"
+          class="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-left text-[12px] text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--accent)]"
+          :class="protocolMenuOpen ? 'border-[var(--accent)]' : ''"
+          @click="protocolMenuOpen = !protocolMenuOpen"
         >
-          <option value="openai-compat">{{ isEn ? 'OpenAI Compatible (/chat/completions)' : 'OpenAI 兼容协议 (/chat/completions)' }}</option>
-          <option value="anthropic">{{ isEn ? 'Claude Anthropic Native (/messages)' : 'Claude Anthropic 原生 (/messages)' }}</option>
-          <option value="ollama">{{ isEn ? 'Local Ollama (No API Key)' : '本地 Ollama（免 API Key）' }}</option>
-        </select>
+          <span class="truncate">
+            {{ isEn ? activeProtocolOption.labelEn : activeProtocolOption.labelZh }}
+            <span class="ml-1 text-[10.5px] text-[var(--text-muted)]">
+              ({{ isEn ? activeProtocolOption.badgeEn : activeProtocolOption.badgeZh }})
+            </span>
+          </span>
+          <ChevronDown
+            class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-200"
+            :class="protocolMenuOpen ? 'rotate-180 text-[var(--accent)]' : ''"
+          />
+        </button>
+
+        <!-- Custom Theme-Aware Inline Protocol Picker (avoids broken white native Android WebView select dialogs) -->
+        <div
+          v-if="protocolMenuOpen"
+          role="listbox"
+          data-testid="ai-protocol-menu"
+          class="mt-1 flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-md"
+        >
+          <button
+            v-for="opt in PROTOCOL_OPTIONS"
+            :key="opt.id"
+            type="button"
+            role="option"
+            :aria-selected="protocol === opt.id"
+            :data-testid="`ai-protocol-option-${opt.id}`"
+            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] transition-colors"
+            :style="
+              protocol === opt.id
+                ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                : { color: 'var(--text-primary)' }
+            "
+            @click="selectProtocol(opt.id)"
+          >
+            <div class="min-w-0 flex flex-col">
+              <span class="truncate font-medium">{{ isEn ? opt.labelEn : opt.labelZh }}</span>
+              <span
+                class="truncate font-mono text-[10.5px]"
+                :style="{ color: protocol === opt.id ? 'var(--accent)' : 'var(--text-muted)', opacity: protocol === opt.id ? 0.85 : 1 }"
+              >
+                {{ isEn ? opt.badgeEn : opt.badgeZh }}
+              </span>
+            </div>
+            <Check v-if="protocol === opt.id" class="h-3.5 w-3.5 shrink-0" />
+          </button>
+        </div>
       </div>
 
       <div class="flex flex-col gap-1">
@@ -337,16 +443,29 @@ async function handleTestConnection() {
             class="h-6 w-32 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10.5px] text-[var(--text-primary)] outline-none"
           />
         </div>
-        <select
+        <div
+          role="listbox"
           data-testid="ai-fetched-models-select"
-          :value="model"
-          class="h-8 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          @change="model = ($event.target as HTMLSelectElement).value"
+          class="cb-scroll max-h-40 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 flex flex-col gap-0.5"
         >
-          <option v-for="m in filteredFetchedModels" :key="m.id" :value="m.id">
-            {{ m.label ? `${m.id} (${m.label})` : m.id }}
-          </option>
-        </select>
+          <button
+            v-for="m in filteredFetchedModels"
+            :key="m.id"
+            type="button"
+            role="option"
+            :aria-selected="model === m.id"
+            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] transition-colors"
+            :style="
+              model === m.id
+                ? { background: 'var(--accent-soft)', color: 'var(--accent)', fontWeight: 600 }
+                : { color: 'var(--text-primary)' }
+            "
+            @click="model = m.id"
+          >
+            <span class="truncate">{{ m.label ? `${m.id} (${m.label})` : m.id }}</span>
+            <Check v-if="model === m.id" class="h-3.5 w-3.5 shrink-0" />
+          </button>
+        </div>
       </div>
     </div>
 
