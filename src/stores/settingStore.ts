@@ -101,7 +101,7 @@ function computeCalibratedAccentTokens(hue: number, mode: ThemeMode): {
     ring: `hsla(${h}, ${s}%, ${l}%, 0.55)`
   }
 }
-const VALID_GLASS_EDGE_EFFECTS: GlassEdgeEffect[] = ['clean', 'accent', 'wca']
+const VALID_GLASS_EDGE_EFFECTS: GlassEdgeEffect[] = ['clean', 'accent']
 const VALID_SCALES: GraphicScale[] = ['sm', 'md', 'lg', 'xl']
 const VALID_CASE_CARD_SCALES: CaseCardScale[] = ['compact', 'comfortable', 'large']
 const VALID_STAGES: Cube3dStageSize[] = ['sm', 'md', 'lg']
@@ -204,7 +204,7 @@ export const useSettingStore = defineStore('setting', () => {
     readStored(THEME_TRANSITION_STYLE_KEY, VALID_THEME_TRANSITION_STYLES, 'wave')
   )
   const glassEdgeEffect = ref<GlassEdgeEffect>(
-    readStored(GLASS_EDGE_EFFECT_KEY, VALID_GLASS_EDGE_EFFECTS, 'wca')
+    readStored(GLASS_EDGE_EFFECT_KEY, VALID_GLASS_EDGE_EFFECTS, 'accent')
   )
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
   const accentHue = ref<number>(

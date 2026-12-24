@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
 import { playWheelTickSound, unlockAudioContext } from '@/core/petSoundEngine'
 import { isAndroidNative, triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
 
@@ -66,23 +65,8 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`
 }
 
-function hueFamilyName(h: number): { zh: string; en: string } {
-  const deg = ((Math.round(h) % 360) + 360) % 360
-  if (deg < 16 || deg >= 344) return { zh: '珊瑚红', en: 'Coral Red' }
-  if (deg < 40) return { zh: '琥珀橙', en: 'Amber Orange' }
-  if (deg < 66) return { zh: '流光金', en: 'Solar Gold' }
-  if (deg < 105) return { zh: '青柠绿', en: 'Lime' }
-  if (deg < 155) return { zh: '翡翠绿', en: 'Emerald' }
-  if (deg < 192) return { zh: '松石青', en: 'Teal' }
-  if (deg < 224) return { zh: '天际蓝', en: 'Cobalt Blue' }
-  if (deg < 258) return { zh: '深海靛', en: 'Indigo' }
-  if (deg < 296) return { zh: '紫罗兰', en: 'Violet' }
-  return { zh: '玫粉紫', en: 'Magenta Rose' }
-}
-
 const stageRef = ref<HTMLDivElement | null>(null)
 const isDragging = ref(false)
-const copiedHex = ref(false)
 
 // Live spring physics state (zero idle RAF cost once settled!)
 const displayNorm = ref(hueToNorm(props.hue))
@@ -108,15 +92,9 @@ let lastClientTs = 0
 let touchHoldTimer: ReturnType<typeof setTimeout> | null = null
 let lastTickHue = props.hue
 let lastTickTs = 0
-let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 
 const activeHue = computed(() => normToHue(displayNorm.value))
 const activeHex = computed(() => (props.isMono ? '#CBD5E1' : hslToHex(activeHue.value, 88, 58)))
-const activeName = computed(() => {
-  if (props.isMono) return props.isEn ? 'Minimal Mono' : '极简黑白'
-  const nm = hueFamilyName(activeHue.value)
-  return props.isEn ? nm.en : nm.zh
-})
 
 // Dynamic fill palette matching the anime cel-shaded glowing coral/hue beam in reference video
 const beamMainColor = computed(() =>
@@ -547,20 +525,6 @@ function onKeyDown(e: KeyboardEvent): void {
   wakeLoop()
 }
 
-async function copyHex(): Promise<void> {
-  try {
-    await navigator.clipboard?.writeText(activeHex.value)
-  } catch {
-    // Ignore clipboard rejection in offline/webview contexts
-  }
-  copiedHex.value = true
-  if (copyResetTimer) clearTimeout(copyResetTimer)
-  copyResetTimer = setTimeout(() => {
-    copiedHex.value = false
-    copyResetTimer = null
-  }, 1300)
-}
-
 onMounted(() => {
   displayNorm.value = hueToNorm(props.hue)
   targetNorm.value = displayNorm.value
@@ -571,10 +535,6 @@ onBeforeUnmount(() => {
   if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
     cancelAnimationFrame(rafId)
     rafId = null
-  }
-  if (copyResetTimer) {
-    clearTimeout(copyResetTimer)
-    copyResetTimer = null
   }
 })
 </script>
@@ -829,15 +789,12 @@ onBeforeUnmount(() => {
       </svg>
     </div>
 
-    <!-- Clean Minimal Bottom Strip: Live Swatch + Copy HEX + Minimal Mono Toggle -->
+    <!-- Clean Minimal Bottom Strip: Live HEX Code Badge + Minimal Mono Toggle -->
     <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
-      <button
-        type="button"
-        data-testid="liquid-hue-copy-btn"
-        class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition-transform active:scale-95"
-        style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
-        :title="isEn ? 'Copy font color HEX' : '点击复制字体色值'"
-        @click="copyHex"
+      <div
+        data-testid="liquid-hue-hex-badge"
+        class="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium"
+        style="background: var(--bg-surface); border-color: var(--border-subtle)"
       >
         <span
           class="h-3 w-3 rounded-full border border-black/15 shadow-sm"
@@ -849,10 +806,7 @@ onBeforeUnmount(() => {
         <span class="font-mono text-[11px] font-semibold tracking-wide" style="color: var(--text-primary)">
           {{ isMono ? 'MONO' : activeHex }}
         </span>
-        <span class="text-[11px]" style="color: var(--text-muted)">{{ activeName }}</span>
-        <Check v-if="copiedHex" class="h-3 w-3 text-emerald-500" />
-        <Copy v-else class="h-3 w-3 opacity-55" />
-      </button>
+      </div>
 
       <button
         type="button"

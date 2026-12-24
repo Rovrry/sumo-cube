@@ -402,7 +402,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   let paintedThemeSig = ''
   let cachedRootRect = { left: 0, top: 0, width: 0, height: 0, scaleX: 1, scaleY: 1 }
   let cachedGlassStyle = 'wave'
-  let cachedEdgeMode = 'wca'
+  let cachedEdgeMode = 'accent'
   let cachedIsDark = true
   let cachedAccentRgb: [number, number, number] = [37, 99, 235]
 
@@ -423,7 +423,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   const refreshOpticalThemeCache = () => {
     const rootDoc = document.documentElement
     cachedGlassStyle = rootDoc.getAttribute('data-glass-style') || 'wave'
-    cachedEdgeMode = rootDoc.getAttribute('data-glass-edge') || 'wca'
+    cachedEdgeMode = rootDoc.getAttribute('data-glass-edge') || 'accent'
     cachedIsDark = rootDoc.getAttribute('data-theme-mode') !== 'light'
     const cssAccent = getComputedStyle(rootDoc).getPropertyValue('--accent').trim() || '#2563EB'
     const [ar, ag, ab] = engine.resolveColor(cssAccent)
@@ -456,8 +456,6 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const dprX = canvas.width / cssW
     const dprY = canvas.height / cssH
     const isDark = cachedIsDark
-    const now = performance.now()
-    const marqueeAngle = ((now % MARQUEE_PERIOD_MS) / MARQUEE_PERIOD_MS) * Math.PI * 2 - Math.PI / 2
     const x = cx - hx
     const y = cy - hy
     const w = hx * 2
@@ -536,47 +534,6 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       ctx.globalAlpha = (isDark ? 0.96 : 0.9) * alphaScale
       ctx.lineWidth = 1.65
       ctx.strokeStyle = staticGrad
-      traceRect(0.25)
-      ctx.stroke()
-      ctx.restore()
-    } else if (typeof ctx.createConicGradient === 'function') {
-      // 'wca' (default): Authentic WCA 6-Face Standard Rubik's Cube Colors (White · Yellow · Green · Blue · Red · Orange)
-      const wcaGrad = ctx.createConicGradient(marqueeAngle, cx, cy)
-      if (isDark) {
-        wcaGrad.addColorStop(0.0, 'rgba(248, 250, 252, 0.96)') // White
-        wcaGrad.addColorStop(0.166, 'rgba(250, 204, 21, 0.98)') // Yellow
-        wcaGrad.addColorStop(0.333, 'rgba(34, 197, 94, 0.96)') // Green
-        wcaGrad.addColorStop(0.5, 'rgba(37, 99, 235, 0.98)') // Blue
-        wcaGrad.addColorStop(0.666, 'rgba(239, 68, 68, 0.96)') // Red
-        wcaGrad.addColorStop(0.833, 'rgba(249, 115, 22, 0.98)') // Orange
-        wcaGrad.addColorStop(1.0, 'rgba(248, 250, 252, 0.96)')
-      } else {
-        wcaGrad.addColorStop(0.0, 'rgba(100, 116, 139, 0.9)') // Crisp Slate-White on light bg
-        wcaGrad.addColorStop(0.166, 'rgba(202, 138, 4, 0.95)') // Yellow
-        wcaGrad.addColorStop(0.333, 'rgba(22, 163, 74, 0.94)') // Green
-        wcaGrad.addColorStop(0.5, 'rgba(37, 99, 235, 0.96)') // Blue
-        wcaGrad.addColorStop(0.666, 'rgba(220, 38, 38, 0.94)') // Red
-        wcaGrad.addColorStop(0.833, 'rgba(234, 88, 12, 0.96)') // Orange
-        wcaGrad.addColorStop(1.0, 'rgba(100, 116, 139, 0.9)')
-      }
-
-      ctx.save()
-      ctx.globalCompositeOperation = !isAndroidFastPath && isDark ? 'screen' : 'source-over'
-      ctx.globalAlpha = (isDark ? 0.44 : 0.32) * glowBoost * alphaScale
-      ctx.lineWidth = isGrid ? 4.8 : 4.2
-      ctx.strokeStyle = wcaGrad
-      if (!isAndroidFastPath) {
-        ctx.shadowBlur = isDark ? 10 : 5
-        ctx.shadowColor = isDark ? 'rgba(59, 130, 246, 0.42)' : 'rgba(37, 99, 235, 0.25)'
-      }
-      traceRect(-0.5)
-      ctx.stroke()
-      ctx.restore()
-
-      ctx.save()
-      ctx.globalAlpha = (isDark ? 0.98 : 0.92) * alphaScale
-      ctx.lineWidth = 1.75
-      ctx.strokeStyle = wcaGrad
       traceRect(0.25)
       ctx.stroke()
       ctx.restore()

@@ -138,14 +138,14 @@ describe('GlassSegmented & GlassLens', () => {
     ws.unmount()
   })
 
-  it('persists glassEdgeEffect presets (clean, accent, wca) and syncs data-glass-edge on root', () => {
+  it('persists glassEdgeEffect presets (clean, accent) and syncs data-glass-edge on root', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingStore()
     settings.applyThemeToDocument()
-    expect(document.documentElement.getAttribute('data-glass-edge')).toBe('wca')
+    expect(document.documentElement.getAttribute('data-glass-edge')).toBe('accent')
 
-    for (const fx of ['clean', 'accent', 'wca'] as const) {
+    for (const fx of ['clean', 'accent'] as const) {
       settings.setGlassEdgeEffect(fx)
       expect(settings.glassEdgeEffect).toBe(fx)
       expect(document.documentElement.getAttribute('data-glass-edge')).toBe(fx)

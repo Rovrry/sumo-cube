@@ -7,7 +7,6 @@ import {
   PlugZap,
   RefreshCw,
   Save,
-  ShieldCheck,
   Trash2,
   XCircle
 } from 'lucide-vue-next'
@@ -448,11 +447,7 @@ async function handleTestConnection() {
     </div>
 
     <!-- Action Buttons -->
-    <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-      <span class="text-[10.5px] text-[var(--text-muted)] inline-flex items-center gap-1">
-        <ShieldCheck class="w-3.5 h-3.5 text-emerald-500" />
-        {{ isEn ? 'Direct Electron main-process gateway · No CORS' : 'Electron 主进程直连 · 无 CORS 限制' }}
-      </span>
+    <div class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
       <div class="flex items-center gap-2">
         <button
           type="button"

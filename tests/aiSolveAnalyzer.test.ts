@@ -160,10 +160,9 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     expect(split.content).toBe('{"l3Summary":"完成"}')
   })
 
-  it('validates external LLM endpoint URLs and includes OpenAI, Anthropic, and Ollama presets', () => {
-    expect(AI_MODEL_PRESETS.some((p) => p.protocol === 'openai-compat')).toBe(true)
-    expect(AI_MODEL_PRESETS.some((p) => p.protocol === 'anthropic')).toBe(true)
-    expect(AI_MODEL_PRESETS.some((p) => p.protocol === 'ollama')).toBe(true)
+  it('validates external LLM endpoint URLs and exposes DeepSeek and Custom presets', () => {
+    expect(AI_MODEL_PRESETS.map((p) => p.id)).toEqual(['deepseek', 'custom'])
+    expect(AI_MODEL_PRESETS.every((p) => p.protocol === 'openai-compat')).toBe(true)
 
     expect(validateAiEndpointUrl('https://api.deepseek.com/v1').ok).toBe(true)
     expect(validateAiEndpointUrl('https://api.anthropic.com/v1').ok).toBe(true)

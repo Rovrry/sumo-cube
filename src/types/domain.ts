@@ -8,7 +8,7 @@ export type ThemeMode = 'light' | 'dark'
 
 export type ThemeTransitionStyle = 'wave' | 'band'
 
-export type GlassEdgeEffect = 'clean' | 'accent' | 'wca'
+export type GlassEdgeEffect = 'clean' | 'accent'
 
 export type AccentTheme = 'mono' | 'cobalt' | 'teal' | 'indigo' | 'amber' | 'custom'
 

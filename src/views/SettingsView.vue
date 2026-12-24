@@ -108,12 +108,6 @@ const GLASS_EDGE_EFFECTS: ReadonlyArray<{
     label: '主题流光',
     labelEn: 'Accent Glow',
     previewGradient: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, #ffffff), var(--accent), color-mix(in srgb, var(--accent) 65%, #ffffff))'
-  },
-  {
-    id: 'wca',
-    label: '魔方六色',
-    labelEn: 'WCA 6-Color',
-    previewGradient: 'linear-gradient(90deg, #f8fafc 0%, #facc15 20%, #22c55e 40%, #2563eb 60%, #ef4444 80%, #f97316 100%)'
   }
 ]
 
@@ -556,7 +550,7 @@ async function handleResetLetterIcon(letter: string) {
             :aria-label="isEn ? 'Glass Edge Glow' : '液态玻璃光效'"
             data-glass-host=""
             data-testid="glass-edge-effect-group"
-            class="mt-2.5 grid gap-2 sm:grid-cols-3"
+            class="mt-2.5 grid grid-cols-2 gap-2"
             style="--cb-segmented-inactive-color: var(--text-primary)"
           >
             <GlassLens

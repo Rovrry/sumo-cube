@@ -51,15 +51,6 @@ export interface AiModelPreset {
 
 export const AI_MODEL_PRESETS: readonly AiModelPreset[] = [
   {
-    id: 'ollama-local',
-    label: '本地 Ollama（免 Key）',
-    protocol: 'ollama',
-    baseUrl: 'http://127.0.0.1:11434/v1',
-    defaultModel: 'qwen2.5:7b',
-    requiresKey: false,
-    hint: '本机运行 Ollama 后零费用离线调用，隐私完全本地化'
-  },
-  {
     id: 'deepseek',
     label: 'DeepSeek',
     protocol: 'openai-compat',
@@ -67,33 +58,6 @@ export const AI_MODEL_PRESETS: readonly AiModelPreset[] = [
     defaultModel: 'deepseek-chat',
     requiresKey: true,
     hint: 'OpenAI 兼容接口，中文魔方复盘与手法分析性价比高'
-  },
-  {
-    id: 'qwen-dashscope',
-    label: '通义千问 DashScope',
-    protocol: 'openai-compat',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultModel: 'qwen-plus',
-    requiresKey: true,
-    hint: '阿里云百炼 OpenAI 兼容模式'
-  },
-  {
-    id: 'claude-anthropic',
-    label: 'Claude (Anthropic 原生)',
-    protocol: 'anthropic',
-    baseUrl: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-sonnet-4-20250514',
-    requiresKey: true,
-    hint: 'Anthropic 原生 /v1/messages 协议（x-api-key）'
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    protocol: 'openai-compat',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    requiresKey: true,
-    hint: 'OpenAI 官方接口'
   },
   {
     id: 'custom',
