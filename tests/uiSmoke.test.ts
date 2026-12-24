@@ -582,24 +582,18 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.find('[data-testid="theme-transition-style-band"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="theme-transition-style-classic"]').exists()).toBe(false)
 
-    // Dragging the 360° liquid hue slider switches to custom accent hue live
-    const hueTrack = settingsWrapper.find('[data-testid="liquid-hue-slider-track"]')
-    vi.spyOn(hueTrack.element, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 360,
-      bottom: 72,
-      width: 360,
-      height: 72,
-      x: 0,
-      y: 0,
-      toJSON: () => ({})
-    })
-    await hueTrack.trigger('pointerdown', { button: 0, clientX: 290, pointerId: 1 })
+    // Clicking the colour pill blooms the 19-dot gooey metaball hex picker, clicking a colour enters shades, and picking a shade commits custom hue
+    await settingsWrapper.find('button[data-testid="liquid-hue-pill"]').trigger('click')
+    await flushPromises()
+    expect(settingsWrapper.find('[data-testid="liquid-hue-hex-stage"]').exists()).toBe(true)
+    await settingsWrapper.find('[data-testid="liquid-hue-dot-8"]').trigger('pointerdown', { button: 0, clientX: 140, clientY: 80, pointerId: 1 })
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140, clientY: 80 }))
     await flushPromises()
     expect(useSettingStore().accentTheme).toBe('custom')
     expect(useSettingStore().accentHue).toBeGreaterThan(260)
-    window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientX: 290 }))
+    // Clicking a shade dot collapses back to the pill cleanly
+    await settingsWrapper.find('[data-testid="liquid-hue-dot-4"]').trigger('pointerdown', { button: 0, clientX: 130, clientY: 110, pointerId: 2 })
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 130, clientY: 110 }))
     await flushPromises()
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
