@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Download, Info, Languages, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
+import { Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
@@ -483,24 +483,7 @@ async function handleResetLetterIcon(letter: string) {
         </div>
       </section>
 
-      <!-- Appearance Card 1/3: Accent Color 360° Liquid Hue -->
-      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
-          <span class="text-xs font-medium" style="color: var(--text-muted)">{{ t('settings.accentColor') }}</span>
-        </div>
-        <div class="mt-3.5">
-          <LiquidHueSlider
-            :hue="settings.accentHue"
-            :is-mono="settings.accentTheme === 'mono'"
-            :is-en="isEn"
-            @update:hue="handleLiveHueUpdate"
-            @toggle-mono="handleToggleMonoAccent"
-          />
-        </div>
-      </section>
-
-      <!-- Appearance Card 2/3: Theme Transition Style & Liquid Glass Edge Glow -->
+      <!-- Appearance Card 1/3: Theme Transition Style & Liquid Glass Edge Glow -->
       <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 text-sm font-semibold" style="color: var(--text-primary)">
@@ -690,6 +673,26 @@ async function handleResetLetterIcon(letter: string) {
               {{ mascot.visible ? (isEn ? 'Visible' : '已显示') : (isEn ? 'Hidden' : '已隐藏') }}
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- Font Color Adjustment (placed directly above Typography & Font Controls) -->
+      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Palette class="h-4 w-4" style="color: var(--accent)" />
+            <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
+          </div>
+          <span class="text-xs font-medium" style="color: var(--text-muted)">{{ t('settings.accentColor') }}</span>
+        </div>
+        <div class="mt-3.5">
+          <LiquidHueSlider
+            :hue="settings.accentHue"
+            :is-mono="settings.accentTheme === 'mono'"
+            :is-en="isEn"
+            @update:hue="handleLiveHueUpdate"
+            @toggle-mono="handleToggleMonoAccent"
+          />
         </div>
       </section>
 

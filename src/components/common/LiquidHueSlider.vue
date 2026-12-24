@@ -587,7 +587,7 @@ onBeforeUnmount(() => {
       data-testid="liquid-hue-track"
       role="slider"
       tabindex="0"
-      aria-label="Accent hue slider"
+      aria-label="Font color hue slider"
       :aria-valuemin="0"
       :aria-valuemax="359"
       :aria-valuenow="activeHue"
@@ -836,7 +836,7 @@ onBeforeUnmount(() => {
         data-testid="liquid-hue-copy-btn"
         class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition-transform active:scale-95"
         style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
-        :title="isEn ? 'Copy accent HEX' : '点击复制强调色色值'"
+        :title="isEn ? 'Copy font color HEX' : '点击复制字体色值'"
         @click="copyHex"
       >
         <span
