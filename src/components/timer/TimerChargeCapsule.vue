@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Check, Timer } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { isAndroidNative } from '@/utils/mobileEnv'
 
 type TimerCapsuleState = 'idle' | 'ready' | 'running'
 
@@ -18,503 +18,524 @@ const props = withDefaults(
   }
 )
 
-// SVG coordinate system: 320 x 98, capsule centered vertically at cy = 56
-const W = 320
-const CY = 56
-const BASE_LEFT = 24
-const BASE_RIGHT = 296
-const BASE_H = 21
-const READY_HALF_W = 80 // contracts to ~160px plump emerald pill when pressed & armed
-const READY_H = 22.5
-const RUN_HALF_W = 112 // streamlined glowing pill while timer is running
-const RUN_H = 19.5
-const SURGE_DURATION_MS = 185
+interface ClashSpark {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  maxLife: number
+  size: number
+  color: string
+}
 
-// Smooth rAF spring morph variables
-const animProgress = ref(0) // 0..1 rapid peristaltic bulge sweep on press-down
-const animBulge = ref(0) // 0..1 elastic wall swelling during rapid arming sweep
-const animFill = ref(0) // 0..1 emerald energy flood
-const animContract = ref(0) // 0..1 contraction into compact "✓ Release to start" pill
-const animRunning = ref(0) // 0..1 streamlined running capsule morph
-const showBubbles = ref(false)
-const readyPhase = ref<'none' | 'surge' | 'pill'>('none')
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+const displayPercent = ref<number>(50)
+const badgeLeftPct = ref<number>(50)
+const isOverdrive = ref<boolean>(false)
 
 let rafId = 0
 let lastTs = 0
-let surgeStartTs = 0
-let contractVel = 0
-let runVel = 0
+let clock = 0
+let beamPos = 0.5 // 0..1 position of the beam clash node (0.50 idle <-> 0.94 MAX overdrive)
+let beamVel = 0
+let surgeBoost = 0 // 0..1 sudden energy burst on state transitions
+let sparks: ClashSpark[] = []
 
-function wakeLoop() {
-  if (rafId || typeof requestAnimationFrame === 'undefined') return
-  lastTs = performance.now()
-  rafId = requestAnimationFrame(step)
+const CANVAS_W = 320
+const CANVAS_H = 88
+
+const statusCallout = computed(() => {
+  if (props.state === 'ready') {
+    return isOverdrive.value
+      ? props.isEn
+        ? 'RELEASE!'
+        : '满载·松手起表!'
+      : props.isEn
+        ? 'SURGE!!'
+        : '蓄力突进!!'
+  }
+  if (props.state === 'running') {
+    return props.isEn ? 'TIMING · TAP STOP' : '全开计时 · 轻触停表'
+  }
+  return props.isEn ? 'HOLD TO CLASH' : '按住准备·松手起表'
+})
+
+const badgeText = computed(() => {
+  if (props.state === 'ready' && isOverdrive.value) {
+    return '100% MAX!'
+  }
+  if (props.state === 'running') {
+    return 'MAX LIVE'
+  }
+  return `${displayPercent.value}%`
+})
+
+function spawnSparks(cx: number, cy: number, count: number, overdrive: boolean) {
+  const palette = overdrive
+    ? ['#FFFFFF', '#67E8F9', '#FDE047', '#FACC15', '#38BDF8']
+    : ['#FFFFFF', '#E879F9', '#38BDF8', '#FB923C', '#FDE047']
+  for (let i = 0; i < count; i++) {
+    if (sparks.length > 44) break
+    const ang = Math.random() * Math.PI * 2
+    const spd = (overdrive ? 48 : 30) + Math.random() * (overdrive ? 95 : 58)
+    sparks.push({
+      x: cx + (Math.random() - 0.5) * 6,
+      y: cy + (Math.random() - 0.5) * 8,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      life: 0,
+      maxLife: 0.24 + Math.random() * 0.26,
+      size: 1.4 + Math.random() * 1.8,
+      color: palette[Math.floor(Math.random() * palette.length)]
+    })
+  }
 }
 
-function step(now: number) {
-  const dt = Math.min(0.032, Math.max(0.001, (now - lastTs) / 1000))
-  lastTs = now
+function drawJaggedBeam(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  cy: number,
+  halfThickStart: number,
+  halfThickEnd: number,
+  outerColor: string,
+  midColor: string,
+  coreColor: string,
+  seed: number,
+  jitterAmp: number
+) {
+  const len = Math.abs(x1 - x0)
+  if (len < 3) return
+  const dir = x1 >= x0 ? 1 : -1
+  const segs = Math.max(8, Math.round(len / 9))
 
-  // Advance rapid press-down peristaltic surge automatically into compact emerald pill
-  if (props.state === 'ready' && readyPhase.value === 'surge') {
-    const t = Math.min(1, Math.max(0, (now - surgeStartTs) / SURGE_DURATION_MS))
-    const eased = 1 - Math.pow(1 - t, 3)
-    animProgress.value = eased
-    if (t >= 1) {
-      readyPhase.value = 'pill'
-      showBubbles.value = true
+  const buildPoly = (scale: number, extraJitter: number) => {
+    const topPts: Array<[number, number]> = []
+    const botPts: Array<[number, number]> = []
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs
+      const x = x0 + dir * len * f
+      const baseH = (halfThickStart + (halfThickEnd - halfThickStart) * f) * scale
+      const wave =
+        Math.sin(f * 18 - clock * 26 + seed) * (extraJitter * 0.55) +
+        Math.cos(f * 31 + clock * 34 + seed * 1.7) * (extraJitter * 0.45)
+      const tipPinch = i === 0 ? 0.18 : 1
+      const h = Math.max(0.9, (baseH + wave) * tipPinch)
+      topPts.push([x, cy - h])
+      botPts.push([x, cy + h])
     }
-  } else if (props.state !== 'ready') {
-    const kReset = 1 - Math.exp(-18 * dt)
-    animProgress.value += (0 - animProgress.value) * kReset
+    ctx.beginPath()
+    ctx.moveTo(topPts[0][0], topPts[0][1])
+    for (let i = 1; i < topPts.length; i++) ctx.lineTo(topPts[i][0], topPts[i][1])
+    for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i][0], botPts[i][1])
+    ctx.closePath()
   }
 
-  const targetBulge = props.state === 'ready' && readyPhase.value === 'surge' ? 1 : 0
-  const targetFill = props.state === 'ready' ? 1 : 0
-  const targetContract = props.state === 'ready' && readyPhase.value === 'pill' ? 1 : 0
-  const targetRunning = props.state === 'running' ? 1 : 0
+  // Outer energy glow
+  ctx.save()
+  ctx.globalAlpha = 0.34
+  ctx.fillStyle = outerColor
+  buildPoly(1.75, jitterAmp * 1.35)
+  ctx.fill()
 
-  const kBulge = 1 - Math.exp(-22 * dt)
-  const kFill = 1 - Math.exp(-20 * dt)
+  // Mid plasma silhouette with crisp cel edge
+  ctx.globalAlpha = 0.92
+  ctx.fillStyle = midColor
+  buildPoly(1.08, jitterAmp)
+  ctx.fill()
 
-  animBulge.value += (targetBulge - animBulge.value) * kBulge
-  animFill.value += (targetFill - animFill.value) * kFill
+  // White-hot core beam
+  ctx.globalAlpha = 1
+  ctx.fillStyle = coreColor
+  buildPoly(0.54, jitterAmp * 0.45)
+  ctx.fill()
+  ctx.restore()
+}
 
-  // Crisp damped spring with subtle ~7% overshoot for the ready pill pop
-  const cForce = (targetContract - animContract.value) * 300 - contractVel * 21
-  contractVel += cForce * dt
-  animContract.value += contractVel * dt
+function drawSpiralTendril(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  cy: number,
+  amp: number,
+  color: string,
+  phase: number,
+  width: number
+) {
+  const len = Math.abs(x1 - x0)
+  if (len < 12) return
+  const dir = x1 >= x0 ? 1 : -1
+  const steps = Math.max(14, Math.round(len / 5))
+  ctx.save()
+  ctx.beginPath()
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps
+    const x = x0 + dir * len * f
+    const env = Math.sin(f * Math.PI)
+    const y = cy + Math.sin(f * 15 - clock * 14 + phase) * amp * (0.35 + 0.65 * env)
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  ctx.restore()
+}
 
-  // Smooth elastic spring for running streamlined pill
-  const rForce = (targetRunning - animRunning.value) * 240 - runVel * 22
-  runVel += rForce * dt
-  animRunning.value += runVel * dt
+function drawLightningArc(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  cy: number,
+  spreadY: number,
+  color: string,
+  phase: number
+) {
+  const len = Math.abs(x1 - x0)
+  if (len < 18) return
+  const steps = 10
+  ctx.save()
+  ctx.beginPath()
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps
+    const x = x0 + (x1 - x0) * f
+    const jitter =
+      i === 0 || i === steps
+        ? 0
+        : Math.sin(i * 7.3 + Math.floor(clock * 24) * 2.1 + phase) * spreadY
+    const y = cy + jitter
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.35
+  ctx.shadowColor = color
+  ctx.shadowBlur = 5
+  ctx.stroke()
+  ctx.restore()
+}
 
-  const surging = props.state === 'ready' && readyPhase.value === 'surge'
-  const settled =
-    !surging &&
-    Math.abs(targetBulge - animBulge.value) < 0.002 &&
-    Math.abs(targetFill - animFill.value) < 0.002 &&
-    Math.abs(targetContract - animContract.value) < 0.002 &&
-    Math.abs(contractVel) < 0.008 &&
-    Math.abs(targetRunning - animRunning.value) < 0.002 &&
-    Math.abs(runVel) < 0.008 &&
-    (props.state === 'ready' || animProgress.value < 0.005)
+function drawCelCrescent(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  angle: number,
+  fillColor: string,
+  outlineColor: string,
+  spanRad = Math.PI * 1.28
+) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate(angle)
 
-  if (settled) {
-    animBulge.value = targetBulge
-    animFill.value = targetFill
-    animContract.value = targetContract
-    animRunning.value = targetRunning
-    if (props.state !== 'ready') animProgress.value = 0
-    contractVel = 0
-    runVel = 0
-    rafId = 0
+  const segs = 22
+  const outerPts: Array<[number, number]> = []
+  const innerPts: Array<[number, number]> = []
+  const start = -spanRad * 0.5
+  for (let i = 0; i <= segs; i++) {
+    const f = i / segs
+    const a = start + spanRad * f
+    const taper = Math.sin(f * Math.PI)
+    const thick = (3.4 + 3.2 * taper) * taper
+    const ox = Math.cos(a) * (rx + thick * 0.45)
+    const oy = Math.sin(a) * (ry + thick * 0.45)
+    const ix = Math.cos(a) * Math.max(2, rx - thick * 0.75)
+    const iy = Math.sin(a) * Math.max(2, ry - thick * 0.75)
+    outerPts.push([ox, oy])
+    innerPts.push([ix, iy])
+  }
+
+  ctx.beginPath()
+  ctx.moveTo(outerPts[0][0], outerPts[0][1])
+  for (let i = 1; i < outerPts.length; i++) ctx.lineTo(outerPts[i][0], outerPts[i][1])
+  for (let i = innerPts.length - 1; i >= 0; i--) ctx.lineTo(innerPts[i][0], innerPts[i][1])
+  ctx.closePath()
+
+  ctx.fillStyle = fillColor
+  ctx.fill()
+  ctx.strokeStyle = outlineColor
+  ctx.lineWidth = 1.35
+  ctx.lineJoin = 'round'
+  ctx.stroke()
+  ctx.restore()
+}
+
+function renderBeamClash(ctx: CanvasRenderingContext2D, dt: number) {
+  const w = CANVAS_W
+  const h = CANVAS_H
+  const cy = 54
+  const leftTip = 14
+  const rightTip = w - 14
+  const span = rightTip - leftTip
+
+  ctx.clearRect(0, 0, w, h)
+
+  // Target clash node position:
+  // idle: gently oscillating ~46%..54% balanced beam clash
+  // ready: rapid powerful push to ~92% (100% MAX overdrive!)
+  // running: sustained pulsing 90%..95% full-power cyan overdrive!
+  const idleTug = 0.5 + Math.sin(clock * 2.3) * 0.045 + Math.cos(clock * 5.1) * 0.018
+  const runPulse = 0.91 + Math.sin(clock * 7.5) * 0.025
+  const targetPos = props.state === 'idle' ? idleTug : props.state === 'ready' ? 0.93 : runPulse
+
+  const stiffness = props.state === 'idle' ? 38 : 115
+  const damping = props.state === 'idle' ? 9 : 14.5
+  const force = (targetPos - beamPos) * stiffness - beamVel * damping
+  beamVel += force * dt
+  beamPos = Math.max(0.14, Math.min(0.95, beamPos + beamVel * dt))
+  surgeBoost = Math.max(0, surgeBoost - dt * 2.2)
+
+  // Map beamPos [0.14..0.93] -> display percentage [15..100]
+  const rawPct = props.state === 'idle'
+    ? Math.round(beamPos * 100)
+    : Math.min(100, Math.round(50 + ((beamPos - 0.5) / 0.41) * 50))
+  displayPercent.value = Math.max(10, Math.min(100, rawPct))
+  const overdrive = (props.state === 'ready' && beamPos > 0.84) || props.state === 'running'
+  isOverdrive.value = overdrive
+
+  const clashX = leftTip + span * beamPos
+  badgeLeftPct.value = Math.max(20, Math.min(78, (clashX / w) * 100))
+
+  // Subtle dark energy backdrop bloom behind overdrive beam for razor legibility on any tank color
+  if (overdrive) {
+    const aura = ctx.createRadialGradient(clashX - 24, cy, 8, clashX - 36, cy, 132)
+    aura.addColorStop(0, 'rgba(56, 189, 248, 0.24)')
+    aura.addColorStop(0.55, 'rgba(15, 23, 42, 0.22)')
+    aura.addColorStop(1, 'rgba(15, 23, 42, 0)')
+    ctx.fillStyle = aura
+    ctx.fillRect(0, 0, w, h)
+  }
+
+  // 1) Left Electric Ice-Cyan Plasma Beam (thickens dramatically when pushing into overdrive!)
+  const cyanThick = overdrive ? 9.5 + surgeBoost * 2.8 : 4.8 + beamPos * 2.8
+  drawJaggedBeam(
+    ctx,
+    leftTip,
+    clashX,
+    cy,
+    overdrive ? 3.2 : 1.4,
+    cyanThick,
+    '#0284C7',
+    '#38BDF8',
+    '#F0FDFF',
+    0.4,
+    overdrive ? 2.4 : 1.35
+  )
+  drawSpiralTendril(ctx, leftTip + 6, clashX - 4, cy, overdrive ? 11.5 : 6.2, 'rgba(125, 211, 252, 0.88)', 0, 1.35)
+  drawSpiralTendril(ctx, leftTip + 12, clashX - 2, cy, overdrive ? 8.5 : 4.5, 'rgba(14, 165, 233, 0.72)', Math.PI, 1.1)
+
+  // Crackling cyan anime lightning along full-power beam (frames 034..046!)
+  if (overdrive) {
+    drawLightningArc(ctx, leftTip + 18, clashX - 6, cy - 5, 8.5, '#7DD3FC', 0.5)
+    drawLightningArc(ctx, leftTip + 30, clashX - 4, cy + 5, 8.0, '#BAE6FD', 2.7)
+  }
+
+  // 2) Right Solar-Flame Orange/Gold Beam (shrinks as cyan beam overpowers it!)
+  if (rightTip - clashX > 8) {
+    const flameThick = 4.6 + (1 - beamPos) * 3.0
+    drawJaggedBeam(
+      ctx,
+      rightTip,
+      clashX,
+      cy,
+      1.3,
+      flameThick,
+      '#EA580C',
+      '#FB923C',
+      '#FFFBEB',
+      4.2,
+      1.4
+    )
+    drawSpiralTendril(ctx, rightTip - 4, clashX + 4, cy, 5.8, 'rgba(251, 146, 60, 0.84)', 1.2, 1.25)
+  }
+
+  // 3) Central Clashing Impact Core & Whirling Cel-Shaded Shockwave Crescents
+  const spinSpeed = overdrive ? 7.6 : 4.4
+  const ink = '#1A0F28'
+
+  if (overdrive) {
+    // Blazing Golden MAX Overdrive Impact Halo (exact frames 034..046!)
+    const sunGrad = ctx.createRadialGradient(clashX, cy, 2, clashX, cy, 32)
+    sunGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)')
+    sunGrad.addColorStop(0.35, 'rgba(253, 224, 71, 0.75)')
+    sunGrad.addColorStop(0.7, 'rgba(56, 189, 248, 0.28)')
+    sunGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.fillStyle = sunGrad
+    ctx.beginPath()
+    ctx.arc(clashX, cy, 32, 0, Math.PI * 2)
+    ctx.fill()
+
+    drawCelCrescent(ctx, clashX, cy, 24, 17, clock * spinSpeed, '#FDE047', '#92400E', Math.PI * 1.42)
+    drawCelCrescent(ctx, clashX, cy, 18, 12, -clock * (spinSpeed * 0.85) + 1.4, '#38BDF8', ink, Math.PI * 1.15)
   } else {
-    rafId = requestAnimationFrame(step)
+    // Classic Magenta-Purple / Electric-Cyan Cel-Shaded Clash Vortex (frames 000..031!)
+    const useCyanArc = beamPos > 0.62
+    const primaryArc = useCyanArc ? '#22D3EE' : '#E879F9'
+    const secondaryArc = useCyanArc ? '#A5F3FC' : '#F472B6'
+
+    const coreHalo = ctx.createRadialGradient(clashX, cy, 2, clashX, cy, 26)
+    coreHalo.addColorStop(0, 'rgba(255, 255, 255, 0.9)')
+    coreHalo.addColorStop(0.42, useCyanArc ? 'rgba(34, 211, 238, 0.5)' : 'rgba(232, 121, 249, 0.48)')
+    coreHalo.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.fillStyle = coreHalo
+    ctx.beginPath()
+    ctx.arc(clashX, cy, 26, 0, Math.PI * 2)
+    ctx.fill()
+
+    drawCelCrescent(ctx, clashX, cy, 22, 15.5, clock * spinSpeed, primaryArc, ink, Math.PI * 1.32)
+    drawCelCrescent(ctx, clashX, cy, 15, 10.5, -clock * (spinSpeed * 1.1) + 2.1, secondaryArc, ink, Math.PI * 0.95)
+  }
+
+  // Crisp Vertical Impact Core Capsule at exact clash point (signature dark-indigo vertical core from frames 000..031!)
+  ctx.save()
+  ctx.fillStyle = '#1E1B4B'
+  ctx.strokeStyle = overdrive ? '#FEF08A' : '#FFFFFF'
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(clashX - 3.6, cy - 8.5, 7.2, 17, 3.6)
+  } else {
+    ctx.rect(clashX - 3.6, cy - 8.5, 7.2, 17)
+  }
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+
+  // 4) Ambient & Burst Impact Sparks
+  if (Math.random() < (overdrive ? 0.55 : 0.24)) {
+    spawnSparks(clashX, cy, overdrive ? 2 : 1, overdrive)
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const sp = sparks[i]
+    sp.life += dt
+    sp.x += sp.vx * dt
+    sp.y += sp.vy * dt
+    sp.vx *= 0.94
+    sp.vy *= 0.94
+    if (sp.life >= sp.maxLife) {
+      sparks.splice(i, 1)
+      continue
+    }
+    const alpha = 1 - sp.life / sp.maxLife
+    ctx.save()
+    ctx.globalAlpha = alpha
+    ctx.strokeStyle = sp.color
+    ctx.lineWidth = sp.size * 0.85
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(sp.x, sp.y)
+    ctx.lineTo(sp.x - sp.vx * 0.032, sp.y - sp.vy * 0.032)
+    ctx.stroke()
+    ctx.restore()
   }
 }
 
 watch(
   () => props.state,
-  (nextState, prevState) => {
-    if (nextState === 'ready' && prevState !== 'ready') {
-      readyPhase.value = 'surge'
-      surgeStartTs = typeof performance !== 'undefined' ? performance.now() : Date.now()
-      animProgress.value = 0.04
-      showBubbles.value = false
-    } else if (nextState !== 'ready') {
-      readyPhase.value = 'none'
-      showBubbles.value = false
+  (next, prev) => {
+    if (next !== prev) {
+      surgeBoost = 1.0
+      const clashX = 14 + (CANVAS_W - 28) * beamPos
+      spawnSparks(clashX, 54, next === 'ready' || next === 'running' ? 14 : 6, next !== 'idle')
     }
-    wakeLoop()
-  },
-  { immediate: true }
+  }
 )
+
+onMounted(() => {
+  const canvas = canvasRef.value
+  if (!canvas || typeof window === 'undefined') return
+  let ctx: CanvasRenderingContext2D | null = null
+  try {
+    ctx = canvas.getContext('2d')
+  } catch {
+    return
+  }
+  if (!ctx) return
+
+  const dpr = Math.min(isAndroidNative() ? 1.5 : 2, window.devicePixelRatio || 1)
+  canvas.width = Math.round(CANVAS_W * dpr)
+  canvas.height = Math.round(CANVAS_H * dpr)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+  const reduced =
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (reduced) {
+    renderBeamClash(ctx, 0.016)
+    return
+  }
+
+  lastTs = performance.now()
+  const loop = (now: number) => {
+    if (!ctx || !canvasRef.value) {
+      rafId = 0
+      return
+    }
+    const dt = Math.min(0.036, Math.max(0.004, (now - lastTs) / 1000))
+    lastTs = now
+    clock += dt
+    renderBeamClash(ctx, dt)
+    rafId = requestAnimationFrame(loop)
+  }
+  rafId = requestAnimationFrame(loop)
+})
 
 onBeforeUnmount(() => {
   if (rafId && typeof cancelAnimationFrame !== 'undefined') {
     cancelAnimationFrame(rafId)
     rafId = 0
   }
+  sparks = []
 })
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t
-}
-
-const capsuleGeom = computed(() => {
-  const c = Math.max(-0.08, Math.min(1.12, animContract.value))
-  const r = Math.max(-0.06, Math.min(1.08, animRunning.value))
-
-  // Blend resting full width -> ready compact pill -> running streamlined pill
-  const readyLeft = W / 2 - READY_HALF_W
-  const readyRight = W / 2 + READY_HALF_W
-  const runLeft = W / 2 - RUN_HALF_W
-  const runRight = W / 2 + RUN_HALF_W
-
-  let left = lerp(BASE_LEFT, readyLeft, c)
-  let right = lerp(BASE_RIGHT, readyRight, c)
-  let halfH = lerp(BASE_H, READY_H, Math.max(0, Math.min(1, c)))
-
-  if (Math.abs(r) > 0.001) {
-    left = lerp(left, runLeft, r)
-    right = lerp(right, runRight, r)
-    halfH = lerp(halfH, RUN_H, Math.max(0, Math.min(1, r)))
-  }
-
-  const capR = halfH
-  const segLeft = left + capR
-  const segRight = right - capR
-  const span = Math.max(8, segRight - segLeft)
-
-  const bulgeAmp = 11.5 * animBulge.value * (1 - Math.max(0, Math.min(1, c)))
-  const sigma = 24
-  const bulgeX = lerp(segLeft + 6, segRight - 6, animProgress.value)
-
-  const swellAt = (x: number): number => {
-    if (bulgeAmp < 0.05) return 0
-    const d = x - bulgeX
-    return bulgeAmp * Math.exp(-(d * d) / (2 * sigma * sigma))
-  }
-
-  const samples = 40
-  const topPts: Array<[number, number]> = []
-  const botPts: Array<[number, number]> = []
-
-  for (let i = 0; i <= samples; i++) {
-    const x = segLeft + (span * i) / samples
-    const sw = swellAt(x)
-    topPts.push([x, CY - (halfH + sw)])
-    botPts.push([x, CY + (halfH + sw)])
-  }
-
-  const rRight = halfH + swellAt(segRight)
-  const rLeft = halfH + swellAt(segLeft)
-
-  let d = `M ${topPts[0][0].toFixed(2)} ${topPts[0][1].toFixed(2)}`
-  for (let i = 1; i < topPts.length; i++) {
-    d += ` L ${topPts[i][0].toFixed(2)} ${topPts[i][1].toFixed(2)}`
-  }
-  d += ` A ${rRight.toFixed(2)} ${rRight.toFixed(2)} 0 0 1 ${botPts[botPts.length - 1][0].toFixed(2)} ${botPts[botPts.length - 1][1].toFixed(2)}`
-  for (let i = botPts.length - 2; i >= 0; i--) {
-    d += ` L ${botPts[i][0].toFixed(2)} ${botPts[i][1].toFixed(2)}`
-  }
-  d += ` A ${rLeft.toFixed(2)} ${rLeft.toFixed(2)} 0 0 1 ${topPts[0][0].toFixed(2)} ${topPts[0][1].toFixed(2)} Z`
-
-  const dashInset = 4.5
-  return {
-    path: d,
-    bulgeX,
-    left,
-    right,
-    halfH,
-    dLeft: left + dashInset,
-    dRight: right - dashInset,
-    dH: halfH - dashInset
-  }
-})
-
-const showTravelingBadge = computed(
-  () => props.state === 'ready' && readyPhase.value === 'surge' && animBulge.value > 0.14
-)
-
-const BUBBLES = [
-  { x: 228, y: 26, r: 3.5, dx: '12px', dy: '-14px', delay: '0ms' },
-  { x: 238, y: 34, r: 2.3, dx: '18px', dy: '-9px', delay: '45ms' },
-  { x: 216, y: 21, r: 2.0, dx: '5px', dy: '-16px', delay: '85ms' },
-  { x: 244, y: 44, r: 2.7, dx: '15px', dy: '-4px', delay: '35ms' },
-  { x: 92, y: 27, r: 2.4, dx: '-12px', dy: '-13px', delay: '65ms' },
-  { x: 106, y: 22, r: 1.8, dx: '-6px', dy: '-15px', delay: '110ms' }
-] as const
 </script>
 
 <template>
   <div
     data-testid="timer-hold-progress"
-    class="relative z-10 mt-3 flex w-[284px] max-w-full flex-col items-center select-none sm:w-[316px]"
+    class="relative z-10 mt-2 flex w-[300px] max-w-full flex-col items-center select-none sm:w-[336px]"
   >
-    <div class="relative w-full" style="aspect-ratio: 320 / 98">
-      <svg
-        viewBox="0 0 320 98"
-        class="h-full w-full overflow-visible"
+    <div class="relative w-full" style="aspect-ratio: 320 / 88">
+      <!-- Real-Time Anime Beam-Clash Canvas -->
+      <canvas
+        ref="canvasRef"
+        data-testid="timer-beam-clash-canvas"
         aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="cb-charge-shell-light" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="rgba(255, 255, 255, 0.9)" />
-            <stop offset="55%" stop-color="rgba(241, 245, 249, 0.74)" />
-            <stop offset="100%" stop-color="rgba(226, 232, 240, 0.8)" />
-          </linearGradient>
-          <linearGradient id="cb-charge-shell-dark" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="rgba(51, 65, 85, 0.7)" />
-            <stop offset="55%" stop-color="rgba(30, 41, 59, 0.78)" />
-            <stop offset="100%" stop-color="rgba(15, 23, 42, 0.84)" />
-          </linearGradient>
+        class="pointer-events-none h-full w-full"
+      />
 
-          <linearGradient id="cb-charge-trail" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="rgba(16, 185, 129, 0.16)" />
-            <stop offset="65%" stop-color="rgba(52, 211, 153, 0.48)" />
-            <stop offset="100%" stop-color="rgba(16, 185, 129, 0.78)" />
-          </linearGradient>
-
-          <linearGradient id="cb-charge-emerald" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#34D399" />
-            <stop offset="48%" stop-color="#10B981" />
-            <stop offset="100%" stop-color="#059669" />
-          </linearGradient>
-
-          <clipPath id="cb-charge-capsule-clip">
-            <path :d="capsuleGeom.path" />
-          </clipPath>
-
-          <filter id="cb-charge-soft-shadow" x="-16%" y="-24%" width="132%" height="156%">
-            <feDropShadow
-              dx="0"
-              dy="4"
-              stdDeviation="5"
-              :flood-color="
-                state === 'ready'
-                  ? 'rgba(16, 185, 129, 0.42)'
-                  : state === 'running'
-                    ? 'rgba(59, 130, 246, 0.24)'
-                    : isDark
-                      ? 'rgba(0, 0, 0, 0.48)'
-                      : 'rgba(15, 23, 42, 0.14)'
-              "
-            />
-          </filter>
-        </defs>
-
-        <!-- Alive Breathing Outer Emerald Aura Ring while holding -->
-        <path
-          v-if="state === 'ready' && readyPhase === 'pill'"
-          :d="capsuleGeom.path"
-          fill="none"
-          stroke="rgba(16, 185, 129, 0.42)"
-          stroke-width="2.2"
-          class="cb-ready-halo-pulse"
-        />
-
-        <!-- Outer Frosted Cushion Halo -->
-        <path
-          :d="capsuleGeom.path"
-          fill="none"
-          :stroke="
-            state === 'ready'
-              ? 'rgba(16, 185, 129, 0.28)'
-              : state === 'running'
-                ? 'rgba(59, 130, 246, 0.18)'
-                : isDark
-                  ? 'rgba(255, 255, 255, 0.08)'
-                  : 'rgba(148, 163, 184, 0.22)'
-          "
-          stroke-width="6.5"
-          stroke-linejoin="round"
-        />
-
-        <!-- Main Elastic Capsule Body -->
-        <path
-          :d="capsuleGeom.path"
-          :fill="isDark ? 'url(#cb-charge-shell-dark)' : 'url(#cb-charge-shell-light)'"
-          :stroke="
-            state === 'running'
-              ? 'var(--accent)'
-              : isDark
-                ? 'rgba(255, 255, 255, 0.2)'
-                : 'rgba(255, 255, 255, 0.95)'
-          "
-          :stroke-width="state === 'running' ? '1.5' : '1.35'"
-          filter="url(#cb-charge-soft-shadow)"
-        />
-
-        <!-- Clipped Interior: Rapid Emerald Sweep + Mini Cube + Full Emerald Pill Fill -->
-        <g clip-path="url(#cb-charge-capsule-clip)">
-          <rect
-            v-if="state === 'ready' && readyPhase === 'surge'"
-            :x="capsuleGeom.left"
-            :y="CY - 40"
-            :width="Math.max(0, capsuleGeom.bulgeX - capsuleGeom.left + 14)"
-            height="80"
-            fill="url(#cb-charge-trail)"
-          />
-
-          <g
-            v-if="showTravelingBadge"
-            :transform="`translate(${capsuleGeom.bulgeX.toFixed(1)}, ${CY})`"
-          >
-            <rect
-              x="-14"
-              y="-15"
-              width="28"
-              height="30"
-              rx="7"
-              :fill="isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.95)'"
-              stroke="rgba(16, 185, 129, 0.72)"
-              stroke-width="1.25"
-            />
-            <rect x="-8.5" y="-9.5" width="4.8" height="4.8" rx="1" fill="#F8FAFC" stroke="rgba(15,23,42,0.22)" stroke-width="0.4" />
-            <rect x="-2.4" y="-9.5" width="4.8" height="4.8" rx="1" fill="#FACC15" />
-            <rect x="3.7" y="-9.5" width="4.8" height="4.8" rx="1" fill="#22C55E" />
-            <rect x="-8.5" y="-3.4" width="4.8" height="4.8" rx="1" fill="#2563EB" />
-            <rect x="-2.4" y="-3.4" width="4.8" height="4.8" rx="1" fill="#EF4444" />
-            <rect x="3.7" y="-3.4" width="4.8" height="4.8" rx="1" fill="#F97316" />
-            <rect x="-8.5" y="2.7" width="4.8" height="4.8" rx="1" fill="#22C55E" />
-            <rect x="-2.4" y="2.7" width="4.8" height="4.8" rx="1" fill="#F8FAFC" stroke="rgba(15,23,42,0.22)" stroke-width="0.4" />
-            <rect x="3.7" y="2.7" width="4.8" height="4.8" rx="1" fill="#2563EB" />
-          </g>
-
-          <!-- Lush Emerald Armed Fill -->
-          <path
-            v-if="animFill > 0.01"
-            :d="capsuleGeom.path"
-            fill="url(#cb-charge-emerald)"
-            :opacity="(readyPhase === 'surge' ? animFill * 0.45 : animFill).toFixed(3)"
-          />
-
-          <!-- Top Specular Gloss Highlight -->
-          <path
-            :d="`M ${(capsuleGeom.left + 20).toFixed(1)} ${(CY - capsuleGeom.halfH + 4).toFixed(1)} L ${(capsuleGeom.right - 20).toFixed(1)} ${(CY - capsuleGeom.halfH + 4).toFixed(1)}`"
-            stroke="rgba(255, 255, 255, 0.38)"
-            stroke-width="1.4"
-            stroke-linecap="round"
-          />
-        </g>
-
-        <!-- Dashed Inner Resting Border (Idle) -->
-        <rect
-          v-if="state === 'idle'"
-          :x="capsuleGeom.dLeft"
-          :y="CY - capsuleGeom.dH"
-          :width="Math.max(16, capsuleGeom.dRight - capsuleGeom.dLeft)"
-          :height="capsuleGeom.dH * 2"
-          :rx="capsuleGeom.dH"
-          fill="none"
-          :stroke="isDark ? 'rgba(148, 163, 184, 0.32)' : 'rgba(100, 116, 139, 0.32)'"
-          stroke-width="1.25"
-          stroke-dasharray="4 3.5"
-        />
-
-        <!-- Delicate Floating Micro-Bubbles on Ready Pill Pop -->
-        <g v-if="showBubbles">
-          <circle
-            v-for="(b, idx) in BUBBLES"
-            :key="idx"
-            :cx="b.x"
-            :cy="b.y"
-            :r="b.r"
-            class="cb-charge-bubble"
-            :style="{
-              '--bx': b.dx,
-              '--by': b.dy,
-              animationDelay: b.delay
-            }"
-            fill="rgba(52, 211, 153, 0.58)"
-            stroke="rgba(255, 255, 255, 0.85)"
-            stroke-width="0.9"
-          />
-        </g>
-      </svg>
-
-      <!-- Centered Interactive Capsule Copy Overlay -->
+      <!-- Skewed Anime Callout Label (Echoes "押せッ!!" / "完全撃破!!" beside the clash!) -->
       <div
-        class="pointer-events-none absolute inset-x-0 flex items-center justify-center"
-        :style="{ top: `${((CY - 16) / 98) * 100}%`, height: `${(32 / 98) * 100}%` }"
+        class="pointer-events-none absolute top-[6%] left-[6%] -skew-x-12 text-[11px] font-black tracking-wide transition-all duration-150"
+        :style="{
+          color: isOverdrive ? '#FEF08A' : isDark ? '#BAE6FD' : '#0F172A',
+          textShadow: isOverdrive
+            ? '0 1px 0 #1E1B4B, 0 0 10px rgba(56, 189, 248, 0.95)'
+            : isDark
+              ? '0 1px 3px rgba(0, 0, 0, 0.78), 0 0 8px rgba(56, 189, 248, 0.5)'
+              : '0 1px 0 rgba(255, 255, 255, 0.85), 0 0 8px rgba(56, 189, 248, 0.4)'
+        }"
       >
-        <!-- Armed Ready Pill Label -->
-        <div
-          v-if="state === 'ready'"
-          class="inline-flex items-center gap-1.5 text-[12.5px] font-bold tracking-wide transition-transform duration-150"
-          :style="
-            readyPhase === 'pill'
-              ? { color: '#ffffff', textShadow: '0 1px 2px rgba(0,0,0,0.22)' }
-              : { color: '#059669', textShadow: isDark ? '0 1px 4px rgba(0,0,0,0.45)' : '0 1px 4px rgba(255,255,255,0.85)' }
-          "
-        >
-          <Check class="h-4 w-4 stroke-[3]" />
-          <span>{{ isEn ? 'Release to Start!' : '松手开始计时' }}</span>
-        </div>
+        {{ statusCallout }}
+      </div>
 
-        <!-- Running Live Status -->
-        <div
-          v-else-if="state === 'running'"
-          class="inline-flex items-center gap-2 text-[11.5px] font-semibold"
-          style="color: var(--accent)"
-        >
-          <span class="cb-live-dot h-2 w-2 rounded-full" style="background: var(--accent)" />
-          <span>{{ isEn ? 'Timing · Tap to stop' : '计时中 · 轻触任意处停表' }}</span>
-        </div>
-
-        <!-- Idle Resting Prompt -->
-        <div
-          v-else
-          class="inline-flex items-center gap-1.5 text-[11.5px] font-semibold"
-          style="color: var(--text-secondary)"
-        >
-          <Timer class="h-3.5 w-3.5 opacity-75" />
-          <span>{{ hintText || (isEn ? 'Hold to ready, release to start' : '按住准备，松手开始计时') }}</span>
-        </div>
+      <!-- Floating Skewed Dark-Violet Percentage / MAX Badge Tracking the Clash Point -->
+      <div
+        class="pointer-events-none absolute top-[11%] -translate-x-1/2 -skew-x-12 rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-extrabold tracking-wide tabular-nums shadow-lg transition-colors duration-150"
+        :style="{
+          left: `${badgeLeftPct.toFixed(1)}%`,
+          background: isOverdrive ? 'rgba(15, 23, 42, 0.92)' : 'rgba(30, 18, 56, 0.9)',
+          borderColor: isOverdrive ? 'rgba(253, 224, 71, 0.85)' : 'rgba(232, 121, 249, 0.78)',
+          color: isOverdrive ? '#FEF08A' : '#FFFFFF',
+          boxShadow: isOverdrive
+            ? '0 0 12px rgba(250, 204, 21, 0.55)'
+            : '0 0 10px rgba(232, 121, 249, 0.45)'
+        }"
+      >
+        {{ badgeText }}
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-@keyframes cb-charge-bubble-pop {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 4px, 0) scale(0.35);
-  }
-  30% {
-    opacity: 0.95;
-    transform: translate3d(calc(var(--bx) * 0.45), calc(var(--by) * 0.45), 0) scale(1.08);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--bx), var(--by), 0) scale(0.55);
-  }
-}
-
-@keyframes cb-ready-halo-breathe {
-  0% {
-    opacity: 0.65;
-    transform: scale(1);
-  }
-  70% {
-    opacity: 0;
-    transform: scale(1.13, 1.38);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.13, 1.38);
-  }
-}
-
-@keyframes cb-live-dot-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.42;
-    transform: scale(0.76);
-  }
-}
-
-.cb-charge-bubble {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: cb-charge-bubble-pop 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.cb-ready-halo-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: cb-ready-halo-breathe 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-.cb-live-dot {
-  animation: cb-live-dot-pulse 1.05s ease-in-out infinite;
-}
-</style>
