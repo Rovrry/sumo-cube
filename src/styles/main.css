@@ -977,6 +977,7 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
+  pointer-events: none;
   transition:
     grid-template-rows 190ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 150ms ease;
@@ -985,6 +986,7 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
 .cb-accordion-grid[data-open='true'] {
   grid-template-rows: 1fr;
   opacity: 1;
+  pointer-events: auto;
 }
 
 .cb-accordion-inner {

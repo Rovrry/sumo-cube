@@ -126,11 +126,18 @@ function paintOptions(
 
   const walk = (el: Element) => {
     if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight')) return
+    if (el.getAttribute('data-open') === 'false') return
     const st = getComputedStyle(el)
     if (st.display === 'none' || st.visibility === 'hidden') return
+    if (parseFloat(st.opacity) <= 0.01) return
     const r = el.getBoundingClientRect()
     const x = r.left - o.left
     const y = r.top - o.top
+
+    // Skip collapsed overflow-clipping containers (e.g. CSS `grid-template-rows: 0fr` accordions)
+    // completely so their zero-height hidden children never leak into the WebGL2 refraction texture.
+    const clipsOverflow = st.overflowX !== 'visible' || st.overflowY !== 'visible'
+    if (el !== root && clipsOverflow && (r.width < 1 || r.height < 1)) return
 
     // Skip subtrees completely outside the clipped viewport slice (crucial for 60fps on 41–57 card grids)
     if (el !== root && (y + r.height < clipYMin || y > clipYMax)) return
@@ -1147,7 +1154,20 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
 
   syncFn = sync
   invalidateLayoutFn = () => {
+    refreshRootRect()
     snapshotDirty = true
+    if (active) {
+      const fresh = measure()
+      if (!fresh) {
+        target = null
+        if (!pressed) stop()
+      } else {
+        target = fresh
+        if (!pressed) place(fresh)
+        view.dirty = true
+        engine.wake()
+      }
+    }
   }
   sync(false)
 
@@ -1536,10 +1556,42 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     }
   }
 
+  const syncAfterLayoutChange = () => {
+    refreshRootRect()
+    snapshotDirty = true
+    syncOrientation()
+    if (!active) {
+      sync(false)
+      return
+    }
+    const fresh = measure()
+    if (!fresh) {
+      target = null
+      if (!pressed) stop()
+    } else {
+      target = fresh
+      if (!pressed) place(fresh)
+      view.dirty = true
+      engine.wake()
+    }
+  }
+
+  const onTransitionEnd = (e: TransitionEvent) => {
+    if (
+      e.propertyName === 'grid-template-rows' ||
+      e.propertyName === 'height' ||
+      e.propertyName === 'max-height' ||
+      e.propertyName === 'opacity'
+    ) {
+      syncAfterLayoutChange()
+    }
+  }
+
   root.addEventListener('pointerdown', onDown)
   root.addEventListener('keydown', onKey, { capture: true })
   root.addEventListener('dragstart', onDragStart)
   root.addEventListener('contextmenu', onContextMenu)
+  root.addEventListener('transitionend', onTransitionEnd)
   document.addEventListener('visibilitychange', onVisibilityOrBlur)
   window.addEventListener('blur', onVisibilityOrBlur)
   window.addEventListener('sumo:app-resume', onAppResume)
@@ -1563,10 +1615,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   const ro =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
-          refreshRootRect()
-          snapshotDirty = true
-          syncOrientation()
-          if (!active) sync(false)
+          syncAfterLayoutChange()
         })
       : null
   ro?.observe(root)
@@ -1583,6 +1632,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     root.removeEventListener('keydown', onKey, { capture: true })
     root.removeEventListener('dragstart', onDragStart)
     root.removeEventListener('contextmenu', onContextMenu)
+    root.removeEventListener('transitionend', onTransitionEnd)
     document.removeEventListener('visibilitychange', onVisibilityOrBlur)
     window.removeEventListener('blur', onVisibilityOrBlur)
     window.removeEventListener('sumo:app-resume', onAppResume)

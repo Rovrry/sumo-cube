@@ -185,6 +185,16 @@ const activeSidebarModuleKey = computed<string | null>(() => {
   return `${modeStore.currentMode}:${library.selectedModuleId}`
 })
 
+const sidebarModulesLayoutKey = computed(() => {
+  const openFolders = Object.entries(expandedFolders.value)
+    .filter(([, open]) => open)
+    .map(([name]) => name)
+    .sort()
+    .join(',')
+  const modSig = library.modules.map((m) => m.id).join(',')
+  return `${modeStore.currentMode}|${openFolders}|${modSig}`
+})
+
 const activeSidebarSetKey = computed<string | null>(() => {
   if (route.path !== '/' || library.selectedSetId == null) return null
   return `${library.selectedModuleId ?? 'none'}:${library.selectedSetId}`
@@ -551,12 +561,18 @@ function toggleThemeMode(event?: MouseEvent) {
             class="space-y-0.5"
             style="--cb-segmented-inactive-color: var(--text-primary)"
           >
-            <GlassLens :value="activeSidebarModuleKey" orientation="vertical" :disabled="!glassLensEnabled" />
+            <GlassLens
+              :value="activeSidebarModuleKey"
+              :layout-key="sidebarModulesLayoutKey"
+              orientation="vertical"
+              :disabled="!glassLensEnabled"
+            />
             <template v-for="entry in sidebarEntries" :key="entry.kind === 'folder' ? `folder-${entry.name}` : `mod-${entry.module.id}`">
               <!-- Collapsible Folder (macOS Clean Disclosure Group) -->
               <div v-if="entry.kind === 'folder'" data-testid="sidebar-folder" class="py-0.5">
                 <button
                   type="button"
+                  data-glass-no-drag=""
                   class="cb-sidebar-row cb-drawer-item flex w-full items-center justify-between px-2 py-1.5 text-left"
                   :style="drawerItemStyle(drawerLayerTiming.sysRowMap.get(`folder-${entry.name}`) ?? 1)"
                   @click="toggleFolder(entry.name)"
