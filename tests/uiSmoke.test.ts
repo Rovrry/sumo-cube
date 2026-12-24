@@ -618,9 +618,14 @@ describe('UI component smoke tests', () => {
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"] select').exists()).toBe(false)
     await settingsWrapper.find('button[data-testid="ai-protocol-select"]').trigger('click')
     expect(settingsWrapper.find('[data-testid="ai-protocol-menu"]').exists()).toBe(true)
+    // Under DeepSeek preset, local Ollama option is hidden
+    expect(settingsWrapper.find('[data-testid="ai-protocol-option-ollama"]').exists()).toBe(false)
     await settingsWrapper.find('button[data-testid="ai-protocol-option-anthropic"]').trigger('click')
     expect(settingsWrapper.find('[data-testid="ai-protocol-menu"]').exists()).toBe(false)
     expect(settingsWrapper.find('button[data-testid="ai-protocol-select"]').text()).toContain('Claude Anthropic')
+    // Thinking Depth bar uses GlassLens liquid glass host
+    expect(settingsWrapper.find('[data-testid="ai-thinking-group"][data-glass-host]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="ai-thinking-group"] [data-glass-lens-canvas]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="mascot-visible-toggle"]').exists()).toBe(true)

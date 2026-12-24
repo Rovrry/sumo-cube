@@ -12,6 +12,7 @@ import {
   Trash2,
   XCircle
 } from 'lucide-vue-next'
+import GlassLens from '@/components/common/GlassLens.vue'
 import {
   AI_MODEL_PRESETS,
   AI_THINKING_DEPTH_OPTIONS,
@@ -82,8 +83,16 @@ const PROTOCOL_OPTIONS: ReadonlyArray<{
   }
 ]
 
+const availableProtocolOptions = computed(() =>
+  presetId.value === 'deepseek'
+    ? PROTOCOL_OPTIONS.filter((item) => item.id !== 'ollama')
+    : PROTOCOL_OPTIONS
+)
+
 const activeProtocolOption = computed(
-  () => PROTOCOL_OPTIONS.find((item) => item.id === protocol.value) ?? PROTOCOL_OPTIONS[0]
+  () =>
+    availableProtocolOptions.value.find((item) => item.id === protocol.value) ??
+    availableProtocolOptions.value[0]
 )
 
 function selectProtocol(next: AiApiProtocol) {
@@ -115,7 +124,7 @@ function syncFromStore() {
   const c = smartStore.aiConfig
   enabled.value = c.enabled
   presetId.value = c.presetId
-  protocol.value = c.protocol
+  protocol.value = c.presetId === 'deepseek' && c.protocol === 'ollama' ? 'openai-compat' : c.protocol
   baseUrl.value = c.baseUrl
   model.value = c.model
   thinkingDepth.value = c.thinkingDepth || 'off'
@@ -320,7 +329,7 @@ async function handleTestConnection() {
           class="mt-1 flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-md"
         >
           <button
-            v-for="opt in PROTOCOL_OPTIONS"
+            v-for="opt in availableProtocolOptions"
             :key="opt.id"
             type="button"
             role="option"
@@ -484,21 +493,38 @@ async function handleTestConnection() {
           }}
         </span>
       </div>
-      <div class="grid grid-cols-4 gap-1">
+      <div
+        role="radiogroup"
+        aria-orientation="horizontal"
+        :aria-label="isEn ? 'Thinking Depth' : '模型思考深度'"
+        data-glass-host=""
+        data-testid="ai-thinking-group"
+        class="relative grid grid-cols-4 gap-1 rounded-xl border p-1"
+        style="background: var(--bg-canvas); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
+      >
+        <GlassLens :value="thinkingDepth" orientation="horizontal" :drag-select="true" />
         <button
           v-for="opt in AI_THINKING_DEPTH_OPTIONS"
           :key="opt.id"
           type="button"
+          role="radio"
+          :aria-checked="thinkingDepth === opt.id"
           :data-testid="`ai-thinking-${opt.id}`"
-          class="h-7 rounded-lg border text-[11px] font-medium transition-colors"
-          :class="
-            thinkingDepth === opt.id
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
-          "
+          class="relative h-7 cursor-pointer select-none rounded-lg text-[11px] font-medium transition-colors"
+          :style="{
+            color: thinkingDepth === opt.id ? 'var(--accent)' : 'var(--text-secondary)',
+            fontWeight: thinkingDepth === opt.id ? 600 : 500
+          }"
           @click="thinkingDepth = opt.id"
         >
-          {{ isEn ? opt.labelEn : opt.label }}
+          <span
+            v-if="thinkingDepth === opt.id"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+            style="background: var(--accent-soft)"
+          />
+          <span class="relative z-20 truncate">{{ isEn ? opt.labelEn : opt.label }}</span>
         </button>
       </div>
     </div>
