@@ -184,70 +184,72 @@ onMounted(() => {
     :class="isNarrowPhone ? 'gap-1.5 px-3 pb-2' : 'gap-2 px-3.5 pb-2.5'"
     style="border-color: var(--border-subtle)"
   >
-    <!-- Row 1: Brand + 2x2/3x3/4x4 Liquid Glass Switcher + Quick Actions -->
+    <!-- Row 1: Brand + 2x2/3x3/4x4 Liquid Glass Switcher (grouped left) + Quick Actions (right) -->
     <div class="flex items-center justify-between" :class="isNarrowPhone ? 'gap-2' : 'gap-2.5'">
-      <button
-        type="button"
-        data-testid="mobile-brand-about-btn"
-        class="flex min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-xl transition-transform active:scale-95"
-        :aria-label="isEn ? 'About SuMo' : '关于素魔'"
-        @click="ui.openAbout()"
-      >
-        <img
-          :src="appIconUrl"
-          :alt="isEn ? 'SuMo' : '素魔'"
-          class="shrink-0 border object-cover shadow-sm"
-          :class="isNarrowPhone ? 'h-10 w-10 rounded-[12px]' : 'h-9 w-9 rounded-xl'"
-          style="background: #ffffff; border-color: var(--border-subtle)"
-        />
-        <span
-          v-if="!isNarrowPhone"
-          class="truncate text-sm font-bold tracking-tight"
-          style="color: var(--text-primary)"
-        >
-          {{ isEn ? 'SuMo' : '素魔' }}
-        </span>
-      </button>
-
-      <!-- Cube Mode Liquid Glass Segmented Pill -->
-      <div
-        role="radiogroup"
-        aria-orientation="horizontal"
-        :aria-label="isEn ? 'Cube Mode' : '魔方阶数'"
-        data-glass-host=""
-        class="cb-segmented inline-flex shrink-0 items-center gap-0.5 rounded-xl p-0.5"
-        style="--cb-segmented-inactive-color: var(--text-secondary)"
-      >
-        <GlassLens
-          :value="modeStore.currentMode"
-          orientation="horizontal"
-          :drag-select="true"
-          :disabled="glassDisabled"
-        />
+      <div class="flex min-w-0 items-center" :class="isNarrowPhone ? 'gap-2' : 'gap-2.5'">
         <button
-          v-for="mode in ALL_MODES"
-          :key="mode"
           type="button"
-          role="radio"
-          :aria-checked="modeStore.currentMode === mode"
-          :data-testid="`mobile-cube-mode-${mode}`"
-          class="relative cursor-pointer select-none rounded-lg font-semibold transition-colors"
-          :class="isNarrowPhone ? 'min-h-[32px] px-2.5 text-[12px]' : 'min-h-[32px] px-3 text-xs'"
-          :style="
-            modeStore.currentMode === mode
-              ? { color: 'var(--accent)', fontWeight: 700 }
-              : { color: 'var(--text-secondary)' }
-          "
-          @click="switchMode(mode)"
+          data-testid="mobile-brand-about-btn"
+          class="flex min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-xl transition-transform active:scale-95"
+          :aria-label="isEn ? 'About SuMo' : '关于素魔'"
+          @click="ui.openAbout()"
         >
-          <span
-            v-if="modeStore.currentMode === mode"
-            aria-hidden="true"
-            data-glass-highlight=""
-            class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-lg"
+          <img
+            :src="appIconUrl"
+            :alt="isEn ? 'SuMo' : '素魔'"
+            class="shrink-0 border object-cover shadow-sm"
+            :class="isNarrowPhone ? 'h-10 w-10 rounded-[12px]' : 'h-9 w-9 rounded-xl'"
+            style="background: #ffffff; border-color: var(--border-subtle)"
           />
-          <span class="relative z-20">{{ MODE_SHORT_LABELS[mode] }}</span>
+          <span
+            v-if="!isNarrowPhone"
+            class="truncate text-sm font-bold tracking-tight"
+            style="color: var(--text-primary)"
+          >
+            {{ isEn ? 'SuMo' : '素魔' }}
+          </span>
         </button>
+
+        <!-- Cube Mode Liquid Glass Segmented Pill -->
+        <div
+          role="radiogroup"
+          aria-orientation="horizontal"
+          :aria-label="isEn ? 'Cube Mode' : '魔方阶数'"
+          data-glass-host=""
+          class="cb-segmented inline-flex shrink-0 items-center gap-0.5 rounded-xl p-0.5"
+          style="--cb-segmented-inactive-color: var(--text-secondary)"
+        >
+          <GlassLens
+            :value="modeStore.currentMode"
+            orientation="horizontal"
+            :drag-select="true"
+            :disabled="glassDisabled"
+          />
+          <button
+            v-for="mode in ALL_MODES"
+            :key="mode"
+            type="button"
+            role="radio"
+            :aria-checked="modeStore.currentMode === mode"
+            :data-testid="`mobile-cube-mode-${mode}`"
+            class="relative cursor-pointer select-none rounded-lg font-semibold transition-colors"
+            :class="isNarrowPhone ? 'min-h-[32px] px-2.5 text-[12px]' : 'min-h-[32px] px-3 text-xs'"
+            :style="
+              modeStore.currentMode === mode
+                ? { color: 'var(--accent)', fontWeight: 700 }
+                : { color: 'var(--text-secondary)' }
+            "
+            @click="switchMode(mode)"
+          >
+            <span
+              v-if="modeStore.currentMode === mode"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-lg"
+            />
+            <span class="relative z-20">{{ MODE_SHORT_LABELS[mode] }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- Right Utility Actions -->
