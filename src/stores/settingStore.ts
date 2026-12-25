@@ -221,9 +221,7 @@ export const useSettingStore = defineStore('setting', () => {
   const caseCardScale = ref<CaseCardScale>(readStored(CASE_CARD_SCALE_KEY, VALID_CASE_CARD_SCALES, 'comfortable'))
   const detailPaneWidth = ref<number>(readStoredWidth())
   const detailExpanded = ref<boolean>(false)
-  const sidebarCollapsed = ref<boolean>(
-    typeof localStorage !== 'undefined' ? localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true' : false
-  )
+  const sidebarCollapsed = ref<boolean>(false)
   const cube3dSpeed = ref<number>(readStoredNumber(CUBE3D_SPEED_KEY, 0.25, 2.5, 1.0))
   const cube3dZoom = ref<number>(readStoredNumber(CUBE3D_ZOOM_KEY, 0.6, 1.8, 1.0))
   const cube3dStageSize = ref<Cube3dStageSize>(readStored(CUBE3D_STAGE_KEY, VALID_STAGES, 'md'))

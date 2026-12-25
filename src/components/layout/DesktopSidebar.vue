@@ -464,13 +464,14 @@ function toggleThemeMode(event?: MouseEvent) {
         />
 
         <button
+          v-if="mobileDrawer"
           type="button"
           data-testid="sidebar-collapse-btn"
-          :aria-label="mobileDrawer ? (isEn ? 'Close Menu' : '关闭菜单') : isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
-          :title="mobileDrawer ? (isEn ? 'Close Menu' : '关闭菜单') : isEn ? 'Hide Sidebar (Ctrl+\\)' : '收起侧边栏 (Ctrl+\\)'"
+          :aria-label="isEn ? 'Close Menu' : '关闭菜单'"
+          :title="isEn ? 'Close Menu' : '关闭菜单'"
           class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           style="color: var(--text-secondary)"
-          @click="mobileDrawer ? ui.closeMobileDrawer() : settings.toggleSidebarCollapsed(true)"
+          @click="ui.closeMobileDrawer()"
         >
           <PanelLeftClose class="h-3.5 w-3.5" />
         </button>
