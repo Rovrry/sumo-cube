@@ -941,9 +941,20 @@ describe('UI component smoke tests', () => {
     await pad.trigger('pointerdown', { button: 0 })
     expect(pad.attributes('data-state')).toBe('idle')
     await flushPromises()
-    const rows = wrapper.findAll('[data-testid="timer-solve-row"]')
+    // Solve history is collapsed behind an independent trigger button and opens as a secondary modal on click
+    expect(document.body.querySelector('[data-testid="timer-history-modal"]')).toBeNull()
+    const historyBtn = wrapper.find('button[data-testid="timer-history-open-btn"]')
+    expect(historyBtn.exists()).toBe(true)
+    await historyBtn.trigger('click')
+    await flushPromises()
+    const historyModal = document.body.querySelector('[data-testid="timer-history-modal"]')
+    expect(historyModal).not.toBeNull()
+    const rows = historyModal?.querySelectorAll('[data-testid="timer-solve-row"]') ?? []
     expect(rows.length).toBeGreaterThanOrEqual(1)
-    expect(rows[0].text()).toMatch(/\d{4}-\d{2}-\d{2}/)
+    expect(rows[0]?.textContent ?? '').toMatch(/\d{4}-\d{2}-\d{2}/)
+    ;(historyModal?.querySelector('[data-testid="timer-history-close-btn"]') as HTMLButtonElement | null)?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="timer-history-modal"]')).toBeNull()
     // First solve sets a new PB and triggers inline PB badge + global record celebration banner
     expect(wrapper.find('[data-testid="timer-pb-badge"]').exists()).toBe(true)
     expect(useCelebrationStore().activeCelebration?.source).toBe('timer')

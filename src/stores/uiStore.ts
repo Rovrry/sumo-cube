@@ -26,6 +26,7 @@ export const useUiStore = defineStore('ui', () => {
   const toasts = ref<ToastItem[]>([])
   const searchOpen = ref(false)
   const aboutOpen = ref(false)
+  const timerHistoryOpen = ref(false)
   const mobileDrawerOpen = ref(false)
   const mobileDetailOpen = ref(false)
   const mobileDetailOriginRect = ref<OriginCardRect | null>(null)
@@ -36,6 +37,14 @@ export const useUiStore = defineStore('ui', () => {
 
   function closeAbout() {
     aboutOpen.value = false
+  }
+
+  function openTimerHistory() {
+    timerHistoryOpen.value = true
+  }
+
+  function closeTimerHistory() {
+    timerHistoryOpen.value = false
   }
 
   function openMobileDrawer() {
@@ -108,6 +117,9 @@ export const useUiStore = defineStore('ui', () => {
     aboutOpen,
     openAbout,
     closeAbout,
+    timerHistoryOpen,
+    openTimerHistory,
+    closeTimerHistory,
     confirmState,
     mobileDrawerOpen,
     mobileDetailOpen,
