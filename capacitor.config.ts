@@ -10,6 +10,11 @@ const config: CapacitorConfig = {
   android: {
     backgroundColor: '#121214',
     allowMixedContent: false
+  },
+  plugins: {
+    App: {
+      disableBackButtonHandler: true
+    }
   }
 }
 
