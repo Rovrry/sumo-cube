@@ -4,9 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   BarChart3,
   Calendar,
-  Check,
   ChevronDown,
-  Copy,
   Cpu,
   Film,
   Keyboard,
@@ -62,7 +60,6 @@ const { isAndroidTouchMode, isNarrowPhone } = useViewportLayout()
 const activeTimerTab = ref<'timer' | 'stats'>('timer')
 const activeMode = ref<CubeMode>(modeStore.currentMode)
 const scramble = ref<string>(generateScramble(activeMode.value))
-const copiedScramble = ref(false)
 const solves = ref<SolveRecord[]>([])
 const allModeSolves = ref<SolveRecord[]>([])
 const nowDate = ref<Date>(new Date())
@@ -211,19 +208,6 @@ async function loadSolves() {
 
 function refreshScramble() {
   scramble.value = generateScramble(activeMode.value)
-}
-
-async function copyScramble() {
-  try {
-    await navigator.clipboard.writeText(scramble.value)
-    copiedScramble.value = true
-    ui.notify('打乱公式已复制到剪贴板', 'success', 1500)
-    setTimeout(() => {
-      copiedScramble.value = false
-    }, 1500)
-  } catch {
-    ui.notify('请手动选中打乱公式复制', 'warning')
-  }
 }
 
 function stopRaf() {
@@ -592,6 +576,9 @@ async function clearAllSolves() {
 
 function switchTimerMode(mode: CubeMode) {
   if (timerState.value === 'running') return
+  if (isAndroidTouchMode.value) {
+    void triggerMobileHaptic('light')
+  }
   activeMode.value = mode
   modeStore.setMode(mode)
   elapsedMs.value = 0
@@ -793,7 +780,8 @@ onBeforeUnmount(() => {
                 role="radio"
                 :aria-checked="activeTimerTab === 'timer'"
                 data-testid="timer-tab-timer"
-                class="relative inline-flex cursor-pointer select-none items-center gap-1 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                class="relative inline-flex cursor-pointer select-none items-center gap-1 rounded-[7px] px-2.5 text-xs font-medium transition-colors"
+                :class="isNarrowPhone ? 'min-h-[32px] py-1.5' : 'py-1'"
                 :style="activeTimerTab === 'timer' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
                 @click="activeTimerTab = 'timer'"
               >
@@ -811,7 +799,8 @@ onBeforeUnmount(() => {
                 role="radio"
                 :aria-checked="activeTimerTab === 'stats'"
                 data-testid="timer-tab-stats"
-                class="relative inline-flex cursor-pointer select-none items-center gap-1 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+                class="relative inline-flex cursor-pointer select-none items-center gap-1 rounded-[7px] px-2.5 text-xs font-medium transition-colors"
+                :class="isNarrowPhone ? 'min-h-[32px] py-1.5' : 'py-1'"
                 :style="activeTimerTab === 'stats' ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
                 @click="activeTimerTab = 'stats'"
               >
@@ -847,8 +836,9 @@ onBeforeUnmount(() => {
                 type="button"
                 role="radio"
                 :aria-checked="activeMode === m"
-                class="relative cursor-pointer select-none rounded-[7px] py-1 text-xs font-medium transition-colors"
-                :class="isNarrowPhone ? 'px-2.5' : 'px-3'"
+                :data-testid="`timer-mode-${m}`"
+                class="relative cursor-pointer select-none rounded-[7px] text-xs font-medium transition-colors"
+                :class="isNarrowPhone ? 'min-h-[32px] px-3 py-1.5' : 'px-3 py-1'"
                 :style="activeMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
                 @click="switchTimerMode(m)"
               >
@@ -881,15 +871,6 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-1.5">
               <button
                 type="button"
-                class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
-                @click="copyScramble"
-              >
-                <Check v-if="copiedScramble" class="h-3.5 w-3.5 text-emerald-500" />
-                <Copy v-else class="h-3.5 w-3.5" />
-                <span>{{ copiedScramble ? t('common.copied') : t('common.copy') }}</span>
-              </button>
-              <button
-                type="button"
                 data-testid="timer-new-scramble-btn"
                 class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
                 @click="refreshScramble"
@@ -901,7 +882,7 @@ onBeforeUnmount(() => {
           </div>
           <p
             data-testid="timer-scramble"
-            class="mt-2 select-all break-words text-center font-mono font-semibold leading-relaxed tracking-wider"
+            class="mt-2 select-none break-words text-center font-mono font-semibold leading-relaxed tracking-wider"
             :class="isNarrowPhone ? 'text-[15px]' : 'text-lg xl:text-xl'"
             style="color: var(--text-primary)"
           >

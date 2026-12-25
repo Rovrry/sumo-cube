@@ -786,6 +786,13 @@ describe('UI component smoke tests', () => {
     expect(wrapper.find('[data-testid="timer-water-tank-canvas"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="timer-date-header"]').text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
     expect(wrapper.find('[data-testid="timer-date-filter"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="timer-new-scramble-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="timer-scramble"]').classes()).not.toContain('select-all')
+    expect(wrapper.find('[data-testid="timer-mode-2x2"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="timer-mode-2x2"]').trigger('click')
+    expect(wrapper.find('[data-testid="timer-mode-2x2"]').attributes('aria-checked')).toBe('true')
+    await wrapper.find('[data-testid="timer-mode-3x3"]').trigger('click')
+    expect(wrapper.find('[data-testid="timer-mode-3x3"]').attributes('aria-checked')).toBe('true')
 
     // 0) Clicking date pill opens 3-column (Year/Month/Day only) 3D Liquid Glass Date Reel, and clicking a date does NOT leave drag stuck on hover
     await wrapper.find('[data-testid="timer-date-header"]').trigger('click')

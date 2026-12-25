@@ -519,7 +519,8 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
             type="button"
             role="radio"
             :aria-checked="modeFilter === opt.value"
-            class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
+            :data-testid="`stats-mode-${opt.value}`"
+            class="relative cursor-pointer select-none rounded-[7px] min-h-[30px] px-2.5 py-1 text-xs font-medium transition-colors"
             :style="modeFilter === opt.value ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
             @click="modeFilter = opt.value"
           >

@@ -1330,12 +1330,14 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     sourceTouchEvent?: TouchEvent
   ) => {
     const startOption = downOptionEl
+    const wasTouch = isTouchFinger
+    const inScrollableSurface = isGrid || Boolean(activeHStrip)
     let wasMoved = moved
     if (endCoords && commit) {
       const dist = isGrid
         ? Math.hypot(endCoords.x - downX, endCoords.y - downY)
         : Math.abs(vertical ? endCoords.y - downY : endCoords.x - downX)
-      if (dist >= (isTouchFinger ? 2 : 5)) {
+      if (dist >= (wasTouch ? 6 : 5)) {
         wasMoved = true
       }
       if (wasMoved) {
@@ -1371,7 +1373,22 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     clearTimeout(holdTimer)
     holdTimer = 0
     pressed = false
-    if ((wasMoved || landedOnDifferentOption || (wasTouchLocked && apart)) && commit) {
+    const fixedBarTouchTap = wasTouch && !inScrollableSurface && commit
+    if (fixedBarTouchTap) {
+      const targetEl = wasMoved || landedOnDifferentOption ? near?.el ?? null : startOption ?? near?.el ?? null
+      if (targetEl && !targetEl.querySelector('[data-glass-highlight]')) {
+        if (sourceTouchEvent?.cancelable) {
+          sourceTouchEvent.preventDefault()
+        }
+        targetEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+        targetEl.click()
+      } else if (wasMoved || landedOnDifferentOption || (wasTouchLocked && apart)) {
+        if (sourceTouchEvent?.cancelable) {
+          sourceTouchEvent.preventDefault()
+        }
+        apart = false
+      }
+    } else if ((wasMoved || landedOnDifferentOption || (wasTouchLocked && apart)) && commit) {
       // Suppress browser's delayed compatibility click on the original start button after a touch scrub
       if (sourceTouchEvent?.cancelable) {
         sourceTouchEvent.preventDefault()

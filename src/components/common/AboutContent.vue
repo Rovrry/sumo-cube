@@ -191,7 +191,7 @@ async function copyUninstallCmd() {
       >
         <code
           data-testid="uninstall-command"
-          class="select-all overflow-x-auto whitespace-nowrap font-mono text-xs"
+          class="overflow-x-auto whitespace-nowrap font-mono text-xs cb-selectable"
           :style="primaryTextStyle"
         >{{ activeUninstallCmd }}</code>
         <button

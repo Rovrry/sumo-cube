@@ -137,7 +137,7 @@ async function copyFormula(text: string) {
       </div>
 
       <p
-        class="mt-2.5 w-full select-all break-words font-mono font-semibold leading-snug tracking-wide"
+        class="mt-2.5 w-full select-none break-words font-mono font-semibold leading-snug tracking-wide"
         style="color: var(--text-primary); font-size: var(--cb-formula-font-size, 19px)"
       >
         {{ formula.formatted }}
@@ -259,7 +259,7 @@ async function copyFormula(text: string) {
           </div>
 
           <p
-            class="mt-2 select-all break-words font-mono font-semibold leading-snug tracking-wide"
+            class="mt-2 select-none break-words font-mono font-semibold leading-snug tracking-wide"
             style="color: var(--text-primary); font-size: var(--cb-formula-font-size, 19px)"
           >
             {{ formula.formatted }}
@@ -443,7 +443,7 @@ async function copyFormula(text: string) {
       </div>
       <p
         data-testid="formula-derived-text"
-        class="mt-1.5 select-all break-words font-mono text-[13.5px] font-semibold leading-snug"
+        class="mt-1.5 select-none break-words font-mono text-[13.5px] font-semibold leading-snug"
         style="color: var(--text-primary)"
       >
         {{ derivedFormulaText }}

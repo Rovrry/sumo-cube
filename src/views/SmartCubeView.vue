@@ -1716,7 +1716,7 @@ onUnmounted(() => {
               </div>
 
               <div class="w-full flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-                <span class="font-mono text-[11.5px] text-[var(--text-primary)] truncate select-all">{{ activePhoneUrl }}</span>
+                <span class="font-mono text-[11.5px] text-[var(--text-primary)] truncate">{{ activePhoneUrl }}</span>
                 <button
                   type="button"
                   class="shrink-0 text-[11px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-1"
