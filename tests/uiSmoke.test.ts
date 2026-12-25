@@ -626,6 +626,13 @@ describe('UI component smoke tests', () => {
     // Thinking Depth bar uses GlassLens liquid glass host
     expect(settingsWrapper.find('[data-testid="ai-thinking-group"][data-glass-host]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-thinking-group"] [data-glass-lens-canvas]').exists()).toBe(true)
+    // Letter move icon mapping is collapsed by default and toggles cleanly on click
+    expect(settingsWrapper.find('[data-testid="letter-map-toggle"]').exists()).toBe(true)
+    expect(settingsWrapper.find('[data-testid="letter-map-grid"]').exists()).toBe(false)
+    await settingsWrapper.find('button[data-testid="letter-map-toggle"]').trigger('click')
+    expect(settingsWrapper.find('[data-testid="letter-map-grid"]').exists()).toBe(true)
+    await settingsWrapper.find('button[data-testid="letter-map-toggle"]').trigger('click')
+    expect(settingsWrapper.find('[data-testid="letter-map-grid"]').exists()).toBe(false)
     expect(settingsWrapper.find('[data-testid="language-settings"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="mascot-visible-toggle"]').exists()).toBe(true)

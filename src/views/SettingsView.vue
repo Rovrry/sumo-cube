@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
+import { ChevronDown, Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
@@ -77,10 +77,16 @@ const SETTINGS_PANES: ReadonlyArray<{ id: SettingsPaneId; label: string; labelEn
 ]
 
 const activeLetterMode = ref<CubeMode>(modeStore.currentMode)
+const letterMapExpanded = ref(false)
 const backups = ref<BackupRecord[]>([])
 const busy = ref(false)
 
 const letters = computed(() => getModeLetters(activeLetterMode.value))
+
+function toggleLetterMapExpanded() {
+  letterMapExpanded.value = !letterMapExpanded.value
+  void nextTick(() => updateCylinderCards())
+}
 
 const TRANSITION_STYLES: ReadonlyArray<{
   id: ThemeTransitionStyle
@@ -889,74 +895,106 @@ async function handleResetLetterIcon(letter: string) {
         </div>
       </section>
 
-      <!-- Letter Move Icon Mapping -->
+      <!-- Letter Move Icon Mapping (Collapsed by Default) -->
       <section v-if="activePane === 'all' || activePane === 'notation'" class="cb-pref-group p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
-          <div
-            role="radiogroup"
-            aria-orientation="horizontal"
-            :aria-label="t('settings.letterMapTitle')"
-            data-glass-host=""
-            class="cb-segmented flex gap-0.5"
-            style="--cb-segmented-inactive-color: var(--text-muted)"
-          >
-            <GlassLens
-              :value="activeLetterMode"
-              orientation="horizontal"
-              :disabled="false"
-            />
-            <button
-              v-for="m in ALL_MODES"
-              :key="m"
-              type="button"
-              role="radio"
-              :aria-checked="activeLetterMode === m"
-              class="relative cursor-pointer select-none rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-              :style="activeLetterMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-              @click="activeLetterMode = m"
+        <button
+          type="button"
+          data-testid="letter-map-toggle"
+          :aria-expanded="letterMapExpanded"
+          class="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+          @click="toggleLetterMapExpanded"
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <h2 class="truncate text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
+            <span
+              class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums"
+              style="background: var(--bg-surface-muted); color: var(--text-muted)"
             >
-              <span
-                v-if="activeLetterMode === m"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-md"
-              />
-              <span class="relative z-20">{{ modeDisplayLabel(m) }}</span>
-            </button>
+              {{ modeDisplayLabel(activeLetterMode) }} · {{ letters.length }}
+            </span>
           </div>
-        </div>
-
-        <div class="mt-4 grid grid-cols-4 gap-2.5 sm:grid-cols-6 md:grid-cols-8">
-          <div
-            v-for="letter in letters"
-            :key="letter"
-            class="flex flex-col items-center rounded-lg border p-2 text-center"
-            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+          <span
+            class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-secondary)"
           >
-            <div class="flex h-10 w-10 items-center justify-center">
-              <img
-                v-if="settings.resolveMoveIconSrc(activeLetterMode, letter)"
-                :src="settings.resolveMoveIconSrc(activeLetterMode, letter)!"
-                :alt="letter"
-                class="h-9 w-9 object-contain"
+            <span>{{ letterMapExpanded ? (isEn ? 'Collapse' : '收起') : (isEn ? 'Expand' : '展开') }}</span>
+            <ChevronDown
+              class="h-3.5 w-3.5 transition-transform duration-200"
+              :class="letterMapExpanded ? 'rotate-180' : ''"
+            />
+          </span>
+        </button>
+
+        <div v-if="letterMapExpanded" data-testid="letter-map-content" class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs" style="color: var(--text-muted)">
+              {{ isEn ? 'Select puzzle mode to customize move notation icons' : '切换阶数以查看或替换对应字母动作图示' }}
+            </span>
+            <div
+              role="radiogroup"
+              aria-orientation="horizontal"
+              :aria-label="t('settings.letterMapTitle')"
+              data-glass-host=""
+              class="cb-segmented flex gap-0.5"
+              style="--cb-segmented-inactive-color: var(--text-muted)"
+            >
+              <GlassLens
+                :value="activeLetterMode"
+                orientation="horizontal"
+                :disabled="false"
               />
-              <span v-else class="font-mono text-xs font-bold">{{ letter }}</span>
-            </div>
-            <span class="mt-1 font-mono text-xs font-semibold">{{ letter }}</span>
-            <div class="mt-1.5 flex items-center gap-1">
-              <label class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] hover:underline" style="color: var(--accent)">
-                {{ isEn ? 'Replace' : '替换' }}
-                <input type="file" accept=".svg,.png,.jpg,.jpeg,.webp" class="hidden" @change="handleUploadLetterIcon(letter, $event)" />
-              </label>
               <button
-                v-if="settings.customLetterImages[`${activeLetterMode}_${letter}`]"
+                v-for="m in ALL_MODES"
+                :key="m"
                 type="button"
-                class="text-[10px] text-amber-600 hover:underline"
-                @click="handleResetLetterIcon(letter)"
+                role="radio"
+                :aria-checked="activeLetterMode === m"
+                class="relative cursor-pointer select-none rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                :style="activeLetterMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+                @click="activeLetterMode = m"
               >
-                {{ isEn ? 'Reset' : '还原' }}
+                <span
+                  v-if="activeLetterMode === m"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-md"
+                />
+                <span class="relative z-20">{{ modeDisplayLabel(m) }}</span>
               </button>
+            </div>
+          </div>
+
+          <div data-testid="letter-map-grid" class="mt-3.5 grid grid-cols-4 gap-2.5 sm:grid-cols-6 md:grid-cols-8">
+            <div
+              v-for="letter in letters"
+              :key="letter"
+              class="flex flex-col items-center rounded-lg border p-2 text-center"
+              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+            >
+              <div class="flex h-10 w-10 items-center justify-center">
+                <img
+                  v-if="settings.resolveMoveIconSrc(activeLetterMode, letter)"
+                  :src="settings.resolveMoveIconSrc(activeLetterMode, letter)!"
+                  :alt="letter"
+                  class="h-9 w-9 object-contain"
+                />
+                <span v-else class="font-mono text-xs font-bold">{{ letter }}</span>
+              </div>
+              <span class="mt-1 font-mono text-xs font-semibold">{{ letter }}</span>
+              <div class="mt-1.5 flex items-center gap-1">
+                <label class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] hover:underline" style="color: var(--accent)">
+                  {{ isEn ? 'Replace' : '替换' }}
+                  <input type="file" accept=".svg,.png,.jpg,.jpeg,.webp" class="hidden" @change="handleUploadLetterIcon(letter, $event)" />
+                </label>
+                <button
+                  v-if="settings.customLetterImages[`${activeLetterMode}_${letter}`]"
+                  type="button"
+                  class="text-[10px] text-amber-600 hover:underline"
+                  @click="handleResetLetterIcon(letter)"
+                >
+                  {{ isEn ? 'Reset' : '还原' }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
