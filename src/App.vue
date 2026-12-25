@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import { App as CapApp } from '@capacitor/app'
 import { PanelLeftOpen } from 'lucide-vue-next'
@@ -12,123 +12,27 @@ import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import { useI18n } from '@/i18n'
-import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { isCapacitorNative, useViewportLayout } from '@/utils/mobileEnv'
-import {
-  installPredictiveBackController,
-  syncNativePredictiveBackEnabled,
-  type PredictiveBackTarget
-} from '@/utils/predictiveBack'
 import { cancelActiveThemeSweep } from '@/utils/themeTransition'
 
 const router = useRouter()
 const { isEn } = useI18n()
-const celebration = useCelebrationStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
 const ui = useUiStore()
 const { isCompactNav } = useViewportLayout()
 
-let removePredictiveBackController: (() => void) | null = null
+let lastAndroidBackTs = 0
+let removeAndroidBackListener: (() => Promise<void>) | null = null
 let removeAndroidStateListener: (() => Promise<void>) | null = null
-
-const canHandleInAppBack = computed<boolean>(
-  () =>
-    ui.confirmState.visible ||
-    celebration.activeCelebration !== null ||
-    ui.aboutOpen ||
-    ui.searchOpen ||
-    ui.mobileDrawerOpen ||
-    (router.currentRoute.value.path === '/' && ui.mobileDetailOpen) ||
-    router.currentRoute.value.path !== '/'
-)
-
-function resolvePredictiveBackTarget(): PredictiveBackTarget | null {
-  if (typeof document === 'undefined') return null
-  if (ui.confirmState.visible) {
-    const backdrop = document.querySelector<HTMLElement>('[data-testid="confirm-dialog-backdrop"]')
-    return {
-      panel: backdrop?.querySelector<HTMLElement>('.cb-glass-modal') ?? backdrop,
-      backdrop,
-      baseRadiusPx: 16,
-      commit: () => ui.resolveConfirm(false)
-    }
-  }
-  if (celebration.activeCelebration !== null) {
-    const backdrop = document.querySelector<HTMLElement>('[data-testid="record-celebration-banner"]')
-    return {
-      panel: backdrop?.firstElementChild as HTMLElement | null,
-      backdrop,
-      baseRadiusPx: 26,
-      commit: () => celebration.dismissCelebration()
-    }
-  }
-  if (ui.aboutOpen) {
-    const backdrop = document.querySelector<HTMLElement>('[data-testid="about-secondary-modal"]')
-    return {
-      panel: backdrop?.querySelector<HTMLElement>('[data-topo-about-modal="true"]') ?? backdrop,
-      backdrop,
-      baseRadiusPx: 26,
-      commit: () => ui.closeAbout()
-    }
-  }
-  if (ui.searchOpen) {
-    const backdrop = document.querySelector<HTMLElement>('[data-testid="search-modal"]')
-    return {
-      panel: backdrop?.querySelector<HTMLElement>('.cb-printer-shell') ?? backdrop,
-      backdrop,
-      baseRadiusPx: 20,
-      commit: () => {
-        ui.searchOpen = false
-      }
-    }
-  }
-  if (ui.mobileDrawerOpen) {
-    const backdrop = document.querySelector<HTMLElement>('[data-testid="mobile-sidebar-backdrop"]')
-    return {
-      panel: backdrop?.firstElementChild as HTMLElement | null,
-      backdrop,
-      baseRadiusPx: 0,
-      commit: () => ui.closeMobileDrawer()
-    }
-  }
-  if (router.currentRoute.value.path === '/' && ui.mobileDetailOpen) {
-    const backdrop = document.querySelector<HTMLElement>('[data-testid="mobile-detail-modal"]')
-    return {
-      panel: document.querySelector<HTMLElement>('[data-testid="mobile-detail-panel"]') ?? backdrop,
-      backdrop,
-      baseRadiusPx: 0,
-      commit: () => ui.requestCloseMobileDetail()
-    }
-  }
-  if (router.currentRoute.value.path !== '/') {
-    return {
-      panel: document.querySelector<HTMLElement>('main'),
-      baseRadiusPx: 0,
-      commit: () => {
-        void router.push('/')
-      }
-    }
-  }
-  return null
-}
-
-watch(
-  canHandleInAppBack,
-  (canGoBack) => {
-    syncNativePredictiveBackEnabled(canGoBack)
-  },
-  { immediate: true }
-)
 
 function recoverUiAfterWake() {
   cancelActiveThemeSweep()
-  syncNativePredictiveBackEnabled(canHandleInAppBack.value)
   if (typeof document !== 'undefined' && document.body) {
     document.body.style.pointerEvents = ''
     document.body.style.cursor = ''
@@ -260,11 +164,44 @@ onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('pageshow', handlePageShow)
-  removePredictiveBackController = installPredictiveBackController(resolvePredictiveBackTarget)
-  syncNativePredictiveBackEnabled(canHandleInAppBack.value)
 
   if (isCapacitorNative()) {
     try {
+      const handle = await CapApp.addListener('backButton', () => {
+        if (ui.confirmState.visible) {
+          ui.resolveConfirm(false)
+          return
+        }
+        if (ui.aboutOpen) {
+          ui.closeAbout()
+          return
+        }
+        if (ui.searchOpen) {
+          ui.searchOpen = false
+          return
+        }
+        if (ui.mobileDrawerOpen) {
+          ui.closeMobileDrawer()
+          return
+        }
+        if (router.currentRoute.value.path === '/' && ui.mobileDetailOpen) {
+          ui.requestCloseMobileDetail()
+          return
+        }
+        if (router.currentRoute.value.path !== '/') {
+          void router.push('/')
+          return
+        }
+        const now = Date.now()
+        if (now - lastAndroidBackTs < 2000) {
+          void CapApp.exitApp()
+        } else {
+          lastAndroidBackTs = now
+          ui.notify(isEn.value ? 'Press back again to exit SuMo' : '再按一次返回键退出素魔', 'info', 2000)
+        }
+      })
+      removeAndroidBackListener = () => handle.remove()
+
       const stateHandle = await CapApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
           recoverUiAfterWake()
@@ -282,8 +219,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('pageshow', handlePageShow)
-  removePredictiveBackController?.()
-  removePredictiveBackController = null
+  if (removeAndroidBackListener) {
+    void removeAndroidBackListener()
+    removeAndroidBackListener = null
+  }
   if (removeAndroidStateListener) {
     void removeAndroidStateListener()
     removeAndroidStateListener = null
