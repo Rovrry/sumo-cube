@@ -42,8 +42,8 @@ let beamVel = 0
 let surgeBoost = 0 // 0..1 sudden energy burst on state transitions
 let sparks: ClashSpark[] = []
 
-const CANVAS_W = 320
-const CANVAS_H = 88
+const CANVAS_W = 340
+const CANVAS_H = 104
 
 const statusCallout = computed(() => {
   if (props.state === 'ready') {
@@ -267,47 +267,56 @@ function drawCelCrescent(
 function renderBeamClash(ctx: CanvasRenderingContext2D, dt: number) {
   const w = CANVAS_W
   const h = CANVAS_H
-  const cy = 54
-  const leftTip = 14
-  const rightTip = w - 14
+  const cy = 60
+  const leftTip = 20
+  const rightTip = w - 20
   const span = rightTip - leftTip
 
   ctx.clearRect(0, 0, w, h)
 
   // Target clash node position:
   // idle: gently oscillating ~46%..54% balanced beam clash
-  // ready: rapid powerful push to ~92% (100% MAX overdrive!)
-  // running: sustained pulsing 90%..95% full-power cyan overdrive!
+  // ready: rapid powerful push to ~87% (100% MAX overdrive with generous right margin so halos never clip!)
+  // running: sustained pulsing 84%..88% full-power cyan overdrive!
   const idleTug = 0.5 + Math.sin(clock * 2.3) * 0.045 + Math.cos(clock * 5.1) * 0.018
-  const runPulse = 0.91 + Math.sin(clock * 7.5) * 0.025
-  const targetPos = props.state === 'idle' ? idleTug : props.state === 'ready' ? 0.93 : runPulse
+  const runPulse = 0.855 + Math.sin(clock * 7.5) * 0.02
+  const targetPos = props.state === 'idle' ? idleTug : props.state === 'ready' ? 0.87 : runPulse
 
   const stiffness = props.state === 'idle' ? 38 : 115
   const damping = props.state === 'idle' ? 9 : 14.5
   const force = (targetPos - beamPos) * stiffness - beamVel * damping
   beamVel += force * dt
-  beamPos = Math.max(0.14, Math.min(0.95, beamPos + beamVel * dt))
+  beamPos = Math.max(0.14, Math.min(0.89, beamPos + beamVel * dt))
   surgeBoost = Math.max(0, surgeBoost - dt * 2.2)
 
-  // Map beamPos [0.14..0.93] -> display percentage [15..100]
+  // Map beamPos [0.14..0.87] -> display percentage [15..100]
   const rawPct = props.state === 'idle'
     ? Math.round(beamPos * 100)
-    : Math.min(100, Math.round(50 + ((beamPos - 0.5) / 0.41) * 50))
+    : Math.min(100, Math.round(50 + ((beamPos - 0.5) / 0.35) * 50))
   displayPercent.value = Math.max(10, Math.min(100, rawPct))
-  const overdrive = (props.state === 'ready' && beamPos > 0.84) || props.state === 'running'
+  const overdrive = (props.state === 'ready' && beamPos > 0.78) || props.state === 'running'
   isOverdrive.value = overdrive
 
   const clashX = leftTip + span * beamPos
-  badgeLeftPct.value = Math.max(20, Math.min(78, (clashX / w) * 100))
+  badgeLeftPct.value = Math.max(20, Math.min(76, (clashX / w) * 100))
 
-  // Subtle dark energy backdrop bloom behind overdrive beam for razor legibility on any tank color
+  // Tightly-contained elliptical cyan plasma glow along the overdrive beam (fades to 0 strictly inside canvas bounds — zero rectangular clipping!)
   if (overdrive) {
-    const aura = ctx.createRadialGradient(clashX - 24, cy, 8, clashX - 36, cy, 132)
-    aura.addColorStop(0, 'rgba(56, 189, 248, 0.24)')
-    aura.addColorStop(0.55, 'rgba(15, 23, 42, 0.22)')
-    aura.addColorStop(1, 'rgba(15, 23, 42, 0)')
-    ctx.fillStyle = aura
-    ctx.fillRect(0, 0, w, h)
+    ctx.save()
+    const beamMidX = (leftTip + clashX) * 0.52
+    const beamRx = Math.max(40, (clashX - leftTip) * 0.48)
+    const beamRy = 22
+    ctx.translate(beamMidX, cy)
+    ctx.scale(1, beamRy / beamRx)
+    const plasmaGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, beamRx)
+    plasmaGlow.addColorStop(0, 'rgba(56, 189, 248, 0.24)')
+    plasmaGlow.addColorStop(0.55, 'rgba(14, 165, 233, 0.10)')
+    plasmaGlow.addColorStop(1, 'rgba(14, 165, 233, 0)')
+    ctx.fillStyle = plasmaGlow
+    ctx.beginPath()
+    ctx.arc(0, 0, beamRx, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
   }
 
   // 1) Left Electric Ice-Cyan Plasma Beam (thickens dramatically when pushing into overdrive!)
@@ -420,7 +429,10 @@ function renderBeamClash(ctx: CanvasRenderingContext2D, dt: number) {
       sparks.splice(i, 1)
       continue
     }
-    const alpha = 1 - sp.life / sp.maxLife
+    const edgeMargin = Math.min(sp.x, w - sp.x, sp.y, h - sp.y)
+    const edgeFade = Math.max(0, Math.min(1, edgeMargin / 14))
+    const alpha = (1 - sp.life / sp.maxLife) * edgeFade
+    if (alpha <= 0.01) continue
     ctx.save()
     ctx.globalAlpha = alpha
     ctx.strokeStyle = sp.color
@@ -439,8 +451,8 @@ watch(
   (next, prev) => {
     if (next !== prev) {
       surgeBoost = 1.0
-      const clashX = 14 + (CANVAS_W - 28) * beamPos
-      spawnSparks(clashX, 54, next === 'ready' || next === 'running' ? 14 : 6, next !== 'idle')
+      const clashX = 20 + (CANVAS_W - 40) * beamPos
+      spawnSparks(clashX, 60, next === 'ready' || next === 'running' ? 14 : 6, next !== 'idle')
     }
   }
 )
@@ -497,7 +509,7 @@ onBeforeUnmount(() => {
     data-testid="timer-hold-progress"
     class="relative z-10 mt-2 flex w-[300px] max-w-full flex-col items-center select-none sm:w-[336px]"
   >
-    <div class="relative w-full" style="aspect-ratio: 320 / 88">
+    <div class="relative w-full" style="aspect-ratio: 340 / 104">
       <!-- Real-Time Anime Beam-Clash Canvas -->
       <canvas
         ref="canvasRef"
