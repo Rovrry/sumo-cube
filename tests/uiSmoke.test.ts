@@ -310,34 +310,29 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).toContain('魔域 MHC')
     expect(smartWrapper.text()).toContain('奇艺 QYSC')
     expect(smartWrapper.text()).toContain('54 色实时展开图')
-    expect(smartWrapper.text()).toContain('耿暄一 · 2.51s')
-    expect(smartWrapper.text()).toContain('Max Park · 3.13s')
-    expect(smartWrapper.text()).toContain('杜宇生 · 3.47s')
+    expect(smartWrapper.find('[data-testid="studio-tab-records"]').exists()).toBe(false)
+    expect(smartWrapper.text()).not.toContain('世界纪录测试案例与自定义复原')
     expect(smartWrapper.text()).not.toContain('或打开 ESP32 CubeBridge 网关电源')
     expect(smartWrapper.text()).not.toContain('蓝牙连手机')
     expect(smartWrapper.text()).not.toContain('蓝牙连接手机')
     expect(smartWrapper.text()).not.toContain('参考面：')
 
-    // Simulation defaults to 1x normal speed and exposes user speed selector (0.25x - 2x)
-    expect(smartStore.simulationSpeed).toBe(1)
-    expect(smartWrapper.find('[data-testid="sim-speed-selector"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="start-sim-btn"]').text()).toContain('1×')
-    await smartWrapper.find('button[data-testid="sim-speed-0.5"]').trigger('click')
-    expect(smartStore.simulationSpeed).toBe(0.5)
-    expect(smartWrapper.find('[data-testid="start-sim-btn"]').text()).toContain('0.5×')
-    await smartWrapper.find('button[data-testid="sim-speed-2"]').trigger('click')
-    expect(smartStore.simulationSpeed).toBe(2)
-    await smartWrapper.find('button[data-testid="sim-speed-1"]').trigger('click')
-    expect(smartStore.simulationSpeed).toBe(1)
-
-    // Switch to AI Analysis tab when API is NOT configured -> must show clear warning & refuse local offline report
-    await smartWrapper.find('button[data-testid="studio-tab-ai"]').trigger('click')
+    // Default tab is AI Analysis when API is NOT configured -> must show clear warning & refuse local offline report
     await flushPromises()
     expect(smartWrapper.find('[data-testid="ai-analysis-panel"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-unconfigured-notice"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-fetch-models-btn"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-thinking-high"]').exists()).toBe(true)
+
+    smartStore.loadSolveDraft({
+      presetId: 'live-solve',
+      title: '我的 3×3 实测复原',
+      scramble: "R U R' U'",
+      solution: "U R U' R' F R U R' U' F'",
+      durationMs: 8420
+    })
+    await flushPromises()
 
     await smartWrapper.find('button[data-testid="run-ai-analysis-btn"]').trigger('click')
     await flushPromises()

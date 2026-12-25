@@ -16,14 +16,11 @@ import {
   Download,
   Film,
   Layers,
-  Play,
   QrCode,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
-  Square,
-  Trophy,
   Wifi,
   WifiOff,
   X
@@ -59,7 +56,6 @@ import {
   type VideoAspectMode,
   type VideoThemeMode
 } from '@/core/solveVideoExporter'
-import { WORLD_RECORD_PRESETS } from '@/data/presets/worldRecords'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
@@ -70,7 +66,7 @@ import type { AiThinkingDepth } from '@/types/domain'
 import { useViewportLayout } from '@/utils/mobileEnv'
 import { platformBridge } from '@/utils/platformBridge'
 
-type RightStudioTab = 'records' | 'ai' | 'export' | 'phone'
+type RightStudioTab = 'ai' | 'export' | 'phone'
 
 const router = useRouter()
 const { t, isEn } = useI18n()
@@ -82,7 +78,7 @@ const settingStore = useSettingStore()
 const uiStore = useUiStore()
 
 // Right studio panel tabs
-const activeRightTab = ref<RightStudioTab>('records')
+const activeRightTab = ref<RightStudioTab>('ai')
 const selectedUrlIndex = ref(0)
 const showAiConfigDrawer = ref(false)
 const quickSpeedDepth = ref<AiThinkingDepth | null>(null)
@@ -116,10 +112,8 @@ let rafId: number | null = null
 const showMacBox = ref(false)
 const macHint = ref('')
 const showGuide = ref(false)
-const showCustomEditor = ref(false)
 
 // Video export studio controls (default 1x normal real-time playback)
-const SIM_SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const
 const videoAspect = ref<VideoAspectMode>('landscape')
 const videoSpeed = ref<number>(1)
 const videoTheme = ref<VideoThemeMode>('dark')
@@ -136,14 +130,6 @@ let exportAbortController: AbortController | null = null
 const quickManualMoves = ['R', "R'", 'U', "U'", 'F', "F'", 'L', "L'", 'D', "D'", 'B', "B'"]
 
 const solutionTokens = computed(() => expandFormulaMoves(smartStore.draftSolution))
-
-const draftTimeSeconds = computed({
-  get: () => Number((smartStore.draftDurationMs / 1000).toFixed(2)),
-  set: (val: number) => {
-    const clamped = Math.max(0.5, Math.min(600, Number(val) || 3))
-    smartStore.draftDurationMs = Math.round(clamped * 1000)
-  }
-})
 
 const draftTps = computed(() => {
   if (solutionTokens.value.length === 0 || smartStore.draftDurationMs <= 0) return '0.00'
@@ -384,16 +370,6 @@ function handleCalibrateCenter(): void {
   zoom.value = 1.04
 }
 
-function handleSelectPreset(presetId: string): void {
-  showCustomEditor.value = false
-  smartStore.loadWorldRecordPreset(presetId)
-}
-
-function handleSwitchCustom(): void {
-  showCustomEditor.value = true
-  smartStore.selectedPresetId = 'custom'
-}
-
 async function handleConnectBluetoothCube(): Promise<void> {
   await smartStore.connectBluetooth(macHint.value)
   if (smartStore.errorMessage) {
@@ -492,7 +468,7 @@ const thinkingDepthLabel = computed(() => {
 async function handleExportVideo(): Promise<void> {
   if (isExporting.value) return
   if (expandFormulaMoves(smartStore.draftSolution).length === 0) {
-    exportStatusText.value = '还原步骤为空，请先选择世界纪录或输入还原步骤。'
+    exportStatusText.value = '还原步骤为空，请先用智能魔方完成一次复原或从计时记录导入。'
     return
   }
 
@@ -554,6 +530,7 @@ function handleCancelExport(): void {
 
 onMounted(() => {
   rafId = requestAnimationFrame(drawStageFrame)
+  void openAiTab()
 })
 
 onUnmounted(() => {
@@ -794,7 +771,7 @@ onUnmounted(() => {
           <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
             <div class="font-bold text-[var(--text-primary)]">第 4 步 · 无魔方怎么测试？</div>
             <p class="text-[var(--text-secondary)] leading-relaxed">
-              右侧切换到<strong>「手机陀螺仪」</strong>标签扫码即刻真机测试陀螺仪跟踪与毫秒延迟；或点<strong>「虚拟魔方」</strong>体验 3 组世界纪录复原与视频导出。
+              右侧切换到<strong>「手机」</strong>标签扫码即刻真机测试陀螺仪跟踪与毫秒延迟；或点<strong>「虚拟魔方」</strong>体验实时 3D 联动与视频导出。
             </p>
           </div>
         </div>
@@ -996,7 +973,7 @@ onUnmounted(() => {
 
               <div class="flex-1 min-h-[66px] max-h-[86px] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px]">
                 <div v-if="smartStore.moveLog.length === 0" class="text-[var(--text-muted)] py-1.5">
-                  等待智能魔方转动事件（或点击上方按键 / 右侧「世界纪录复原」测试）
+                  等待智能魔方转动事件（或点击上方手动步进按键测试）
                 </div>
                 <div
                   v-for="ev in smartStore.moveLog.slice(0, 16)"
@@ -1011,16 +988,16 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- RIGHT COLUMN: Unified 4-Tab Studio Workbench -->
+        <!-- RIGHT COLUMN: Unified 3-Tab Studio Workbench -->
         <div class="cb-pref-group overflow-hidden flex flex-col min-w-0">
-          <!-- 4-Tab Segmented Header -->
+          <!-- 3-Tab Segmented Header -->
           <div class="p-2.5 border-b border-[var(--border-subtle)]">
             <div
               role="radiogroup"
               aria-orientation="horizontal"
               :aria-label="isEn ? 'Smart Cube Studio Panels' : '智能魔方工作台面板'"
               data-glass-host=""
-              class="cb-segmented grid grid-cols-4 gap-0.5"
+              class="cb-segmented grid grid-cols-3 gap-0.5"
               style="--cb-segmented-inactive-color: var(--text-secondary)"
             >
               <GlassLens
@@ -1028,24 +1005,6 @@ onUnmounted(() => {
                 orientation="horizontal"
                 :disabled="false"
               />
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="activeRightTab === 'records'"
-                data-testid="studio-tab-records"
-                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
-                :style="activeRightTab === 'records' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
-                @click="activeRightTab = 'records'"
-              >
-                <span
-                  v-if="activeRightTab === 'records'"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-                />
-                <Trophy class="relative z-20 w-3.5 h-3.5 shrink-0" />
-                <span class="relative z-20">{{ t('smart.tabRecords') }}</span>
-              </button>
               <button
                 type="button"
                 role="radio"
@@ -1107,234 +1066,8 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- TAB 1: World Records & Custom Replay -->
-          <div v-if="activeRightTab === 'records'" class="p-4 flex flex-col gap-3">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                {{ isEn ? 'World Record Demos & Custom Solves' : '世界纪录测试案例与自定义复原' }}
-              </h2>
-              <button
-                type="button"
-                class="text-[11px] font-medium px-2 py-1 rounded-lg border transition-colors"
-                :class="
-                  showCustomEditor
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
-                "
-                @click="handleSwitchCustom"
-              >
-                {{ isEn ? 'Custom Input' : '自定义粘贴' }}
-              </button>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <button
-                v-for="preset in WORLD_RECORD_PRESETS"
-                :key="preset.id"
-                type="button"
-                class="w-full text-left px-3 py-2.5 rounded-xl border transition-colors"
-                :class="
-                  smartStore.selectedPresetId === preset.id && !showCustomEditor
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent)]/60'
-                "
-                @click="handleSelectPreset(preset.id)"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">{{ preset.title }}</span>
-                  <span class="text-[11px] font-mono font-bold text-[var(--accent)] shrink-0">
-                    {{ (preset.timeMs / 1000).toFixed(2) }}s
-                  </span>
-                </div>
-                <p class="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-                  {{ preset.competition }} · {{ preset.summary }}
-                </p>
-              </button>
-            </div>
-
-            <div v-if="showCustomEditor" class="flex flex-col gap-2 pt-2 border-t border-[var(--border-subtle)]">
-              <div class="grid grid-cols-2 gap-2">
-                <input
-                  v-model="smartStore.draftTitle"
-                  type="text"
-                  placeholder="标题（如：我的 12.40s PB）"
-                  class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] text-[var(--text-primary)]"
-                />
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[11px] text-[var(--text-muted)] shrink-0">耗时(秒)</span>
-                  <input
-                    v-model.number="draftTimeSeconds"
-                    type="number"
-                    step="0.01"
-                    min="0.5"
-                    class="h-8 w-full px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] font-mono text-[var(--text-primary)]"
-                  />
-                </div>
-              </div>
-              <textarea
-                v-model="smartStore.draftScramble"
-                rows="2"
-                placeholder="输入打乱步骤（WCA 标准公式）"
-                class="w-full p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] font-mono text-[var(--text-primary)]"
-              />
-              <input
-                v-model="smartStore.draftInspection"
-                type="text"
-                placeholder="观察整体旋转（可选，如 x2 或 x' z'）"
-                class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] font-mono text-[var(--text-primary)]"
-              />
-              <textarea
-                v-model="smartStore.draftSolution"
-                rows="3"
-                placeholder="输入自己的还原步骤（空格分隔）"
-                class="w-full p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] font-mono text-[var(--text-primary)]"
-              />
-            </div>
-
-            <!-- User-Selectable Live Playback Speed Bar (Default 1x Normal Speed) -->
-            <div
-              data-testid="sim-speed-selector"
-              class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 flex flex-col gap-1.5"
-            >
-              <div class="flex items-center justify-between text-[11px]">
-                <span class="font-medium text-[var(--text-muted)]">
-                  {{ isEn ? 'Playback Speed' : '模拟播放速度' }}
-                </span>
-                <span class="font-mono font-semibold text-[var(--accent)]">
-                  {{ smartStore.simulationSpeed }}×{{ smartStore.simulationSpeed === 1 ? (isEn ? ' (Normal)' : ' 正常倍速') : '' }}
-                </span>
-              </div>
-              <div
-                role="radiogroup"
-                aria-orientation="horizontal"
-                :aria-label="isEn ? 'Simulation Playback Speed' : '模拟播放速度'"
-                data-glass-host=""
-                class="grid grid-cols-6 gap-1"
-                style="--cb-segmented-inactive-color: var(--text-secondary)"
-              >
-                <GlassLens
-                  :value="smartStore.simulationSpeed"
-                  orientation="horizontal"
-                  :disabled="false"
-                />
-                <button
-                  v-for="spd in SIM_SPEED_OPTIONS"
-                  :key="spd"
-                  type="button"
-                  role="radio"
-                  :aria-checked="smartStore.simulationSpeed === spd"
-                  :data-testid="`sim-speed-${spd}`"
-                  class="relative cursor-pointer select-none h-7 rounded-lg border font-mono text-[11px] font-medium transition-colors"
-                  :style="
-                    smartStore.simulationSpeed === spd
-                      ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 700 }
-                      : { background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
-                  "
-                  @click="smartStore.setSimulationSpeed(spd)"
-                >
-                  <span
-                    v-if="smartStore.simulationSpeed === spd"
-                    aria-hidden="true"
-                    data-glass-highlight=""
-                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
-                    style="background: var(--accent-soft)"
-                  />
-                  <span class="relative z-20">{{ spd }}×</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Playback Controls -->
-            <div class="flex items-center gap-1.5">
-              <button
-                type="button"
-                class="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] text-[12px] font-medium hover:border-[var(--accent)]"
-                @click="smartStore.applyScrambleToCube(smartStore.draftScramble, smartStore.draftInspection)"
-              >
-                {{ isEn ? 'Scramble' : '应用打乱' }}
-              </button>
-
-              <button
-                v-if="!smartStore.isSimulating"
-                type="button"
-                data-testid="start-sim-btn"
-                class="flex-1 h-9 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                @click="smartStore.startVirtualSimulation()"
-              >
-                <Play class="w-3.5 h-3.5" />
-                {{ isEn ? `Simulate Solve (${smartStore.simulationSpeed}×)` : `实时模拟复原（${smartStore.simulationSpeed}×）` }}
-              </button>
-              <button
-                v-else
-                type="button"
-                class="flex-1 h-9 px-3 rounded-xl bg-rose-600 text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                @click="smartStore.stopVirtualSimulation()"
-              >
-                <Square class="w-3.5 h-3.5" />
-                {{ isEn ? 'Stop Simulation' : '停止模拟' }}
-              </button>
-            </div>
-
-            <!-- Scramble & Solution Preview -->
-            <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
-              <div>
-                <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                  <span>{{ isEn ? 'Scramble' : '打乱步骤（Scramble）' }}</span>
-                  <span v-if="smartStore.draftInspection" class="font-mono">
-                    {{ isEn ? 'Inspect:' : '观察：' }}{{ smartStore.draftInspection }}
-                  </span>
-                </div>
-                <p class="font-mono text-[11.5px] text-[var(--text-primary)] leading-relaxed break-words">
-                  {{ smartStore.draftScramble || (isEn ? '(No scramble provided)' : '（未提供打乱步骤）') }}
-                </p>
-              </div>
-
-              <div class="pt-2 border-t border-[var(--border-subtle)]">
-                <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)] mb-1.5">
-                  <span>{{ isEn ? `Solution (${solutionTokens.length} moves)` : `还原步骤（Solution · ${solutionTokens.length} 步）` }}</span>
-                  <span class="font-mono">{{ draftTps }} TPS</span>
-                </div>
-                <div class="flex flex-wrap gap-1 max-h-[135px] overflow-y-auto">
-                  <span
-                    v-for="(tok, idx) in solutionTokens"
-                    :key="`${idx}-${tok}`"
-                    class="px-1.5 py-0.5 rounded font-mono text-[11px] transition-colors"
-                    :class="
-                      idx === smartStore.activeSimMoveIndex
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-bold'
-                        : idx < smartStore.activeSimMoveIndex
-                          ? 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)] font-medium'
-                          : 'text-[var(--text-muted)]'
-                    "
-                  >
-                    {{ tok }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                class="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[12px] font-medium text-[var(--accent)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)] transition-colors"
-                @click="openAiTab"
-              >
-                <Sparkles class="w-3.5 h-3.5" />
-                <span>{{ isEn ? 'AI Solve Coach' : 'AI 分析成绩' }}</span>
-              </button>
-              <button
-                type="button"
-                class="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)] transition-colors"
-                @click="activeRightTab = 'export'"
-              >
-                <span>{{ isEn ? 'Export HD Video' : '导出高清视频' }}</span>
-                <ArrowRight class="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <!-- TAB 2: Clean AI Analysis Launcher & Gateway Config (Report Opens in Wide Modal) -->
-          <div v-else-if="activeRightTab === 'ai'" data-testid="ai-analysis-panel" class="p-4 flex flex-col gap-3 max-h-[680px] overflow-y-auto cb-scroll">
+          <!-- TAB 1: Clean AI Analysis Launcher & Gateway Config (Report Opens in Wide Modal) -->
+          <div v-if="activeRightTab === 'ai'" data-testid="ai-analysis-panel" class="p-4 flex flex-col gap-3 max-h-[680px] overflow-y-auto cb-scroll">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0">
                 <Sparkles class="w-4 h-4 text-[var(--accent)] shrink-0" />
@@ -1401,9 +1134,14 @@ onUnmounted(() => {
             <!-- Current Solve Draft Info + 1-Click Speed Selector + Launch Buttons -->
             <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
               <div class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Current Solve Draft' : '待分析复原素材' }}</div>
-              <div class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">{{ smartStore.draftTitle }}</div>
-              <div class="text-[11px] font-mono text-[var(--text-secondary)]">
+              <div class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
+                {{ smartStore.draftTitle || (isEn ? 'No solve loaded yet' : '暂无复原素材') }}
+              </div>
+              <div v-if="solutionTokens.length > 0" class="text-[11px] font-mono text-[var(--text-secondary)]">
                 {{ solutionTokens.length }} {{ isEn ? 'moves' : '步' }} · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
+              </div>
+              <div v-else class="text-[11px] text-[var(--text-muted)]">
+                {{ isEn ? 'Complete a solve on your smart cube or import from Timer history.' : '请连接智能魔方完成一次复原，或从计时器成绩记录导入。' }}
               </div>
 
               <!-- Quick 3-Speed Mode Selector (Fast Default avoids long wait times) -->

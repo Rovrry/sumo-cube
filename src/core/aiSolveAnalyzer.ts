@@ -678,7 +678,7 @@ export function analyzeSolveL1L3Local(input: SolveAnalysisInput): AiSolveAnalysi
   const bottleneckObj = phases.find((p) => p.id === bottleneckPhase)
   const summary =
     totalMoves === 0
-      ? '暂无可分析的还原步骤，请先模拟世界纪录或用智能魔方完成一次复原。'
+      ? '暂无可分析的还原步骤，请先用智能魔方完成一次复原或从计时记录导入。'
       : `本把共 ${totalMoves} 步、总耗时 ${(totalDurationMs / 1000).toFixed(2)}s（综合 ${overallTps} TPS / 净手速 ${executionTps} TPS，底十字为${crossColorStr}）。L1 拆解显示 F2L 耗时 ${(f2lPhase.durationMs / 1000).toFixed(2)}s（占比 ${f2lPhase.sharePercent}%）${
           pauseEvents.length > 0 ? `，共出现 ${pauseEvents.length} 次观察停顿（累计 ${(totalPauseMs / 1000).toFixed(2)}s）` : ''
         }；L2 手法连贯度 ${fluencyScore}/100、检出 ${mistakes.totalErrorCount} 次操作失误与 ${mistakes.rotationCount} 次整体换手${
@@ -755,7 +755,7 @@ export function buildL1L3PromptPayload(
           .map((e) => `第${e.moveIndex}步(${e.phase.toUpperCase()}): ${e.durationMs}ms (${e.beforeMove} -> ${e.afterMove})`)
           .join('; ')
       : l1.timingSource === 'estimated-by-moves'
-        ? '无逐动硬件时间戳（为静态公式/世界纪录估算）'
+        ? '无逐动硬件时间戳（静态步骤估算）'
         : '无超过阈值的明显停顿'
 
   return [

@@ -365,7 +365,7 @@ async function copyMarkdownReport() {
                   <div v-if="report.l1.pauseEvents.length === 0" class="text-[11.5px] text-[var(--text-muted)]">
                     {{
                       report.l1.timingSource === 'estimated-by-moves'
-                        ? '当前为静态公式/世界纪录，连接智能魔方实测后将自动捕获逐动毫秒级停顿时间轴。'
+                        ? '当前为静态步骤数据，连接智能魔方实测后将自动捕获逐动毫秒级停顿时间轴。'
                         : '本次复原未检测到超过阈值的明显观察停顿，节奏非常流畅！'
                     }}
                   </div>

@@ -114,8 +114,6 @@ function nowTimeText(): string {
 }
 
 export const useSmartCubeStore = defineStore('smartCube', () => {
-  const defaultPreset = WORLD_RECORD_PRESETS[0]
-
   // Connection state
   const connectionStatus = ref<'disconnected' | 'scanning' | 'connecting' | 'connected' | 'error'>('disconnected')
   const connectionMode = ref<'none' | 'bluetooth' | 'phone-bridge' | 'virtual'>('none')
@@ -153,15 +151,15 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   const gyroOffset = ref<EulerPosture>({ yaw: 0, pitch: 0, roll: 0 })
   const gyroEnabled = ref(true)
 
-  // Solve & Video Draft state (shared with TimerView)
-  const selectedPresetId = ref<string>(defaultPreset.id)
-  const draftTitle = ref(defaultPreset.title)
-  const draftSubtitle = ref(`${defaultPreset.competition} · ${defaultPreset.date}`)
-  const draftDateLabel = ref(defaultPreset.date)
-  const draftScramble = ref(defaultPreset.scramble)
-  const draftInspection = ref(defaultPreset.inspection)
-  const draftSolution = ref(defaultPreset.solution)
-  const draftDurationMs = ref(defaultPreset.timeMs)
+  // Solve & Video Draft state (shared with TimerView; populated by live solves or Timer history replay)
+  const selectedPresetId = ref<string>('')
+  const draftTitle = ref('')
+  const draftSubtitle = ref('')
+  const draftDateLabel = ref('')
+  const draftScramble = ref('')
+  const draftInspection = ref('')
+  const draftSolution = ref('')
+  const draftDurationMs = ref(0)
 
   // Simulation playback state (default 1x normal real-time speed)
   const isSimulating = ref(false)
@@ -727,7 +725,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
 
     const moves = expandFormulaMoves(draftSolution.value)
     if (moves.length === 0) {
-      errorMessage.value = '当前还原步骤为空，请先选择世界纪录或输入还原步骤。'
+      errorMessage.value = '当前还原步骤为空，请先连接智能魔方完成一次复原。'
       return
     }
     errorMessage.value = ''
