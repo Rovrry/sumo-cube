@@ -109,8 +109,6 @@ let rafId: number | null = null
 // Optional UI drawers
 const showMacBox = ref(false)
 const macHint = ref('')
-const showGuide = ref(false)
-const guidePlatform = ref<'android' | 'linux'>(isAndroidTouchMode.value ? 'android' : 'linux')
 
 // Video export studio controls (default 1x normal real-time playback, MP4 output)
 const videoAspect = ref<VideoAspectMode>('landscape')
@@ -531,6 +529,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  uiStore.closeSmartCubeGuide()
   if (rafId !== null) cancelAnimationFrame(rafId)
   exportAbortController?.abort()
   if (previewVideoUrl.value) {
@@ -619,11 +618,11 @@ onUnmounted(() => {
               data-testid="toggle-guide-btn"
               class="h-8 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
               :class="
-                showGuide
+                uiStore.smartCubeGuideOpen
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               "
-              @click="showGuide = !showGuide"
+              @click="uiStore.smartCubeGuideOpen ? uiStore.closeSmartCubeGuide() : uiStore.openSmartCubeGuide()"
             >
               <BookOpen class="w-3.5 h-3.5" />
               {{ t('smart.guide') }}
@@ -706,214 +705,7 @@ onUnmounted(() => {
         </div>
       </header>
 
-      <!-- Collapsible Smart Cube Connection Tutorial Panel (Android & Linux) -->
-      <section
-        v-if="showGuide"
-        data-testid="smartcube-guide-panel"
-        class="rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-4 flex flex-col gap-3"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <BookOpen class="w-4 h-4 text-[var(--accent)]" />
-            <h2 class="text-[14px] font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Smart Cube Connection Guide (Android & Linux)' : '智能魔方连接教程（Android / Linux）' }}
-            </h2>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <div
-              role="radiogroup"
-              aria-orientation="horizontal"
-              :aria-label="isEn ? 'Guide Platform' : '教程平台切换'"
-              data-glass-host=""
-              class="cb-segmented inline-flex items-center gap-0.5"
-              style="--cb-segmented-inactive-color: var(--text-muted)"
-            >
-              <GlassLens :value="guidePlatform" orientation="horizontal" :disabled="false" />
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="guidePlatform === 'android'"
-                data-testid="guide-tab-android"
-                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-[11.5px] font-medium transition-colors"
-                :style="guidePlatform === 'android' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-                @click="guidePlatform = 'android'"
-              >
-                <span
-                  v-if="guidePlatform === 'android'"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-                />
-                <span class="relative z-20">{{ isEn ? 'Android' : '安卓端' }}</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="guidePlatform === 'linux'"
-                data-testid="guide-tab-linux"
-                class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-[11.5px] font-medium transition-colors"
-                :style="guidePlatform === 'linux' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-                @click="guidePlatform = 'linux'"
-              >
-                <span
-                  v-if="guidePlatform === 'linux'"
-                  aria-hidden="true"
-                  data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
-                />
-                <span class="relative z-20">{{ isEn ? 'Linux' : 'Linux 端' }}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1"
-              @click="showGuide = false"
-            >
-              <X class="w-4 h-4" />{{ isEn ? 'Close' : '收起' }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Android Guide -->
-        <div
-          v-if="guidePlatform === 'android'"
-          data-testid="guide-content-android"
-          class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-[12px]"
-        >
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 1 · Bluetooth, Location & Wake Cube' : '第 1 步 · 开蓝牙、定位并唤醒魔方' }}
-            </div>
-            <p class="text-[var(--text-secondary)] leading-relaxed">
-              <template v-if="isEn">
-                Enable <strong>Bluetooth</strong> and <strong>Location</strong> in Android Quick Settings (required for BLE scanning). Disconnect the cube from other apps (e.g. CubeStation) so the BLE channel is free, then turn any face to wake advertising.
-              </template>
-              <template v-else>
-                在手机下拉快捷栏同时打开<strong>蓝牙</strong>与<strong>定位服务</strong>（Android 扫描低功耗 BLE 必需）。若魔方曾连过 CubeStation 等官方 App，请先在对应 App 中断开防占用，再<strong>随手转动魔方任意一面</strong>唤醒广播。
-              </template>
-            </p>
-          </div>
-
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 2 · Check MAC Key Requirement' : '第 2 步 · 核对是否需填 MAC 密钥' }}
-            </div>
-            <ul class="text-[var(--text-secondary)] space-y-1 leading-relaxed list-disc pl-4">
-              <li v-if="isEn"><strong>MoYu MHC / QiYi QY-QYSC</strong>: Connect directly without MAC.</li>
-              <li v-else><strong>魔域 MHC / 奇艺 QY-QYSC</strong>：免填 MAC，直接点击连接。</li>
-              <li v-if="isEn"><strong>GAN Gen2 / MoYu MY3</strong>: Tap "MAC Key" and enter the cube BLE MAC (check box label, vendor app, or nRF Connect).</li>
-              <li v-else><strong>GAN Gen2 / 魔域 MY3（威龙 AI）</strong>：点击顶栏「MAC 密钥」填入魔方蓝牙地址（可在包装盒、官方 App 详情或 nRF Connect 查看）。</li>
-            </ul>
-          </div>
-
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 3 · Android WebView BLE Note' : '第 3 步 · 安卓蓝牙直连与局域网说明' }}
-            </div>
-            <p class="text-[var(--text-secondary)] leading-relaxed">
-              <template v-if="isEn">
-                Android WebView may not expose Web Bluetooth on some ROMs. If scanning reports unsupported, use the <strong>Linux Desktop</strong> build for direct BLE connection, or open the desktop <strong>Phone</strong> tab to sync gyroscope telemetry over LAN.
-              </template>
-              <template v-else>
-                部分安卓系统的 WebView 默认未开放 Web Bluetooth 接口；若点「连接蓝牙魔方」提示环境不支持，建议使用 <strong>Linux 桌面端</strong>直接蓝牙连接魔方，或扫描电脑端「手机」页二维码联调陀螺仪。
-              </template>
-            </p>
-          </div>
-
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 4 · Orientation & Auto-Timer' : '第 4 步 · 标准朝向与计时联动' }}
-            </div>
-            <p class="text-[var(--text-secondary)] leading-relaxed">
-              <template v-if="isEn">
-                Hold the cube with <strong>Yellow Up, Green Front (Orange Right, Red Left)</strong> and tap "Calibrate" to zero gyro drift. In the Timer tab, your first move starts the clock and solving stops & saves automatically.
-              </template>
-              <template v-else>
-                握持魔方保持<strong>黄面朝上、绿面朝前（右橙左红）</strong>，点「校准朝向」归零陀螺仪偏移；切换至「训练计时」即可首步自动起表、六面复原自动停表并生成 AI 复盘与 MP4 录像素材。
-              </template>
-            </p>
-          </div>
-        </div>
-
-        <!-- Linux Desktop Guide -->
-        <div
-          v-else
-          data-testid="guide-content-linux"
-          class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-[12px]"
-        >
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 1 · Start BlueZ & Wake Cube' : '第 1 步 · 开启 BlueZ 蓝牙并唤醒魔方' }}
-            </div>
-            <p class="text-[var(--text-secondary)] leading-relaxed">
-              <template v-if="isEn">
-                <strong>No ESP32 gateway needed</strong> — built-in PC Bluetooth connects directly. Ensure BlueZ is powered on, then turn any face on the cube to wake BLE advertising.
-              </template>
-              <template v-else>
-                <strong>无需额外网关</strong>，电脑自带蓝牙即可直连。确认 Linux 系统蓝牙已开启后，<strong>随手转动魔方任意一面</strong>唤醒低功耗蓝牙广播。
-              </template>
-            </p>
-            <button
-              type="button"
-              class="mt-auto w-fit text-[11px] font-mono px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)] inline-flex items-center gap-1"
-              @click="copyText('sudo systemctl start bluetooth && rfkill unblock bluetooth && bluetoothctl power on', '蓝牙启动命令')"
-            >
-              <Copy class="w-3 h-3" />{{ isEn ? 'Copy Start Command' : '复制启动蓝牙命令' }}
-            </button>
-          </div>
-
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 2 · MAC Key & Encryption' : '第 2 步 · 核对加密协议与 MAC 密钥' }}
-            </div>
-            <ul class="text-[var(--text-secondary)] space-y-1 leading-relaxed list-disc pl-4">
-              <li v-if="isEn"><strong>MoYu MHC / QiYi QY-QYSC</strong>: No MAC needed; click "Connect BLE Cube" directly.</li>
-              <li v-else><strong>魔域 MHC / 奇艺 QY-QYSC</strong>：无需 MAC，直接点「连接蓝牙魔方」并在列表中选择设备。</li>
-              <li v-if="isEn"><strong>GAN Gen2 / MoYu MY3</strong>: Run <code class="font-mono">bluetoothctl devices</code> to get MAC and fill "MAC Key" before connecting.</li>
-              <li v-else><strong>GAN Gen2 / 魔域 MY3（威龙 AI）</strong>：先查出蓝牙 MAC 填入顶栏「MAC 密钥」，再点击连接完成 AES 密钥派生。</li>
-            </ul>
-            <button
-              type="button"
-              class="mt-auto w-fit text-[11px] font-mono px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)] inline-flex items-center gap-1"
-              @click="copyText('bluetoothctl devices', '查看蓝牙 MAC 命令')"
-            >
-              <Copy class="w-3 h-3" />{{ isEn ? 'Copy MAC Lookup' : '复制查 MAC 命令' }}
-            </button>
-          </div>
-
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 3 · Scan Troubleshooting' : '第 3 步 · 搜不到设备排障' }}
-            </div>
-            <p class="text-[var(--text-secondary)] leading-relaxed">
-              <template v-if="isEn">
-                If the device picker stays empty: close any mobile cube app holding the cube, turn a face again to re-advertise, and verify your Linux user belongs to the <code class="font-mono">bluetooth</code> group without pairing the cube in system Bluetooth settings first.
-              </template>
-              <template v-else>
-                若扫描列表为空：① 退出手机上占用该魔方的 App；② <strong>不要</strong>先在系统蓝牙设置里手动配对（直接由本软件 GATT 连接）；③ 重新转动魔方唤醒并确认账号在 <code class="font-mono">bluetooth</code> 组内。
-              </template>
-            </p>
-          </div>
-
-          <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5">
-            <div class="font-bold text-[var(--text-primary)]">
-              {{ isEn ? 'Step 4 · Calibrate & Studio Sync' : '第 4 步 · 朝向校准与训练联动' }}
-            </div>
-            <p class="text-[var(--text-secondary)] leading-relaxed">
-              <template v-if="isEn">
-                Hold with <strong>Yellow Up, Green Front (Orange Right, Red Left)</strong> and click "Calibrate". Live 54-sticker posture syncs at 60fps and links directly to Timer auto-start/stop, AI Coach, and MP4 export.
-              </template>
-              <template v-else>
-                握持魔方保持<strong>黄面朝上、绿面朝前（右橙左红）</strong>，点「校准朝向」归零陀螺仪；即可实时同步 54 色 3D 体态，并与计时器自动起停、AI 复盘分析及 MP4 视频导出无缝联动。
-              </template>
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <!-- MAIN WORKSPACE: Big 3D Posture Stage (Left) + Unified 4-Tab Studio Panel (Right) -->
+      <!-- MAIN WORKSPACE: Big 3D Posture Stage (Left) + Unified 3-Tab Studio Panel (Right) -->
       <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_420px] gap-4 items-start">
         <!-- LEFT COLUMN: Hero 3D Posture Stage + Compact 2D Net & Keypad -->
         <div class="flex flex-col gap-3.5 min-w-0">
@@ -1715,6 +1507,197 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Smart Cube Connection Tutorial Secondary Modal (Platform-Isolated: Android-only on Android, Linux-only on Linux) -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="uiStore.smartCubeGuideOpen"
+          data-testid="smartcube-guide-panel"
+          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="uiStore.closeSmartCubeGuide()"
+        >
+          <div
+            class="cb-glass-modal flex max-h-[82dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] border shadow-2xl"
+            style="background: var(--bg-surface); border-color: var(--border-subtle)"
+          >
+            <!-- Modal Header -->
+            <div
+              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
+              style="border-color: var(--border-subtle)"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <BookOpen class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                <h2 class="truncate text-sm font-bold" style="color: var(--text-primary)">
+                  {{
+                    isAndroidTouchMode
+                      ? isEn
+                        ? 'Smart Cube Connection Guide (Android)'
+                        : '智能魔方连接教程（安卓端）'
+                      : isEn
+                        ? 'Smart Cube Connection Guide (Linux)'
+                        : '智能魔方连接教程（Linux 端）'
+                  }}
+                </h2>
+              </div>
+              <button
+                type="button"
+                data-testid="smartcube-guide-close-btn"
+                :aria-label="t('common.close')"
+                class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                @click="uiStore.closeSmartCubeGuide()"
+              >
+                <X class="h-4 w-4" />
+              </button>
+            </div>
+
+            <!-- Modal Body: Strictly Platform-Specific Guide -->
+            <div class="cb-scroll min-h-0 flex-1 overflow-y-auto p-4">
+              <!-- Android Only Guide -->
+              <div
+                v-if="isAndroidTouchMode"
+                data-testid="guide-content-android"
+                class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]"
+              >
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 1 · Bluetooth, Location & Wake Cube' : '第 1 步 · 开蓝牙、定位并唤醒魔方' }}
+                  </div>
+                  <p class="text-[var(--text-secondary)] leading-relaxed">
+                    <template v-if="isEn">
+                      Enable <strong>Bluetooth</strong> and <strong>Location</strong> in Android Quick Settings (required for BLE scanning). Disconnect the cube from other apps (e.g. CubeStation) so the BLE channel is free, then turn any face to wake advertising.
+                    </template>
+                    <template v-else>
+                      在手机下拉快捷栏同时打开<strong>蓝牙</strong>与<strong>定位服务</strong>（Android 扫描低功耗 BLE 必需）。若魔方曾连过 CubeStation 等官方 App，请先在对应 App 中断开防占用，再<strong>随手转动魔方任意一面</strong>唤醒广播。
+                    </template>
+                  </p>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 2 · Check MAC Key Requirement' : '第 2 步 · 核对是否需填 MAC 密钥' }}
+                  </div>
+                  <ul class="text-[var(--text-secondary)] space-y-1 leading-relaxed list-disc pl-4">
+                    <li v-if="isEn"><strong>MoYu MHC / QiYi QY-QYSC</strong>: Connect directly without MAC.</li>
+                    <li v-else><strong>魔域 MHC / 奇艺 QY-QYSC</strong>：免填 MAC，直接点击连接。</li>
+                    <li v-if="isEn"><strong>GAN Gen2 / MoYu MY3</strong>: Tap "MAC Key" and enter the cube BLE MAC (found on box label, vendor app, or nRF Connect).</li>
+                    <li v-else><strong>GAN Gen2 / 魔域 MY3（威龙 AI）</strong>：点击顶栏「MAC 密钥」填入魔方蓝牙地址（可在包装盒、官方 App 设备详情或 nRF Connect 查看）。</li>
+                  </ul>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 3 · Troubleshooting & Permissions' : '第 3 步 · 权限与连不上排障' }}
+                  </div>
+                  <p class="text-[var(--text-secondary)] leading-relaxed">
+                    <template v-if="isEn">
+                      Do <strong>not</strong> pair the cube in Android system Bluetooth settings first — connect directly inside SuMo. If scanning finds no cube, grant Nearby Devices / Location permission, close other cube apps, and turn a face again to re-advertise.
+                    </template>
+                    <template v-else>
+                      <strong>不要</strong>先在手机系统蓝牙设置中手动配对，直接在本应用内点击「连接蓝牙魔方」。若搜索不到设备，请确认已授予「附近设备 / 定位」权限、关闭其他占用蓝牙的魔方 App，并重新转动魔方唤醒。
+                    </template>
+                  </p>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 4 · Orientation & Auto-Timer' : '第 4 步 · 标准朝向与计时联动' }}
+                  </div>
+                  <p class="text-[var(--text-secondary)] leading-relaxed">
+                    <template v-if="isEn">
+                      Hold the cube with <strong>Yellow Up, Green Front (Orange Right, Red Left)</strong> and tap "Calibrate" to zero gyro drift. In the Timer tab, your first move starts the clock and solving stops & saves automatically.
+                    </template>
+                    <template v-else>
+                      握持魔方保持<strong>黄面朝上、绿面朝前（右橙左红）</strong>，点「校准朝向」归零陀螺仪偏移；切换至「训练计时」即可首步自动起表、六面复原自动停表并生成 AI 复盘与 MP4 录像素材。
+                    </template>
+                  </p>
+                </div>
+              </div>
+
+              <!-- Linux Desktop Only Guide -->
+              <div
+                v-else
+                data-testid="guide-content-linux"
+                class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]"
+              >
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 1 · Start BlueZ & Wake Cube' : '第 1 步 · 开启 BlueZ 蓝牙并唤醒魔方' }}
+                  </div>
+                  <p class="text-[var(--text-secondary)] leading-relaxed">
+                    <template v-if="isEn">
+                      <strong>No extra gateway needed</strong> — built-in PC Bluetooth connects directly. Ensure BlueZ is powered on, then turn any face on the cube to wake BLE advertising.
+                    </template>
+                    <template v-else>
+                      <strong>无需额外网关</strong>，电脑自带蓝牙即可直连。确认 Linux 系统蓝牙已开启后，<strong>随手转动魔方任意一面</strong>唤醒低功耗蓝牙广播。
+                    </template>
+                  </p>
+                  <button
+                    type="button"
+                    class="mt-auto w-fit text-[11px] font-mono px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)] inline-flex items-center gap-1"
+                    @click="copyText('sudo systemctl start bluetooth && rfkill unblock bluetooth && bluetoothctl power on', '蓝牙启动命令')"
+                  >
+                    <Copy class="w-3 h-3" />{{ isEn ? 'Copy Start Command' : '复制启动蓝牙命令' }}
+                  </button>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 2 · MAC Key & Encryption' : '第 2 步 · 核对加密协议与 MAC 密钥' }}
+                  </div>
+                  <ul class="text-[var(--text-secondary)] space-y-1 leading-relaxed list-disc pl-4">
+                    <li v-if="isEn"><strong>MoYu MHC / QiYi QY-QYSC</strong>: No MAC needed; click "Connect BLE Cube" directly.</li>
+                    <li v-else><strong>魔域 MHC / 奇艺 QY-QYSC</strong>：无需 MAC，直接点「连接蓝牙魔方」并在列表中选择设备。</li>
+                    <li v-if="isEn"><strong>GAN Gen2 / MoYu MY3</strong>: Run <code class="font-mono">bluetoothctl devices</code> to get MAC and fill "MAC Key" before connecting.</li>
+                    <li v-else><strong>GAN Gen2 / 魔域 MY3（威龙 AI）</strong>：先查出蓝牙 MAC 填入顶栏「MAC 密钥」，再点击连接完成 AES 密钥派生。</li>
+                  </ul>
+                  <button
+                    type="button"
+                    class="mt-auto w-fit text-[11px] font-mono px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)] inline-flex items-center gap-1"
+                    @click="copyText('bluetoothctl devices', '查看蓝牙 MAC 命令')"
+                  >
+                    <Copy class="w-3 h-3" />{{ isEn ? 'Copy MAC Lookup' : '复制查 MAC 命令' }}
+                  </button>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 3 · Scan Troubleshooting' : '第 3 步 · 搜不到设备排障' }}
+                  </div>
+                  <p class="text-[var(--text-secondary)] leading-relaxed">
+                    <template v-if="isEn">
+                      If the device picker stays empty: close any other app holding the cube, turn a face again to re-advertise, and verify your Linux user belongs to the <code class="font-mono">bluetooth</code> group without pairing the cube in system Bluetooth settings first.
+                    </template>
+                    <template v-else>
+                      若扫描列表为空：① 退出其他占用该魔方的设备/程序；② <strong>不要</strong>先在系统蓝牙设置里手动配对（直接由本软件 GATT 连接）；③ 重新转动魔方唤醒并确认当前用户在 <code class="font-mono">bluetooth</code> 组内。
+                    </template>
+                  </p>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col gap-1.5">
+                  <div class="font-bold text-[var(--text-primary)]">
+                    {{ isEn ? 'Step 4 · Calibrate & Studio Sync' : '第 4 步 · 朝向校准与训练联动' }}
+                  </div>
+                  <p class="text-[var(--text-secondary)] leading-relaxed">
+                    <template v-if="isEn">
+                      Hold with <strong>Yellow Up, Green Front (Orange Right, Red Left)</strong> and click "Calibrate". Live 54-sticker posture syncs at 60fps and links directly to Timer auto-start/stop, AI Coach, and MP4 export.
+                    </template>
+                    <template v-else>
+                      握持魔方保持<strong>黄面朝上、绿面朝前（右橙左红）</strong>，点「校准朝向」归零陀螺仪；即可实时同步 54 色 3D 体态，并与计时器自动起停、AI 复盘分析及 MP4 视频导出无缝联动。
+                    </template>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- Wide-Screen L1–L3 AI Solve Analysis Report Modal -->
     <AiAnalysisReportModal

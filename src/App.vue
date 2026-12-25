@@ -151,6 +151,8 @@ function handleGlobalKeydown(e: KeyboardEvent) {
     ui.closeAbout()
   } else if (e.key === 'Escape' && ui.timerHistoryOpen) {
     ui.closeTimerHistory()
+  } else if (e.key === 'Escape' && ui.smartCubeGuideOpen) {
+    ui.closeSmartCubeGuide()
   } else if (e.key === 'Escape' && ui.searchOpen) {
     ui.searchOpen = false
   } else if (e.key === 'Escape' && ui.mobileDetailOpen) {
@@ -180,6 +182,10 @@ onMounted(async () => {
         }
         if (ui.timerHistoryOpen) {
           ui.closeTimerHistory()
+          return
+        }
+        if (ui.smartCubeGuideOpen) {
+          ui.closeSmartCubeGuide()
           return
         }
         if (ui.searchOpen) {
