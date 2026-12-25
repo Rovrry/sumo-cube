@@ -52,7 +52,6 @@ import { generateQrDataUri } from '@/core/qrCodeSvg'
 import { identifySmartCubeBrand, SMART_CUBE_PROFILES } from '@/core/smartCubeProtocols'
 import {
   exportSolveToVideoBlob,
-  pickSupportedVideoMimeType,
   type VideoAspectMode,
   type VideoThemeMode
 } from '@/core/solveVideoExporter'
@@ -113,12 +112,10 @@ const showMacBox = ref(false)
 const macHint = ref('')
 const showGuide = ref(false)
 
-// Video export studio controls (default 1x normal real-time playback)
+// Video export studio controls (default 1x normal real-time playback, MP4 output)
 const videoAspect = ref<VideoAspectMode>('landscape')
 const videoSpeed = ref<number>(1)
 const videoTheme = ref<VideoThemeMode>('dark')
-const videoFormat = ref<'webm' | 'mp4'>('webm')
-const mp4Supported = computed(() => pickSupportedVideoMimeType('mp4').extension === 'mp4')
 
 const isExporting = ref(false)
 const exportProgress = ref(0)
@@ -489,7 +486,7 @@ async function handleExportVideo(): Promise<void> {
       playbackSpeed: videoSpeed.value,
       aspect: videoAspect.value,
       theme: videoTheme.value,
-      preferredFormat: videoFormat.value,
+      preferredFormat: 'mp4',
       fps: 60,
       showArrows: true,
       signal: exportAbortController.signal,
@@ -918,18 +915,6 @@ onUnmounted(() => {
               >
                 {{ smartStore.lastMoveToken }}
               </div>
-
-              <!-- Bottom Stage Hint -->
-              <div class="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                <span>
-                  {{
-                    isEn
-                      ? `Drag for free 360° tumble · Double-click to recenter · Zoom ${Math.round(zoom * 100)}% · Physical WCA Colors`
-                      : `自由 360° 全向拖拽翻滚 · 双击回正 · 滚轮缩放（${Math.round(zoom * 100)}%）· 实体物理 WCA 配色`
-                  }}
-                </span>
-                <span>{{ smartStore.recordedMoves.length }} {{ isEn ? 'moves synced' : '步已同步' }}</span>
-              </div>
             </div>
           </div>
 
@@ -1322,33 +1307,31 @@ onUnmounted(() => {
               </div>
 
               <div class="flex flex-col gap-1.5">
-                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">视频配色与格式</span>
+                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Video Theme' : '视频配色' }}</span>
                 <div class="grid grid-cols-2 gap-1">
                   <button
                     type="button"
-                    class="h-8 rounded-lg border text-[11.5px] font-medium"
+                    class="h-8 rounded-lg border text-[11.5px] font-medium transition-colors"
                     :class="
                       videoTheme === 'dark'
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                     "
-                    @click="videoTheme = videoTheme === 'dark' ? 'light' : 'dark'"
+                    @click="videoTheme = 'dark'"
                   >
-                    {{ videoTheme === 'dark' ? '深色' : '浅色' }}
+                    {{ isEn ? 'Dark' : '深色' }}
                   </button>
                   <button
                     type="button"
-                    class="h-8 rounded-lg border text-[11.5px] font-mono font-medium"
+                    class="h-8 rounded-lg border text-[11.5px] font-medium transition-colors"
                     :class="
-                      videoFormat === 'mp4'
+                      videoTheme === 'light'
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                     "
-                    :disabled="!mp4Supported"
-                    :title="mp4Supported ? '切换 WebM / MP4 封装' : '当前 Chromium 仅支持原生 WebM 编码'"
-                    @click="videoFormat = videoFormat === 'webm' && mp4Supported ? 'mp4' : 'webm'"
+                    @click="videoTheme = 'light'"
                   >
-                    {{ videoFormat.toUpperCase() }}
+                    {{ isEn ? 'Light' : '浅色' }}
                   </button>
                 </div>
               </div>
@@ -1362,7 +1345,7 @@ onUnmounted(() => {
                 @click="handleExportVideo"
               >
                 <Download class="w-4 h-4" />
-                {{ isExporting ? `正在离线渲染 ${exportProgress}%...` : '导出复原视频（含打乱与步骤）' }}
+                {{ isExporting ? `正在离线渲染 ${exportProgress}%...` : '导出 MP4 复原视频（含打乱与步骤）' }}
               </button>
               <button
                 v-if="isExporting"

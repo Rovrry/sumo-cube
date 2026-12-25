@@ -145,12 +145,12 @@ export function buildSolveTimeline(
   }
 }
 
-export function pickSupportedVideoMimeType(preferred: 'webm' | 'mp4' = 'webm'): {
+export function pickSupportedVideoMimeType(preferred: 'webm' | 'mp4' = 'mp4'): {
   mimeType: string
   extension: 'webm' | 'mp4'
 } {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
-    return { mimeType: 'video/webm', extension: 'webm' }
+    return { mimeType: 'video/mp4', extension: 'mp4' }
   }
 
   const mp4Candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=h264', 'video/mp4']
@@ -518,7 +518,7 @@ export async function exportSolveToVideoBlob(opts: VideoExportOptions): Promise<
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('无法初始化视频渲染画布')
 
-  const { mimeType, extension } = pickSupportedVideoMimeType(opts.preferredFormat ?? 'webm')
+  const { mimeType, extension } = pickSupportedVideoMimeType(opts.preferredFormat ?? 'mp4')
   const fps = opts.fps ?? 60
   const stream = canvas.captureStream(fps)
   const recorder = new MediaRecorder(stream, {
