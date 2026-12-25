@@ -312,6 +312,15 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.text()).toContain('54 色实时展开图')
     expect(smartWrapper.find('[data-testid="studio-tab-records"]').exists()).toBe(false)
     expect(smartWrapper.text()).not.toContain('世界纪录测试案例与自定义复原')
+    expect(smartWrapper.text()).not.toContain('虚拟魔方')
+    // Rewritten Android & Linux Smart Cube connection tutorial toggles cleanly
+    await smartWrapper.find('button[data-testid="toggle-guide-btn"]').trigger('click')
+    expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').exists()).toBe(true)
+    await smartWrapper.find('button[data-testid="guide-tab-android"]').trigger('click')
+    expect(smartWrapper.find('[data-testid="guide-content-android"]').exists()).toBe(true)
+    await smartWrapper.find('button[data-testid="guide-tab-linux"]').trigger('click')
+    expect(smartWrapper.find('[data-testid="guide-content-linux"]').exists()).toBe(true)
+    await smartWrapper.find('button[data-testid="toggle-guide-btn"]').trigger('click')
     expect(smartWrapper.text()).not.toContain('或打开 ESP32 CubeBridge 网关电源')
     expect(smartWrapper.text()).not.toContain('蓝牙连手机')
     expect(smartWrapper.text()).not.toContain('蓝牙连接手机')
@@ -444,7 +453,7 @@ describe('UI component smoke tests', () => {
     expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').exists()).toBe(false)
     await smartWrapper.find('button[data-testid="toggle-guide-btn"]').trigger('click')
     expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').exists()).toBe(true)
-    expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').text()).toContain('智能魔方连接使用教程')
+    expect(smartWrapper.find('[data-testid="smartcube-guide-panel"]').text()).toContain('智能魔方连接教程（Android / Linux）')
 
     // Clicking Connect Bluetooth when Bluetooth is OFF shows clear visible warning banner
     window.cubebaseAPI = {

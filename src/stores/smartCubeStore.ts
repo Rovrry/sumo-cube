@@ -841,7 +841,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     if (!navBt) {
       connectionStatus.value = 'error'
       errorMessage.value =
-        '当前运行环境未启用 Web Bluetooth：请使用 Linux 桌面客户端并确认系统蓝牙已开启，或先点击“启动虚拟智能魔方”测试。'
+        '当前运行环境未启用 Web Bluetooth：Linux 端请使用桌面客户端并开启系统蓝牙；安卓端受部分系统 WebView 限制时请查看「连接教程」切换桌面直连。'
       return { ok: false }
     }
 
