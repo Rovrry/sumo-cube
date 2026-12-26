@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isAndroidNative } from '@/utils/mobileEnv'
+import { releaseWebGLAfterDetach } from '@/utils/webglCleanup'
 
 const props = withDefaults(
   defineProps<{
@@ -211,6 +212,7 @@ function initWebGL(canvas: HTMLCanvasElement): boolean {
   const opts: WebGLContextAttributes = {
     alpha: true,
     premultipliedAlpha: false,
+    preserveDrawingBuffer: true,
     antialias: false,
     depth: false,
     powerPreference: 'low-power'
@@ -407,13 +409,23 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopLoop()
-  if (gl) {
-    if (buffer) gl.deleteBuffer(buffer)
-    if (program) gl.deleteProgram(program)
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    gl = null
-    buffer = null
-    program = null
+  const canvas = canvasRef.value
+  const glCtx = gl
+  const glBuf = buffer
+  const glProg = program
+  gl = null
+  buffer = null
+  program = null
+  if (glCtx) {
+    releaseWebGLAfterDetach(canvas, () => {
+      try {
+        if (glBuf) glCtx.deleteBuffer(glBuf)
+        if (glProg) glCtx.deleteProgram(glProg)
+        glCtx.getExtension('WEBGL_lose_context')?.loseContext()
+      } catch {
+        // Ignore already-lost WebGL contexts
+      }
+    })
   }
 })
 </script>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { OriginCardRect } from '@/stores/uiStore'
+import { releaseWebGLAfterDetach } from '@/utils/webglCleanup'
 
 const props = defineProps<{
   /** Underlying workspace element to snapshot once as the live refracted backdrop */
@@ -683,17 +684,28 @@ onBeforeUnmount(() => {
   pauseWaveLoop()
   resizeObserver?.disconnect()
   resizeObserver = null
-  if (gl) {
-    if (bgTex) gl.deleteTexture(bgTex)
-    if (waveTex) gl.deleteTexture(waveTex)
-    if (vao) gl.deleteVertexArray(vao)
-    if (program) gl.deleteProgram(program)
-  }
+  const glCtx = gl
+  const glBgTex = bgTex
+  const glWaveTex = waveTex
+  const glVao = vao
+  const glProg = program
   gl = null
   program = null
   bgTex = null
   waveTex = null
   vao = null
+  if (glCtx) {
+    releaseWebGLAfterDetach(canvas, () => {
+      try {
+        if (glBgTex) glCtx.deleteTexture(glBgTex)
+        if (glWaveTex) glCtx.deleteTexture(glWaveTex)
+        if (glVao) glCtx.deleteVertexArray(glVao)
+        if (glProg) glCtx.deleteProgram(glProg)
+      } catch {
+        // Ignore already-lost WebGL contexts
+      }
+    })
+  }
 })
 
 function triggerRipple(normX = 0.5, normY = 0.5, strength = 0.85, radius = 3.8) {
