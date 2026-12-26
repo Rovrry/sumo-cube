@@ -4,6 +4,7 @@ import { ChevronDown, Download, Info, Languages, Palette, RefreshCw, RotateCcw, 
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import LiquidGlassSlider from '@/components/common/LiquidGlassSlider.vue'
 import LiquidHueSlider from '@/components/common/LiquidHueSlider.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
@@ -29,7 +30,7 @@ import { useViewportLayout } from '@/utils/mobileEnv'
 import { useCylinderScroll } from '@/utils/useCylinderScroll'
 import { platformBridge } from '@/utils/platformBridge'
 import { ACCENT_SWEEP_PALETTES, buildHueSweepPalette, resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
-import type { AppLocale, BackupRecord, CubeMode, GlassEdgeEffect, ThemeTransitionStyle } from '@/types/domain'
+import type { BackupRecord, CubeMode, GlassEdgeEffect, ThemeTransitionStyle } from '@/types/domain'
 
 const { t, isEn } = useI18n()
 const mascot = useAiMascotStore()
@@ -282,11 +283,6 @@ async function handleDeleteSnapshot(snap: BackupRecord) {
   ui.notify('已删除快照', 'info')
 }
 
-const LANGUAGE_OPTIONS: Array<{ id: AppLocale; label: string }> = [
-  { id: 'zh-CN', label: '简体中文' },
-  { id: 'en-US', label: 'English' }
-]
-
 async function handleRestoreMissingPresets() {
   const res = await restoreMissingPresets()
   await library.loadMode(modeStore.currentMode)
@@ -430,58 +426,36 @@ async function handleResetLetterIcon(letter: string) {
           data-testid="language-settings"
           class="cb-pref-group p-5"
         >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <Languages class="h-4 w-4" style="color: var(--accent)" />
-            <h2 class="text-sm font-semibold">{{ t('settings.languageTitle') }}</h2>
-          </div>
-        </div>
-        <div
-          role="radiogroup"
-          aria-orientation="horizontal"
-          :aria-label="t('settings.languageTitle')"
-          data-glass-host=""
-          class="mt-3.5 grid gap-2.5 sm:grid-cols-2"
-          style="--cb-segmented-inactive-color: var(--text-primary)"
-        >
-          <GlassLens
-            :value="settings.locale"
-            orientation="grid"
-            :drag-select="true"
-            :touch-hold-ms="190"
-            :disabled="false"
-          />
-          <button
-            v-for="lang in LANGUAGE_OPTIONS"
-            :key="lang.id"
-            type="button"
-            role="radio"
-            :aria-checked="settings.locale === lang.id"
-            :data-testid="`locale-${lang.id}`"
-            class="relative cursor-pointer select-none rounded-xl border px-3.5 py-2.5 text-left transition-all"
-            :style="
-              settings.locale === lang.id
-                ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
-                : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="settings.setLocale(lang.id)"
-          >
-            <span
-              v-if="settings.locale === lang.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
-              style="background: var(--accent-soft)"
-            />
-            <div
-              class="relative z-20 text-xs font-semibold"
-              :style="{ color: settings.locale === lang.id ? 'var(--accent)' : 'var(--text-primary)' }"
-            >
-              {{ lang.label }}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Languages class="h-4 w-4" style="color: var(--accent)" />
+              <h2 class="text-sm font-semibold">{{ t('settings.languageTitle') }}</h2>
             </div>
-          </button>
-        </div>
-      </section>
+            <span
+              class="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+              style="background: var(--bg-surface-muted); color: var(--text-secondary)"
+            >
+              {{ settings.locale === 'zh-CN' ? '简体中文' : 'English' }}
+            </span>
+          </div>
+
+          <div
+            class="mt-4 flex flex-col items-center justify-center rounded-2xl border px-4 pb-5 pt-7"
+            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+          >
+            <KeycapLocaleToggle
+              test-id="settings-locale-toggle"
+              size="lg"
+              :locale="settings.locale"
+              :aria-label="t('settings.languageTitle')"
+              :expose-slot-test-ids="true"
+              @select="(loc) => settings.setLocale(loc)"
+            />
+            <div class="mt-3.5 text-xs font-medium tracking-wide" style="color: var(--text-muted)">
+              {{ settings.locale === 'zh-CN' ? '切换语言 · 简体中文 / English' : 'Switch Language · Chinese / English' }}
+            </div>
+          </div>
+        </section>
 
       <!-- Appearance Card 1/3: Theme Transition Style & Liquid Glass Edge Glow -->
       <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">

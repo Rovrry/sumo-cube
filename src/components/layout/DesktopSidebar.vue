@@ -20,6 +20,7 @@ import {
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import GlassLens from '@/components/common/GlassLens.vue'
 import GlassSegmented, { type GlassSegmentedOption } from '@/components/common/GlassSegmented.vue'
+import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -440,18 +441,15 @@ function toggleThemeMode(event?: MouseEvent) {
         </div>
       </button>
 
-      <div class="flex shrink-0 items-center gap-0.5">
-        <button
-          type="button"
-          data-testid="sidebar-locale-toggle"
+      <div class="flex shrink-0 items-center gap-1.5">
+        <KeycapLocaleToggle
+          test-id="sidebar-locale-toggle"
+          size="sm"
+          :locale="settings.locale"
           :aria-label="t('nav.switchLang')"
-          class="flex h-7 min-w-[28px] items-center justify-center rounded-md px-1.5 font-mono text-[10.5px] font-semibold transition-colors hover:bg-[var(--bg-hover)]"
-          style="color: var(--text-secondary)"
           :title="t('nav.switchLang')"
-          @click="toggleLocale"
-        >
-          {{ isEn ? '中' : 'EN' }}
-        </button>
+          @toggle="toggleLocale"
+        />
 
         <PixelThemeToggle
           test-id="sidebar-theme-toggle"

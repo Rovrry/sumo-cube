@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { Info, Search } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
+import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { useI18n } from '@/i18n'
@@ -272,15 +273,13 @@ onMounted(() => {
           @warm="(el) => warmLiquidThemeSweep(el)"
           @toggle="toggleTheme"
         />
-        <button
-          type="button"
+        <KeycapLocaleToggle
+          test-id="mobile-locale-toggle"
+          :size="isNarrowPhone ? 'sm' : 'md'"
+          :locale="settings.locale"
           :aria-label="isEn ? 'Switch Language' : '切换中英文'"
-          class="cb-btn-ghost flex items-center justify-center rounded-xl font-mono text-xs font-semibold"
-          :class="isNarrowPhone ? 'h-8 min-w-[32px] px-1.5' : 'h-9 min-w-[36px] px-2'"
-          @click="toggleLocale"
-        >
-          {{ isEn ? '中' : 'EN' }}
-        </button>
+          @toggle="toggleLocale"
+        />
         <button
           v-if="!isNarrowPhone"
           type="button"
