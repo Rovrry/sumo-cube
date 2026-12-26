@@ -585,9 +585,6 @@ onUnmounted(() => {
                   {{ isEn ? 'Battery' : '电量' }} {{ smartStore.batteryLevel }}%
                 </span>
               </div>
-              <p v-if="!isNarrowPhone" class="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                {{ t('smart.subtitle') }}
-              </p>
             </div>
           </div>
 

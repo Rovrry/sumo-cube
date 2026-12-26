@@ -80,7 +80,6 @@ const MESSAGES = {
 
     // Smart Cube
     'smart.title': 'CubeBridge 智能魔方',
-    'smart.subtitle': '电脑蓝牙直连 GAN / 魔域 / 奇艺智能魔方 · 54 色实时体态同步、手机网页陀螺仪测延迟与离线视频导出',
     'smart.connectBle': '连接蓝牙魔方',
     'smart.macKey': 'MAC 密钥',
     'smart.virtualCube': '虚拟魔方',
@@ -196,7 +195,6 @@ const MESSAGES = {
 
     // Smart Cube
     'smart.title': 'CubeBridge Smart Cube',
-    'smart.subtitle': 'Direct Linux BLE for GAN / MoYu / QiYi · Live 54-sticker posture, phone gyro latency & offline HD video export',
     'smart.connectBle': 'Connect BLE Cube',
     'smart.macKey': 'MAC Key',
     'smart.virtualCube': 'Virtual Cube',
