@@ -149,6 +149,8 @@ function handleGlobalKeydown(e: KeyboardEvent) {
     void router.push('/smart-cube')
   } else if (e.key === 'Escape' && ui.aboutOpen) {
     ui.closeAbout()
+  } else if (e.key === 'Escape' && ui.bottomColorOpen) {
+    ui.closeBottomColor()
   } else if (e.key === 'Escape' && ui.datePickerOpen) {
     ui.closeDatePicker()
   } else if (e.key === 'Escape' && ui.timerHistoryOpen) {
@@ -202,6 +204,10 @@ onMounted(async () => {
         }
         if (ui.aboutOpen) {
           ui.closeAbout()
+          return
+        }
+        if (ui.bottomColorOpen) {
+          ui.closeBottomColor()
           return
         }
         if (ui.datePickerOpen) {

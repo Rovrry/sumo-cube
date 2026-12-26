@@ -28,6 +28,7 @@ export const useUiStore = defineStore('ui', () => {
   const aboutOpen = ref(false)
   const timerHistoryOpen = ref(false)
   const datePickerOpen = ref(false)
+  const bottomColorOpen = ref(false)
   const smartCubeGuideOpen = ref(false)
   const mobileDrawerOpen = ref(false)
   const mobileDetailOpen = ref(false)
@@ -55,6 +56,14 @@ export const useUiStore = defineStore('ui', () => {
 
   function closeDatePicker() {
     datePickerOpen.value = false
+  }
+
+  function openBottomColor() {
+    bottomColorOpen.value = true
+  }
+
+  function closeBottomColor() {
+    bottomColorOpen.value = false
   }
 
   function openSmartCubeGuide() {
@@ -141,6 +150,9 @@ export const useUiStore = defineStore('ui', () => {
     datePickerOpen,
     openDatePicker,
     closeDatePicker,
+    bottomColorOpen,
+    openBottomColor,
+    closeBottomColor,
     smartCubeGuideOpen,
     openSmartCubeGuide,
     closeSmartCubeGuide,

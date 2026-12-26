@@ -1240,6 +1240,24 @@ describe('UI component smoke tests', () => {
     expect(remappedSrc).toContain('#22C55E')
     expect(remappedSrc).toContain('#3B82F6')
 
+    // Compact mode opens as a secondary modal (Teleport to body)
+    const compactBar = mount(BottomColorBar, { props: { compact: true }, global: { plugins: [pinia] } })
+    expect(document.body.querySelector('[data-testid="bottom-color-modal"]')).toBeNull()
+    await compactBar.find('button[data-testid="bottom-color-open-btn"]').trigger('click')
+    await flushPromises()
+    const colorModal = document.body.querySelector('[data-testid="bottom-color-modal"]')
+    expect(colorModal).not.toBeNull()
+    colorModal?.querySelector<HTMLButtonElement>('[data-testid="bottom-color-yellow"]')?.click()
+    await flushPromises()
+    expect(settings.formulaBottomColor).toBe('yellow')
+    expect(compactBar.find('[data-testid="bottom-color-summary"]').text()).toContain('黄底')
+    colorModal?.querySelector<HTMLButtonElement>('[data-testid="bottom-color-close-btn"]')?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="bottom-color-modal"]')).toBeNull()
+    // Restore blue for the Cube3DPlayer legend assertion right below
+    settings.setFormulaBottomColor('blue')
+    compactBar.unmount()
+
     // Cube3DPlayer defaults to Stage Mask ON & allows toggling between Stage Mask and Full Colors
     const cubeWrapper = mount(Cube3DPlayer, {
       props: {

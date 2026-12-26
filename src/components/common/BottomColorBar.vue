@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, ChevronDown, ChevronUp, RotateCcw } from 'lucide-vue-next'
+import { computed, onBeforeUnmount } from 'vue'
+import { Check, ChevronRight, Palette, RotateCcw, X } from 'lucide-vue-next'
 import GlassLens from '@/components/common/GlassLens.vue'
 import { ALL_WCA_COLORS, WCA_COLOR_DEFS } from '@/core/cubeColorScheme'
 import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
+import { useUiStore } from '@/stores/uiStore'
 import { useViewportLayout } from '@/utils/mobileEnv'
 import type { WcaColorId } from '@/types/domain'
 
@@ -18,10 +19,10 @@ const props = withDefaults(
 )
 
 const settings = useSettingStore()
+const ui = useUiStore()
 const { isEn } = useI18n()
 const { isNarrowPhone } = useViewportLayout()
-const phoneExpanded = ref(false)
-const isCollapsiblePhone = computed(() => props.compact && isNarrowPhone.value)
+const useModalTrigger = computed(() => props.compact)
 
 const palette = computed(() => settings.formulaColorPalette)
 const glassLensEnabled = computed(() => true)
@@ -33,6 +34,12 @@ function isLightColor(id: WcaColorId): boolean {
 function labelOf(id: WcaColorId): string {
   return isEn.value ? WCA_COLOR_DEFS[id].en : WCA_COLOR_DEFS[id].zh
 }
+
+onBeforeUnmount(() => {
+  if (props.compact) {
+    ui.closeBottomColor()
+  }
+})
 </script>
 
 <template>
@@ -40,22 +47,23 @@ function labelOf(id: WcaColorId): string {
     data-testid="bottom-color-bar"
     class="rounded-xl border"
     :class="
-      isCollapsiblePhone
-        ? 'px-2.5 py-1.5'
-        : compact
-          ? 'flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-3.5 py-2.5'
-          : 'flex flex-wrap items-center gap-x-3.5 gap-y-2.5 p-4'
+      useModalTrigger
+        ? isNarrowPhone
+          ? 'px-2.5 py-1.5'
+          : 'px-3.5 py-2'
+        : 'flex flex-wrap items-center gap-x-3.5 gap-y-2.5 p-4'
     "
     style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
   >
-    <!-- Portrait Phone Compact Summary Bar (Expands 6 Bottom + 4 Front Colors on Tap) -->
-    <div v-if="isCollapsiblePhone" class="flex items-center justify-between gap-2">
+    <!-- Compact Summary Bar (Both Desktop & Android -> Opens Secondary Modal on Click) -->
+    <div v-if="useModalTrigger" class="flex items-center justify-between gap-2">
       <button
         type="button"
         data-testid="bottom-color-summary"
-        class="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11.5px] font-semibold"
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left font-semibold"
+        :class="isNarrowPhone ? 'text-[11.5px]' : 'text-[12.5px]'"
         style="color: var(--text-primary)"
-        @click="phoneExpanded = !phoneExpanded"
+        @click="ui.openBottomColor()"
       >
         <span class="shrink-0 opacity-70">{{ isEn ? 'Base:' : '配色' }}</span>
         <span class="inline-flex shrink-0 items-center gap-1">
@@ -63,7 +71,7 @@ function labelOf(id: WcaColorId): string {
             class="h-2.5 w-2.5 rounded-full border border-slate-500/50"
             :style="{ backgroundColor: palette.faceHex.D }"
           />
-          <span>{{ isEn ? `D${palette.faceLabelsEn.D[0]}` : `${palette.faceLabelsZh.D}底` }}</span>
+          <span>{{ isEn ? `D ${palette.faceLabelsEn.D}` : `${palette.faceLabelsZh.D}底` }}</span>
         </span>
         <span class="opacity-35">·</span>
         <span class="inline-flex shrink-0 items-center gap-1">
@@ -71,7 +79,7 @@ function labelOf(id: WcaColorId): string {
             class="h-2.5 w-2.5 rounded-full border border-slate-500/50"
             :style="{ backgroundColor: palette.faceHex.F }"
           />
-          <span>{{ isEn ? `F${palette.faceLabelsEn.F[0]}` : `${palette.faceLabelsZh.F}前` }}</span>
+          <span>{{ isEn ? `F ${palette.faceLabelsEn.F}` : `${palette.faceLabelsZh.F}前` }}</span>
         </span>
         <span class="opacity-35">·</span>
         <span class="inline-flex shrink-0 items-center gap-1">
@@ -79,16 +87,27 @@ function labelOf(id: WcaColorId): string {
             class="h-2.5 w-2.5 rounded-full border border-slate-500/50"
             :style="{ backgroundColor: palette.faceHex.U }"
           />
-          <span>{{ isEn ? `U${palette.faceLabelsEn.U[0]}` : `${palette.faceLabelsZh.U}顶` }}</span>
+          <span>{{ isEn ? `U ${palette.faceLabelsEn.U}` : `${palette.faceLabelsZh.U}顶` }}</span>
         </span>
+        <template v-if="!isNarrowPhone">
+          <span class="opacity-35">·</span>
+          <span class="inline-flex shrink-0 items-center gap-1">
+            <span
+              class="h-2.5 w-2.5 rounded-full border border-slate-500/50"
+              :style="{ backgroundColor: palette.faceHex.R }"
+            />
+            <span>{{ isEn ? `R ${palette.faceLabelsEn.R}` : `${palette.faceLabelsZh.R}右` }}</span>
+          </span>
+        </template>
       </button>
 
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="flex shrink-0 items-center gap-1.5">
         <button
           v-if="!palette.isCanonical"
           type="button"
           data-testid="bottom-color-reset-btn"
-          class="inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold"
+          class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 font-semibold transition-colors hover:border-[var(--accent)]"
+          :class="isNarrowPhone ? 'h-6 text-[11px]' : 'h-7 text-[11.5px]'"
           style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--accent)"
           @click="settings.resetFormulaColorScheme()"
         >
@@ -97,21 +116,271 @@ function labelOf(id: WcaColorId): string {
         </button>
         <button
           type="button"
-          class="inline-flex h-6 items-center gap-0.5 rounded-md border px-1.5 text-[11px] font-medium"
+          data-testid="bottom-color-open-btn"
+          class="inline-flex cursor-pointer items-center gap-0.5 rounded-md border px-2 font-medium transition-colors hover:border-[var(--accent)]"
+          :class="isNarrowPhone ? 'h-6 text-[11px]' : 'h-7 text-[11.5px]'"
           style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
-          @click="phoneExpanded = !phoneExpanded"
+          @click="ui.openBottomColor()"
         >
-          <span>{{ phoneExpanded ? (isEn ? 'Hide' : '收起') : isEn ? 'Edit' : '换底色' }}</span>
-          <ChevronUp v-if="phoneExpanded" class="h-3 w-3" />
-          <ChevronDown v-else class="h-3 w-3" />
+          <span>{{ isEn ? 'Colors' : '换底色' }}</span>
+          <ChevronRight class="h-3 w-3" />
         </button>
       </div>
     </div>
 
-    <template v-if="!isCollapsiblePhone || phoneExpanded">
+    <!-- Compact Mode Secondary Modal (Unified Pill-to-Card Morph Animation) -->
+    <Teleport v-if="useModalTrigger" to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="ui.bottomColorOpen"
+          data-testid="bottom-color-modal"
+          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="ui.closeBottomColor()"
+        >
+          <div
+            class="cb-glass-modal flex max-h-[84dvh] w-full max-w-md flex-col overflow-hidden rounded-[22px] border shadow-2xl"
+            style="background: var(--bg-surface); border-color: var(--border-subtle)"
+          >
+            <!-- Modal Header -->
+            <div
+              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
+              style="border-color: var(--border-subtle)"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <Palette class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                <h2 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+                  {{ isEn ? 'Base & Front Orientation' : '换底色与朝向' }}
+                </h2>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  v-if="!palette.isCanonical"
+                  type="button"
+                  data-testid="bottom-color-modal-reset-btn"
+                  class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+                  style="color: var(--accent)"
+                  @click="settings.resetFormulaColorScheme()"
+                >
+                  <RotateCcw class="h-3 w-3" />
+                  <span>{{ isEn ? 'White Base' : '恢复白底' }}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="bottom-color-close-btn"
+                  :aria-label="isEn ? 'Close' : '关闭'"
+                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                  style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                  @click="ui.closeBottomColor()"
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="cb-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
+              <!-- Live 4-Face Orientation Preview Bar -->
+              <div
+                class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold"
+                style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
+              >
+                <span class="inline-flex items-center gap-1.5">
+                  <span
+                    class="h-3 w-3 rounded-full border border-slate-500/50"
+                    :style="{ backgroundColor: palette.faceHex.D }"
+                  />
+                  <span>{{ isEn ? `D ${palette.faceLabelsEn.D}` : `${palette.faceLabelsZh.D}底` }}</span>
+                </span>
+                <span class="opacity-35">·</span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span
+                    class="h-3 w-3 rounded-full border border-slate-500/50"
+                    :style="{ backgroundColor: palette.faceHex.U }"
+                  />
+                  <span>{{ isEn ? `U ${palette.faceLabelsEn.U}` : `${palette.faceLabelsZh.U}顶` }}</span>
+                </span>
+                <span class="opacity-35">·</span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span
+                    class="h-3 w-3 rounded-full border border-slate-500/50"
+                    :style="{ backgroundColor: palette.faceHex.F }"
+                  />
+                  <span>{{ isEn ? `F ${palette.faceLabelsEn.F}` : `${palette.faceLabelsZh.F}前` }}</span>
+                </span>
+                <span class="opacity-35">·</span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span
+                    class="h-3 w-3 rounded-full border border-slate-500/50"
+                    :style="{ backgroundColor: palette.faceHex.R }"
+                  />
+                  <span>{{ isEn ? `R ${palette.faceLabelsEn.R}` : `${palette.faceLabelsZh.R}右` }}</span>
+                </span>
+              </div>
+
+              <!-- 6 WCA Bottom Colors -->
+              <div>
+                <div class="mb-2 text-xs font-semibold" style="color: var(--text-secondary)">
+                  {{ isEn ? 'Bottom Color (D)' : '选择底面颜色 (D)' }}
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-orientation="horizontal"
+                  :aria-label="isEn ? 'Bottom Color' : '底色选择'"
+                  data-glass-host=""
+                  data-testid="bottom-color-group"
+                  class="grid grid-cols-3 gap-2"
+                  style="--cb-segmented-inactive-color: var(--text-secondary)"
+                >
+                  <GlassLens
+                    :value="settings.formulaBottomColor"
+                    orientation="grid"
+                    :drag-select="true"
+                    :touch-hold-ms="190"
+                    :disabled="!glassLensEnabled"
+                  />
+                  <button
+                    v-for="colorId in ALL_WCA_COLORS"
+                    :key="`modal-bottom-${colorId}`"
+                    type="button"
+                    role="radio"
+                    :aria-checked="settings.formulaBottomColor === colorId"
+                    :data-testid="`bottom-color-${colorId}`"
+                    class="relative inline-flex h-10 cursor-pointer select-none items-center justify-center gap-2 rounded-xl border px-3 text-[13px] font-semibold transition-colors"
+                    :style="
+                      settings.formulaBottomColor === colorId
+                        ? {
+                            background: 'transparent',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-primary)'
+                          }
+                        : {
+                            background: 'var(--bg-surface-muted)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)'
+                          }
+                    "
+                    @click="settings.setFormulaBottomColor(colorId)"
+                  >
+                    <span
+                      v-if="settings.formulaBottomColor === colorId"
+                      aria-hidden="true"
+                      data-glass-highlight=""
+                      class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                      style="background: var(--accent-soft)"
+                    />
+                    <span
+                      class="relative z-20 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                      :style="{
+                        backgroundColor: WCA_COLOR_DEFS[colorId].hex,
+                        borderColor: isLightColor(colorId) ? 'rgba(100, 116, 139, 0.7)' : 'rgba(15, 23, 42, 0.25)'
+                      }"
+                    >
+                      <Check
+                        v-if="settings.formulaBottomColor === colorId"
+                        class="h-2.5 w-2.5 stroke-[3.2]"
+                        :style="{ color: isLightColor(colorId) ? '#0F172A' : '#FFFFFF' }"
+                      />
+                    </span>
+                    <span class="relative z-20">{{ labelOf(colorId) }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 4 Valid Adjacent Front Colors -->
+              <div>
+                <div class="mb-2 text-xs font-semibold" style="color: var(--text-secondary)">
+                  {{ isEn ? 'Front Color (F)' : '选择正面朝向 (F)' }}
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-orientation="horizontal"
+                  :aria-label="isEn ? 'Front Color' : '前面选择'"
+                  data-glass-host=""
+                  data-testid="front-color-group"
+                  class="grid grid-cols-2 gap-2"
+                  style="--cb-segmented-inactive-color: var(--text-secondary)"
+                >
+                  <GlassLens
+                    :key="settings.formulaBottomColor"
+                    :value="settings.formulaFrontColor"
+                    orientation="grid"
+                    :drag-select="true"
+                    :touch-hold-ms="190"
+                    :disabled="!glassLensEnabled"
+                  />
+                  <button
+                    v-for="frontId in settings.validFormulaFrontColors"
+                    :key="`modal-front-${frontId}`"
+                    type="button"
+                    role="radio"
+                    :aria-checked="settings.formulaFrontColor === frontId"
+                    :data-testid="`front-color-${frontId}`"
+                    class="relative inline-flex h-10 cursor-pointer select-none items-center justify-center gap-2 rounded-xl border px-3 text-[13px] font-semibold transition-colors"
+                    :style="
+                      settings.formulaFrontColor === frontId
+                        ? {
+                            background: 'transparent',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-primary)'
+                          }
+                        : {
+                            background: 'var(--bg-surface-muted)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)'
+                          }
+                    "
+                    @click="settings.setFormulaFrontColor(frontId)"
+                  >
+                    <span
+                      v-if="settings.formulaFrontColor === frontId"
+                      aria-hidden="true"
+                      data-glass-highlight=""
+                      class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                      style="background: var(--accent-soft)"
+                    />
+                    <span
+                      class="relative z-20 h-3.5 w-3.5 shrink-0 rounded-full border"
+                      :style="{
+                        backgroundColor: WCA_COLOR_DEFS[frontId].hex,
+                        borderColor: isLightColor(frontId) ? 'rgba(100, 116, 139, 0.7)' : 'rgba(15, 23, 42, 0.25)'
+                      }"
+                    />
+                    <span class="relative z-20">{{ labelOf(frontId) }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div
+              class="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3"
+              style="border-color: var(--border-subtle)"
+            >
+              <span class="text-[11px]" style="color: var(--text-muted)">
+                {{ isEn ? 'Syncs 2D legends & 3D cube live' : '全库图例与 3D 魔方演示实时同步' }}
+              </span>
+              <button
+                type="button"
+                data-testid="bottom-color-done-btn"
+                class="cb-btn-primary rounded-lg px-4 py-1.5 text-xs font-semibold"
+                @click="ui.closeBottomColor()"
+              >
+                {{ isEn ? 'Done' : '完成' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <template v-if="!useModalTrigger">
     <!-- Bottom Color Selector (6 Large Tactile WCA Pill Buttons with Swatch + Label) -->
-    <div class="flex items-center gap-2" :class="isCollapsiblePhone ? 'mt-2 overflow-x-auto pb-0.5' : 'flex-wrap'" :style="isCollapsiblePhone ? { scrollbarWidth: 'none' } : undefined">
-      <span class="shrink-0 whitespace-nowrap font-semibold" :class="isCollapsiblePhone ? 'text-[11.5px]' : 'text-[13px]'" style="color: var(--text-primary)">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="shrink-0 whitespace-nowrap text-[13px] font-semibold" style="color: var(--text-primary)">
         {{ isEn ? 'Bottom (D)' : '底色' }}
       </span>
       <div
@@ -120,13 +389,12 @@ function labelOf(id: WcaColorId): string {
         :aria-label="isEn ? 'Bottom Color' : '底色选择'"
         data-glass-host=""
         data-testid="bottom-color-group"
-        class="flex items-center gap-1.5"
-        :class="isCollapsiblePhone ? 'flex-nowrap shrink-0' : 'flex-wrap'"
+        class="flex flex-wrap items-center gap-1.5"
         style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
         <GlassLens
           :value="settings.formulaBottomColor"
-          :orientation="isCollapsiblePhone ? 'horizontal' : 'grid'"
+          orientation="grid"
           :drag-select="true"
           :touch-hold-ms="190"
           :disabled="!glassLensEnabled"
@@ -184,8 +452,8 @@ function labelOf(id: WcaColorId): string {
     <div class="hidden h-5 w-px shrink-0 sm:block" style="background: var(--border-subtle)" />
 
     <!-- Valid Adjacent Front Color Selector (4 Large Physical WCA Neighbor Pills) -->
-    <div class="flex items-center gap-2" :class="isCollapsiblePhone ? 'mt-1.5 overflow-x-auto pb-0.5' : 'flex-wrap'" :style="isCollapsiblePhone ? { scrollbarWidth: 'none' } : undefined">
-      <span class="shrink-0 whitespace-nowrap font-semibold" :class="isCollapsiblePhone ? 'text-[11.5px]' : 'text-[13px]'" style="color: var(--text-primary)">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="shrink-0 whitespace-nowrap text-[13px] font-semibold" style="color: var(--text-primary)">
         {{ isEn ? 'Front (F)' : '前面' }}
       </span>
       <div
@@ -194,14 +462,13 @@ function labelOf(id: WcaColorId): string {
         :aria-label="isEn ? 'Front Color' : '前面选择'"
         data-glass-host=""
         data-testid="front-color-group"
-        class="flex items-center gap-1.5"
-        :class="isCollapsiblePhone ? 'flex-nowrap shrink-0' : 'flex-wrap'"
+        class="flex flex-wrap items-center gap-1.5"
         style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
         <GlassLens
           :key="settings.formulaBottomColor"
           :value="settings.formulaFrontColor"
-          :orientation="isCollapsiblePhone ? 'horizontal' : 'grid'"
+          orientation="grid"
           :drag-select="true"
           :touch-hold-ms="190"
           :disabled="!glassLensEnabled"
@@ -251,7 +518,7 @@ function labelOf(id: WcaColorId): string {
     </div>
 
     <!-- Live 4-Face Orientation Summary Chip + Reset -->
-    <div v-if="!isCollapsiblePhone" class="ml-auto flex flex-wrap items-center gap-2">
+    <div class="ml-auto flex flex-wrap items-center gap-2">
       <span
         data-testid="bottom-color-summary"
         class="inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-[12.5px] font-semibold"
