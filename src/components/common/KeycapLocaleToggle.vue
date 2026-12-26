@@ -124,7 +124,7 @@ onBeforeUnmount(() => {
         :key="`sh-${hopSeq}`"
       />
 
-      <!-- Physical 3D Double-Sided Matte Keycap Block -->
+      <!-- Physical 3D Matte Keycap Block (Double-sided ONLY during active 3D hop so 2D theme-sweep snapshots never paint the hidden back face) -->
       <span
         aria-hidden="true"
         class="cb-keycap-stage pointer-events-none"
@@ -137,8 +137,11 @@ onBeforeUnmount(() => {
           ]"
           :key="`kc-${hopSeq}`"
         >
-          <span class="cb-keycap-face cb-keycap-face--front">中</span>
-          <span class="cb-keycap-face cb-keycap-face--back">EN</span>
+          <template v-if="hopDir !== null">
+            <span class="cb-keycap-face cb-keycap-face--front">中</span>
+            <span class="cb-keycap-face cb-keycap-face--back">EN</span>
+          </template>
+          <span v-else class="cb-keycap-face">{{ locale === 'en-US' ? 'EN' : '中' }}</span>
         </span>
       </span>
     </div>
@@ -185,8 +188,11 @@ onBeforeUnmount(() => {
           ]"
           :key="`kc-b-${hopSeq}`"
         >
-          <span class="cb-keycap-face cb-keycap-face--front">中</span>
-          <span class="cb-keycap-face cb-keycap-face--back">EN</span>
+          <template v-if="hopDir !== null">
+            <span class="cb-keycap-face cb-keycap-face--front">中</span>
+            <span class="cb-keycap-face cb-keycap-face--back">EN</span>
+          </template>
+          <span v-else class="cb-keycap-face">{{ locale === 'en-US' ? 'EN' : '中' }}</span>
         </span>
       </span>
     </span>
@@ -316,7 +322,7 @@ onBeforeUnmount(() => {
   animation: cb-kt-shadow-left 480ms cubic-bezier(0.32, 0.72, 0.22, 1) forwards;
 }
 
-/* Physical 3D Matte Keycap Block (Double-Sided) */
+/* Physical 3D Matte Keycap Block (Pure 2D at rest; Double-Sided 3D during active hop) */
 .cb-keycap-block {
   position: absolute;
   left: var(--kt-pad);
@@ -325,11 +331,11 @@ onBeforeUnmount(() => {
   height: var(--kt-cap-h);
   transform-style: preserve-3d;
   will-change: transform;
-  transform: translate3d(0, 0, 0) rotateY(0deg);
+  transform: translate3d(0, 0, 0);
 }
 
 .cb-keycap-block.is-right {
-  transform: translate3d(var(--kt-travel), 0, 0) rotateY(180deg);
+  transform: translate3d(var(--kt-travel), 0, 0);
 }
 
 .cb-keycap-block.is-hop-right {
@@ -385,12 +391,12 @@ onBeforeUnmount(() => {
 
 /* Hover subtle lift */
 .cb-keycap-toggle:hover .cb-keycap-block:not(.is-hop-right):not(.is-hop-left).is-left {
-  transform: translate3d(0, -1px, 2px) rotateY(0deg);
+  transform: translate3d(0, -1px, 0);
   transition: transform 140ms ease;
 }
 
 .cb-keycap-toggle:hover .cb-keycap-block:not(.is-hop-right):not(.is-hop-left).is-right {
-  transform: translate3d(var(--kt-travel), -1px, 2px) rotateY(180deg);
+  transform: translate3d(var(--kt-travel), -1px, 0);
   transition: transform 140ms ease;
 }
 
