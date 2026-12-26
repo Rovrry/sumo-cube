@@ -571,6 +571,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     const padHalf = Math.ceil(tall * 0.75) + 18
 
     const maxSliceH = isAndroidFastPath ? 720 : 960
+    const minSliceH = Math.min(totalH, 140)
     if (forDrag) {
       let top = Math.max(0, Math.min(visTop, Math.floor(fromY - padHalf)))
       let bottom = Math.min(totalH, Math.max(visBottom, Math.ceil(fromY + padHalf)))
@@ -579,20 +580,21 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
         top = Math.max(0, Math.min(totalH - maxSliceH, Math.round(fromY - maxSliceH / 2)))
         bottom = Math.min(totalH, top + maxSliceH)
       }
-      lockedSlice = { top, height: Math.max(140, bottom - top) }
+      const clampedH = Math.min(totalH - top, Math.max(minSliceH, bottom - top))
+      lockedSlice = { top, height: Math.max(1, clampedH) }
       return
     }
 
     // Tight vertical bounding slice covering ONLY the start and destination cards (cuts pixel count ~60-80%)
     const minY = Math.max(0, Math.floor(Math.min(fromY, toY) - padHalf))
     const maxY = Math.min(totalH, Math.ceil(Math.max(fromY, toY) + padHalf))
-    let top = Math.max(0, Math.min(minY, totalH - 140))
-    let height = Math.max(140, maxY - top)
+    let top = Math.max(0, Math.min(minY, Math.max(0, totalH - minSliceH)))
+    let height = Math.min(totalH - top, Math.max(minSliceH, maxY - top))
     if (height > maxSliceH) {
       top = Math.max(0, Math.min(totalH - maxSliceH, Math.round(toY - maxSliceH / 2)))
       height = Math.min(maxSliceH, totalH - top)
     }
-    lockedSlice = { top, height }
+    lockedSlice = { top, height: Math.max(1, height) }
   }
 
   const luminance = (c: readonly number[]) => {
@@ -775,10 +777,12 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
         return false
       }
       // Edge auto-scroll when dragging the liquid glass lens near top/bottom of a scrollable grid or list
+      // ONLY engage when the grid itself actually extends beyond the scroll viewport edge (never on compact fully-visible grids)
       if (pressed && active && isGrid && (touchScrollLocked || !isTouchFinger)) {
         const scroller = activeScrollHost ?? (activeScrollHost = findVerticalScrollHost(root))
         if (scroller) {
           const sRect = scroller.getBoundingClientRect()
+          const rootRect = root.getBoundingClientRect()
           const winH = window.innerHeight || 900
           const topEdge = Math.max(0, sRect.top)
           const dockClearance = isAndroidFastPath && sRect.bottom > winH - 40 ? 78 : 0
@@ -788,10 +792,16 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
           let scrollVel = 0
           const distTop = lastClientY - topEdge
           const distBot = botEdge - lastClientY
-          if (distBot < edgeZone && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1) {
+          const hasOverflowBelow = rootRect.bottom > botEdge + 4
+          const hasOverflowAbove = rootRect.top < topEdge - 4
+          if (
+            hasOverflowBelow &&
+            distBot < edgeZone &&
+            scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1
+          ) {
             const ratio = clamp(1 - Math.max(0, distBot) / edgeZone, 0, 1)
             scrollVel = 130 + 460 * ratio * ratio
-          } else if (distTop < edgeZone && scroller.scrollTop > 0) {
+          } else if (hasOverflowAbove && distTop < edgeZone && scroller.scrollTop > 0) {
             const ratio = clamp(1 - Math.max(0, distTop) / edgeZone, 0, 1)
             scrollVel = -(130 + 460 * ratio * ratio)
           }
@@ -899,13 +909,14 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const padX = isGrid ? 12 : vertical ? 10 : 16
       const tall = Math.max(target.h, mh.x)
       const inHStrip = Boolean(root.closest('.cb-hstrip-scroll'))
-      const padTop = inHStrip ? 5 : isGrid ? 18 : Math.round(tall * 0.3 + 6)
-      const padBottom = inHStrip ? 5 : isGrid ? 26 : Math.round(tall * 1.1 + 8)
       if (cachedRootRect.width < 1 || cachedRootRect.height < 1) {
         refreshRootRect()
       }
       const box = cachedRootRect
       const totalH = box.height
+      const compactGrid = isGrid && totalH <= 180
+      const padTop = inHStrip ? 5 : compactGrid ? 10 : isGrid ? 18 : Math.round(tall * 0.3 + 6)
+      const padBottom = inHStrip ? 5 : compactGrid ? 10 : isGrid ? 26 : Math.round(tall * 1.1 + 8)
 
       // Use the locked compact slice so canvas dimensions stay stable across every frame of a slide/drag;
       // if an extended drag approaches the slice boundary, re-center cleanly so the lens is never clipped.
