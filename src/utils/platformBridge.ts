@@ -1,5 +1,13 @@
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
+import {
+  cancelLocalAiCompletion,
+  fetchLocalAiModels,
+  getLocalAiConfig,
+  runLocalAiCompletion,
+  saveLocalAiConfig,
+  testLocalAiConnection
+} from '@/utils/mobileAiGateway'
 import { isAndroidNative, isCapacitorNative } from '@/utils/mobileEnv'
 import type {
   AiFetchModelsResult,
@@ -18,20 +26,6 @@ import type {
 } from '@/types/domain'
 
 const WEB_FALLBACK_VERSION = '1.11.0'
-
-const DEFAULT_WEB_AI_CONFIG: AiGatewayPublicConfig = {
-  enabled: false,
-  presetId: 'deepseek',
-  protocol: 'openai-compat',
-  baseUrl: 'https://api.deepseek.com/v1',
-  model: 'deepseek-chat',
-  thinkingDepth: 'off',
-  pauseThresholdMode: 'auto',
-  customPauseThresholdMs: 400,
-  hasApiKey: false,
-  maskedApiKey: ''
-}
-let webFallbackAiConfig: AiGatewayPublicConfig = { ...DEFAULT_WEB_AI_CONFIG }
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = ''
@@ -228,41 +222,28 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.getAiConfig) {
       return window.cubebaseAPI.getAiConfig()
     }
-    return { ...webFallbackAiConfig }
+    return getLocalAiConfig()
   },
 
   async saveAiConfig(payload: AiGatewaySavePayload): Promise<AiGatewayPublicConfig> {
     if (window.cubebaseAPI?.saveAiConfig) {
       return window.cubebaseAPI.saveAiConfig(payload)
     }
-    const nextHasKey = payload.clearApiKey ? false : payload.apiKey ? true : webFallbackAiConfig.hasApiKey
-    webFallbackAiConfig = {
-      enabled: payload.enabled,
-      presetId: payload.presetId,
-      protocol: payload.protocol,
-      baseUrl: payload.baseUrl,
-      model: payload.model,
-      thinkingDepth: payload.thinkingDepth,
-      pauseThresholdMode: payload.pauseThresholdMode,
-      customPauseThresholdMs: payload.customPauseThresholdMs,
-      hasApiKey: nextHasKey,
-      maskedApiKey: nextHasKey ? '••••' : ''
-    }
-    return { ...webFallbackAiConfig }
+    return saveLocalAiConfig(payload)
   },
 
   async fetchAiModels(override?: Partial<AiGatewaySavePayload>): Promise<AiFetchModelsResult> {
     if (window.cubebaseAPI?.fetchAiModels) {
       return window.cubebaseAPI.fetchAiModels(override)
     }
-    return { ok: false, models: [], error: '拉取网关模型列表仅支持在桌面客户端中运行' }
+    return fetchLocalAiModels(override)
   },
 
   async testAiConnection(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
     if (window.cubebaseAPI?.testAiConnection) {
       return window.cubebaseAPI.testAiConnection(override)
     }
-    return { ok: false, error: '外部大模型连通性测试仅支持在桌面客户端中运行' }
+    return testLocalAiConnection(override)
   },
 
   async runAiCompletion(
@@ -273,7 +254,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.runAiCompletion) {
       return window.cubebaseAPI.runAiCompletion(systemPrompt, userPrompt, options)
     }
-    return { ok: false, error: '当前预览环境不支持调用外部大模型接口，请在桌面客户端中使用。' }
+    return runLocalAiCompletion(systemPrompt, userPrompt, options)
   },
 
   onAiStreamChunk(listener: (event: AiStreamChunkEvent) => void) {
@@ -286,7 +267,9 @@ export const platformBridge: CubebaseElectronAPI = {
   async cancelAiCompletion(requestId?: string): Promise<void> {
     if (window.cubebaseAPI?.cancelAiCompletion) {
       await window.cubebaseAPI.cancelAiCompletion(requestId)
+      return
     }
+    cancelLocalAiCompletion(requestId)
   },
 
   async getAppInfo(): Promise<AppRuntimeInfo> {

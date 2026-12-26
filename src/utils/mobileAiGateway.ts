@@ -1,0 +1,805 @@
+import { CapacitorHttp } from '@capacitor/core'
+import { isCapacitorNative } from '@/utils/mobileEnv'
+import type {
+  AiApiProtocol,
+  AiChannelPublicConfig,
+  AiChannelSavePayload,
+  AiFetchedModelItem,
+  AiFetchModelsResult,
+  AiGatewayPublicConfig,
+  AiGatewaySavePayload,
+  AiGatewayTestResult,
+  AiLlmCompletionOptions,
+  AiLlmCompletionResult,
+  AiThinkingDepth
+} from '@/types/domain'
+
+const STORAGE_KEY = 'sumo-ai-gateway-v2'
+const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
+
+interface LocalStoredKey {
+  id: string
+  label: string
+  secret: string
+}
+
+interface LocalStoredChannel {
+  id: string
+  name: string
+  presetId: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  thinkingDepth: AiThinkingDepth
+  keys: LocalStoredKey[]
+  activeKeyId: string | null
+}
+
+interface LocalStoredGateway {
+  enabled: boolean
+  pauseThresholdMode: 'auto' | 'manual'
+  customPauseThresholdMs: number
+  activeChannelId: string
+  channels: LocalStoredChannel[]
+}
+
+const activeAbortMap = new Map<string, AbortController>()
+
+function normalizeDepth(val: unknown): AiThinkingDepth {
+  return VALID_DEPTHS.includes(val as AiThinkingDepth) ? (val as AiThinkingDepth) : 'off'
+}
+
+function maskKey(key: string): string {
+  if (!key) return ''
+  if (key.length <= 8) return '••••••••'
+  return `${key.slice(0, 4)}••••${key.slice(-4)}`
+}
+
+function defaultChannelName(presetId: string, idx = 1): string {
+  if (presetId === 'deepseek') return 'DeepSeek'
+  return `自定义渠道 ${idx}`
+}
+
+function createDefaultGateway(): LocalStoredGateway {
+  return {
+    enabled: false,
+    pauseThresholdMode: 'auto',
+    customPauseThresholdMs: 400,
+    activeChannelId: 'ch-default',
+    channels: [
+      {
+        id: 'ch-default',
+        name: 'DeepSeek',
+        presetId: 'deepseek',
+        protocol: 'openai-compat',
+        baseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+        thinkingDepth: 'off',
+        keys: [],
+        activeKeyId: null
+      }
+    ]
+  }
+}
+
+let memoryStore: LocalStoredGateway | null = null
+
+function normalizeGateway(raw: Partial<LocalStoredGateway> | null | undefined): LocalStoredGateway {
+  const base = createDefaultGateway()
+  if (!raw || !Array.isArray(raw.channels) || raw.channels.length === 0) {
+    return base
+  }
+  const channels: LocalStoredChannel[] = raw.channels.map((ch, idx) => {
+    const protocol: AiApiProtocol =
+      ch.protocol === 'anthropic' || ch.protocol === 'ollama' ? ch.protocol : 'openai-compat'
+    const keys: LocalStoredKey[] = Array.isArray(ch.keys)
+      ? ch.keys
+          .filter((k) => k && typeof k.id === 'string' && k.id.trim().length > 0 && typeof k.secret === 'string' && k.secret.trim().length > 0)
+          .map((k, kIdx) => ({
+            id: k.id.trim(),
+            label: typeof k.label === 'string' && k.label.trim() ? k.label.trim() : `Key #${kIdx + 1}`,
+            secret: k.secret.trim()
+          }))
+      : []
+    const activeKeyId =
+      ch.activeKeyId && keys.some((k) => k.id === ch.activeKeyId) ? ch.activeKeyId : keys[0]?.id ?? null
+    return {
+      id: typeof ch.id === 'string' && ch.id.trim() ? ch.id.trim() : `ch-${idx + 1}`,
+      name:
+        typeof ch.name === 'string' && ch.name.trim()
+          ? ch.name.trim()
+          : defaultChannelName(ch.presetId || 'custom', idx + 1),
+      presetId: String(ch.presetId || 'custom'),
+      protocol,
+      baseUrl: String(ch.baseUrl || '').trim().replace(/\/+$/, ''),
+      model: String(ch.model || '').trim(),
+      thinkingDepth: normalizeDepth(ch.thinkingDepth),
+      keys,
+      activeKeyId
+    }
+  })
+  const activeChannelId =
+    raw.activeChannelId && channels.some((c) => c.id === raw.activeChannelId) ? raw.activeChannelId : channels[0].id
+  return {
+    enabled: Boolean(raw.enabled),
+    pauseThresholdMode: raw.pauseThresholdMode === 'manual' ? 'manual' : 'auto',
+    customPauseThresholdMs: Math.max(200, Math.min(1200, Math.round(Number(raw.customPauseThresholdMs) || 400))),
+    activeChannelId,
+    channels
+  }
+}
+
+function readLocalGateway(): LocalStoredGateway {
+  if (memoryStore) return memoryStore
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      if (raw) {
+        memoryStore = normalizeGateway(JSON.parse(raw) as Partial<LocalStoredGateway>)
+        return memoryStore
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  memoryStore = createDefaultGateway()
+  return memoryStore
+}
+
+function writeLocalGateway(next: LocalStoredGateway): void {
+  memoryStore = next
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    }
+  } catch {
+    // Ignore quota/storage errors
+  }
+}
+
+export function resetLocalAiGatewayForTests(): void {
+  memoryStore = null
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_KEY)
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function toPublicChannel(ch: LocalStoredChannel): AiChannelPublicConfig {
+  const keys = ch.keys.map((k) => ({
+    id: k.id,
+    label: k.label,
+    maskedKey: maskKey(k.secret)
+  }))
+  const activeKeyId = ch.activeKeyId && keys.some((k) => k.id === ch.activeKeyId) ? ch.activeKeyId : keys[0]?.id ?? null
+  const activeKeyObj = keys.find((k) => k.id === activeKeyId)
+  return {
+    id: ch.id,
+    name: ch.name,
+    presetId: ch.presetId,
+    protocol: ch.protocol,
+    baseUrl: ch.baseUrl,
+    model: ch.model,
+    thinkingDepth: ch.thinkingDepth,
+    keys,
+    activeKeyId,
+    hasApiKey: Boolean(activeKeyObj?.maskedKey),
+    maskedApiKey: activeKeyObj?.maskedKey ?? ''
+  }
+}
+
+export function getLocalAiConfig(): AiGatewayPublicConfig {
+  const cfg = readLocalGateway()
+  const publicChannels = cfg.channels.map(toPublicChannel)
+  const active = publicChannels.find((c) => c.id === cfg.activeChannelId) ?? publicChannels[0]
+  return {
+    enabled: cfg.enabled,
+    presetId: active.presetId,
+    protocol: active.protocol,
+    baseUrl: active.baseUrl,
+    model: active.model,
+    thinkingDepth: active.thinkingDepth,
+    pauseThresholdMode: cfg.pauseThresholdMode,
+    customPauseThresholdMs: cfg.customPauseThresholdMs,
+    hasApiKey: active.hasApiKey,
+    maskedApiKey: active.maskedApiKey,
+    activeChannelId: active.id,
+    channels: publicChannels
+  }
+}
+
+function mergeLocalChannel(
+  incoming: AiChannelSavePayload,
+  prevChannel: LocalStoredChannel | undefined,
+  idx: number
+): LocalStoredChannel {
+  const protocol: AiApiProtocol =
+    incoming.protocol === 'anthropic' || incoming.protocol === 'ollama' ? incoming.protocol : 'openai-compat'
+  const prevKeys = new Map<string, LocalStoredKey>((prevChannel?.keys ?? []).map((k) => [k.id, k]))
+
+  let nextKeys: LocalStoredKey[] = []
+  if (Array.isArray(incoming.keys)) {
+    for (let i = 0; i < incoming.keys.length; i++) {
+      const item = incoming.keys[i]
+      if (!item || typeof item.id !== 'string' || !item.id.trim()) continue
+      const id = item.id.trim()
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : `Key #${i + 1}`
+      const plain = typeof item.apiKey === 'string' ? item.apiKey.trim() : ''
+      if (plain.length > 0) {
+        nextKeys.push({ id, label, secret: plain })
+      } else {
+        const existing = prevKeys.get(id)
+        if (existing) {
+          nextKeys.push({ id, label, secret: existing.secret })
+        }
+      }
+    }
+  } else {
+    nextKeys = [...(prevChannel?.keys ?? [])]
+  }
+
+  if (incoming.clearApiKey) {
+    nextKeys = []
+  } else if (typeof incoming.apiKey === 'string' && incoming.apiKey.trim().length > 0) {
+    const newId = `key-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const label =
+      typeof incoming.apiKeyLabel === 'string' && incoming.apiKeyLabel.trim()
+        ? incoming.apiKeyLabel.trim()
+        : `Key #${nextKeys.length + 1}`
+    nextKeys.push({ id: newId, label, secret: incoming.apiKey.trim() })
+    incoming.activeKeyId = newId
+  }
+
+  const activeKeyId =
+    incoming.activeKeyId && nextKeys.some((k) => k.id === incoming.activeKeyId)
+      ? incoming.activeKeyId
+      : nextKeys[0]?.id ?? null
+
+  return {
+    id: incoming.id.trim() || `ch-${idx + 1}`,
+    name: incoming.name?.trim() || defaultChannelName(incoming.presetId || 'custom', idx + 1),
+    presetId: String(incoming.presetId || 'custom'),
+    protocol,
+    baseUrl: String(incoming.baseUrl || '').trim().replace(/\/+$/, ''),
+    model: String(incoming.model || '').trim(),
+    thinkingDepth: normalizeDepth(incoming.thinkingDepth),
+    keys: nextKeys,
+    activeKeyId
+  }
+}
+
+export function saveLocalAiConfig(payload: AiGatewaySavePayload): AiGatewayPublicConfig {
+  const prev = readLocalGateway()
+  const prevMap = new Map<string, LocalStoredChannel>(prev.channels.map((c) => [c.id, c]))
+
+  let nextChannels: LocalStoredChannel[]
+  let nextActiveId: string
+
+  if (Array.isArray(payload.channels) && payload.channels.length > 0) {
+    nextChannels = payload.channels.map((ch, idx) => mergeLocalChannel(ch, prevMap.get(ch.id), idx))
+    nextActiveId =
+      payload.activeChannelId && nextChannels.some((c) => c.id === payload.activeChannelId)
+        ? payload.activeChannelId
+        : nextChannels[0].id
+  } else {
+    const activePrev = prevMap.get(prev.activeChannelId) ?? prev.channels[0]
+    const updatedActive = mergeLocalChannel(
+      {
+        id: activePrev.id,
+        name: activePrev.name,
+        presetId: String(payload.presetId || activePrev.presetId),
+        protocol: payload.protocol,
+        baseUrl: payload.baseUrl,
+        model: payload.model,
+        thinkingDepth: payload.thinkingDepth,
+        keys: activePrev.keys.map((k) => ({ id: k.id, label: k.label })),
+        activeKeyId: activePrev.activeKeyId,
+        apiKey: payload.apiKey,
+        clearApiKey: payload.clearApiKey
+      },
+      activePrev,
+      0
+    )
+    nextChannels = prev.channels.map((c) => (c.id === activePrev.id ? updatedActive : c))
+    nextActiveId = updatedActive.id
+  }
+
+  writeLocalGateway({
+    enabled: Boolean(payload.enabled),
+    pauseThresholdMode: payload.pauseThresholdMode === 'manual' ? 'manual' : 'auto',
+    customPauseThresholdMs: Math.max(200, Math.min(1200, Math.round(Number(payload.customPauseThresholdMs) || 400))),
+    activeChannelId: nextActiveId,
+    channels: nextChannels
+  })
+  return getLocalAiConfig()
+}
+
+function isLocalOrPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase()
+  if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return true
+  if (h.startsWith('192.168.') || h.startsWith('10.')) return true
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(h)) return true
+  return false
+}
+
+function validateEndpointUrl(rawUrl: string): { ok: true; normalized: string } | { ok: false; error: string } {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '')
+  if (!trimmed) return { ok: false, error: '请填写模型接口 Base URL' }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'https:') {
+      return { ok: true, normalized: trimmed }
+    }
+    if (parsed.protocol === 'http:' && isLocalOrPrivateHost(parsed.hostname)) {
+      return { ok: true, normalized: trimmed }
+    }
+    return { ok: false, error: '远程接口必须使用 HTTPS 协议（仅本机 / 局域网 Ollama 允许 HTTP）' }
+  } catch {
+    return { ok: false, error: 'Base URL 格式无效，请填写以 https:// 或 http://127.0.0.1 开头的完整地址' }
+  }
+}
+
+function buildModelsEndpoint(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, '').replace(/\/(chat\/completions|messages)$/, '')
+  return clean.endsWith('/models') ? clean : `${clean}/models`
+}
+
+function buildCompletionEndpoint(protocol: AiApiProtocol, baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, '')
+  if (protocol === 'anthropic') {
+    return clean.endsWith('/messages') ? clean : `${clean}/messages`
+  }
+  return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`
+}
+
+function resolveChannelAndSecret(override?: Partial<AiGatewaySavePayload>): {
+  channel: LocalStoredChannel
+  secret: string
+} {
+  const cfg = readLocalGateway()
+  const channel =
+    (override?.channelId ? cfg.channels.find((c) => c.id === override.channelId) : undefined) ??
+    cfg.channels.find((c) => c.id === cfg.activeChannelId) ??
+    cfg.channels[0]
+  if (override?.apiKey && override.apiKey.trim().length > 0) {
+    return { channel, secret: override.apiKey.trim() }
+  }
+  const keyObj =
+    (override?.keyId ? channel.keys.find((k) => k.id === override.keyId) : undefined) ??
+    (channel.activeKeyId ? channel.keys.find((k) => k.id === channel.activeKeyId) : undefined) ??
+    channel.keys[0]
+  return { channel, secret: keyObj?.secret ?? '' }
+}
+
+interface HttpResult {
+  status: number
+  ok: boolean
+  text: string
+}
+
+async function performGatewayHttp(params: {
+  url: string
+  method: 'GET' | 'POST'
+  headers: Record<string, string>
+  body?: Record<string, unknown>
+  timeoutMs: number
+  requestId?: string
+}): Promise<HttpResult> {
+  if (isCapacitorNative()) {
+    // Native Android/iOS HTTP bypasses WebView CORS & CSP cleanly
+    const res = await CapacitorHttp.request({
+      url: params.url,
+      method: params.method,
+      headers: params.headers,
+      data: params.body,
+      connectTimeout: Math.min(20000, params.timeoutMs),
+      readTimeout: params.timeoutMs
+    })
+    const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '')
+    return {
+      status: res.status,
+      ok: res.status >= 200 && res.status < 300,
+      text
+    }
+  }
+
+  const controller = new AbortController()
+  if (params.requestId) {
+    activeAbortMap.set(params.requestId, controller)
+  }
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs)
+  try {
+    const res = await fetch(params.url, {
+      method: params.method,
+      headers: params.headers,
+      body: params.body ? JSON.stringify(params.body) : undefined,
+      signal: controller.signal
+    })
+    const text = await res.text()
+    return { status: res.status, ok: res.ok, text }
+  } finally {
+    clearTimeout(timer)
+    if (params.requestId) {
+      activeAbortMap.delete(params.requestId)
+    }
+  }
+}
+
+export async function fetchLocalAiModels(override?: Partial<AiGatewaySavePayload>): Promise<AiFetchModelsResult> {
+  const { channel, secret } = resolveChannelAndSecret(override)
+  const protocol = (override?.protocol ?? channel.protocol) as AiApiProtocol
+  const baseUrl = String(override?.baseUrl ?? channel.baseUrl)
+  const urlCheck = validateEndpointUrl(baseUrl)
+  if (!urlCheck.ok) {
+    return { ok: false, models: [], error: urlCheck.error }
+  }
+  if (protocol !== 'ollama' && !secret.trim()) {
+    return { ok: false, models: [], error: '拉取远程网关模型列表需先填写 API Key' }
+  }
+
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (protocol === 'anthropic') {
+    headers['x-api-key'] = secret.trim()
+    headers['anthropic-version'] = '2023-06-01'
+  } else if (secret.trim()) {
+    headers.Authorization = `Bearer ${secret.trim()}`
+  }
+
+  try {
+    const endpoint = buildModelsEndpoint(urlCheck.normalized)
+    let res = await performGatewayHttp({
+      url: endpoint,
+      method: 'GET',
+      headers,
+      timeoutMs: 15000
+    })
+
+    if (!res.ok && protocol === 'ollama') {
+      const origin = new URL(urlCheck.normalized).origin
+      res = await performGatewayHttp({
+        url: `${origin}/api/tags`,
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        timeoutMs: 15000
+      })
+    }
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, models: [], error: `鉴权失败 (${res.status})：请检查 API Key 是否正确` }
+      }
+      if (res.status === 404) {
+        return { ok: false, models: [], error: '该网关未开放 /models 模型列表接口，请手动输入模型名称' }
+      }
+      return { ok: false, models: [], error: `拉取模型失败 (${res.status})：${res.text.slice(0, 140)}` }
+    }
+
+    const json = JSON.parse(res.text) as Record<string, unknown>
+    const items: AiFetchedModelItem[] = []
+    const seen = new Set<string>()
+
+    if (Array.isArray(json.data)) {
+      for (const entry of json.data) {
+        if (!entry || typeof entry !== 'object') continue
+        const rec = entry as Record<string, unknown>
+        const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        items.push({
+          id,
+          label: typeof rec.display_name === 'string' && rec.display_name.trim() ? rec.display_name.trim() : undefined,
+          ownedBy: typeof rec.owned_by === 'string' ? rec.owned_by : undefined
+        })
+      }
+    }
+
+    if (Array.isArray(json.models)) {
+      for (const entry of json.models) {
+        if (!entry || typeof entry !== 'object') continue
+        const rec = entry as Record<string, unknown>
+        const id =
+          typeof rec.name === 'string'
+            ? rec.name.trim()
+            : typeof rec.model === 'string'
+              ? rec.model.trim()
+              : ''
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        items.push({ id })
+      }
+    }
+
+    items.sort((a, b) => a.id.localeCompare(b.id))
+    if (items.length === 0) {
+      return { ok: false, models: [], error: '网关返回了空模型列表，请检查权限或手动输入模型名' }
+    }
+    return { ok: true, models: items }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (/abort|timeout/i.test(msg)) {
+      return { ok: false, models: [], error: '拉取模型列表超时，请检查网络连接' }
+    }
+    return { ok: false, models: [], error: `拉取模型列表失败：${msg}` }
+  }
+}
+
+function buildThinkingBody(params: {
+  protocol: AiApiProtocol
+  model: string
+  systemPrompt: string
+  userPrompt: string
+  thinkingDepth: AiThinkingDepth
+  maxTokens: number
+  includeThinkingParams: boolean
+}): Record<string, unknown> {
+  const depth = params.includeThinkingParams ? params.thinkingDepth : 'off'
+  if (params.protocol === 'anthropic') {
+    if (depth !== 'off') {
+      const budgetMap: Record<Exclude<AiThinkingDepth, 'off'>, number> = {
+        minimal: 512,
+        low: 1024,
+        medium: 4096,
+        high: 8192,
+        xhigh: 16384
+      }
+      const budget = budgetMap[depth]
+      return {
+        model: params.model,
+        max_tokens: budget + Math.max(1200, params.maxTokens),
+        thinking: { type: 'enabled', budget_tokens: budget },
+        system: params.systemPrompt,
+        messages: [{ role: 'user', content: params.userPrompt }]
+      }
+    }
+    return {
+      model: params.model,
+      max_tokens: params.maxTokens,
+      temperature: 0.25,
+      system: params.systemPrompt,
+      messages: [{ role: 'user', content: params.userPrompt }]
+    }
+  }
+
+  const maxTokensByDepth: Record<AiThinkingDepth, number> = {
+    off: params.maxTokens,
+    minimal: Math.max(1200, params.maxTokens),
+    low: 1600,
+    medium: 2600,
+    high: 3800,
+    xhigh: 5200
+  }
+  const body: Record<string, unknown> = {
+    model: params.model,
+    max_tokens: maxTokensByDepth[depth],
+    messages: [
+      { role: 'system', content: params.systemPrompt },
+      { role: 'user', content: params.userPrompt }
+    ]
+  }
+  if (depth === 'off') {
+    body.temperature = 0.25
+  } else if (params.protocol === 'ollama') {
+    body.think = true
+  } else {
+    body.reasoning_effort = depth
+  }
+  return body
+}
+
+function splitThinkTags(rawText: string): { content: string; reasoning?: string } {
+  const match = rawText.match(/<think>([\s\S]*?)<\/think>/i)
+  if (!match) return { content: rawText.trim() }
+  const reasoning = match[1].trim()
+  const content = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+  return { content, reasoning: reasoning || undefined }
+}
+
+function parseCompletionText(protocol: AiApiProtocol, rawText: string): { content: string; reasoningContent: string } {
+  const json = JSON.parse(rawText) as Record<string, unknown>
+  if (protocol === 'anthropic') {
+    const blocks = Array.isArray(json.content) ? json.content : []
+    const textParts: string[] = []
+    const thinkParts: string[] = []
+    for (const b of blocks) {
+      if (!b || typeof b !== 'object') continue
+      const blk = b as Record<string, unknown>
+      if (blk.type === 'thinking' && typeof blk.thinking === 'string') {
+        thinkParts.push(blk.thinking)
+      } else if (blk.type === 'text' && typeof blk.text === 'string') {
+        textParts.push(blk.text)
+      }
+    }
+    return { content: textParts.join('\n').trim(), reasoningContent: thinkParts.join('\n').trim() }
+  }
+  const choices = Array.isArray(json.choices) ? json.choices : []
+  const first = choices[0] as Record<string, unknown> | undefined
+  const msg = (first?.message ?? {}) as Record<string, unknown>
+  const rawContent = typeof msg.content === 'string' ? msg.content : ''
+  const explicitReasoning =
+    typeof msg.reasoning_content === 'string'
+      ? msg.reasoning_content
+      : typeof msg.reasoning === 'string'
+        ? msg.reasoning
+        : ''
+  const split = splitThinkTags(rawContent)
+  return {
+    content: split.content,
+    reasoningContent: (explicitReasoning.trim() || split.reasoning || '').trim()
+  }
+}
+
+async function callMobileLlmRaw(params: {
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  apiKey: string
+  thinkingDepth: AiThinkingDepth
+  systemPrompt: string
+  userPrompt: string
+  maxTokens: number
+  timeoutMs?: number
+  requestId?: string
+}): Promise<AiLlmCompletionResult> {
+  const urlCheck = validateEndpointUrl(params.baseUrl)
+  if (!urlCheck.ok) return { ok: false, error: urlCheck.error }
+  if (!params.model.trim()) return { ok: false, error: '请填写模型名称（Model）' }
+  if (params.protocol !== 'ollama' && !params.apiKey.trim()) {
+    return { ok: false, error: '请先填写并保存 API Key（本地 Ollama 可免 Key）' }
+  }
+
+  const endpoint = buildCompletionEndpoint(params.protocol, urlCheck.normalized)
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  }
+  if (params.protocol === 'anthropic') {
+    headers['x-api-key'] = params.apiKey.trim()
+    headers['anthropic-version'] = '2023-06-01'
+  } else if (params.apiKey.trim()) {
+    headers.Authorization = `Bearer ${params.apiKey.trim()}`
+  }
+
+  const timeoutByDepth: Record<AiThinkingDepth, number> = {
+    off: 40000,
+    minimal: 40000,
+    low: 48000,
+    medium: 65000,
+    high: 95000,
+    xhigh: 130000
+  }
+  const timeoutMs = params.timeoutMs ?? timeoutByDepth[params.thinkingDepth]
+
+  const send = async (includeThinkingParams: boolean) => {
+    const t0 = Date.now()
+    const body = buildThinkingBody({
+      protocol: params.protocol,
+      model: params.model.trim(),
+      systemPrompt: params.systemPrompt,
+      userPrompt: params.userPrompt,
+      thinkingDepth: params.thinkingDepth,
+      maxTokens: params.maxTokens,
+      includeThinkingParams
+    })
+    const res = await performGatewayHttp({
+      url: endpoint,
+      method: 'POST',
+      headers,
+      body,
+      timeoutMs,
+      requestId: params.requestId
+    })
+    return { res, latencyMs: Date.now() - t0 }
+  }
+
+  try {
+    let attempt = await send(params.thinkingDepth !== 'off')
+    if (
+      !attempt.res.ok &&
+      attempt.res.status === 400 &&
+      params.thinkingDepth !== 'off' &&
+      /reasoning|thinking|think|unsupported|unknown|invalid_request/i.test(attempt.res.text)
+    ) {
+      attempt = await send(false)
+    }
+
+    const { res, latencyMs } = attempt
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, latencyMs, error: `鉴权失败 (${res.status})：请检查 API Key 是否有效或有余额` }
+      }
+      if (res.status === 404) {
+        return { ok: false, latencyMs, error: `接口或模型不存在 (404)：请检查 Base URL 与模型名 "${params.model}"` }
+      }
+      if (res.status === 429) {
+        return { ok: false, latencyMs, error: '请求过于频繁或额度不足 (429)，请稍后再试' }
+      }
+      return { ok: false, latencyMs, error: `模型服务返回错误 (${res.status})：${res.text.slice(0, 200)}` }
+    }
+
+    const parsed = parseCompletionText(params.protocol, res.text)
+    if (!parsed.content) {
+      return { ok: false, latencyMs, error: '大模型返回内容为空，请确认模型名配置正确' }
+    }
+    return {
+      ok: true,
+      content: parsed.content,
+      reasoningContent: parsed.reasoningContent || undefined,
+      latencyMs,
+      model: params.model.trim(),
+      protocol: params.protocol,
+      thinkingDepth: params.thinkingDepth
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (/abort|timeout/i.test(msg)) {
+      return { ok: false, error: '大模型响应超时，建议切换为 Off / Low 档位或检查网络后重试' }
+    }
+    return { ok: false, error: `网络请求失败：${msg}` }
+  }
+}
+
+export async function testLocalAiConnection(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
+  const { channel, secret } = resolveChannelAndSecret(override)
+  const protocol = (override?.protocol ?? channel.protocol) as AiApiProtocol
+  const baseUrl = String(override?.baseUrl ?? channel.baseUrl)
+  const model = String(override?.model ?? channel.model)
+  const res = await callMobileLlmRaw({
+    protocol,
+    baseUrl,
+    model,
+    apiKey: secret,
+    thinkingDepth: 'off',
+    systemPrompt: '你是连通性检测助手，请仅回复 OK。',
+    userPrompt: 'ping',
+    maxTokens: 16,
+    timeoutMs: 18000
+  })
+  return {
+    ok: res.ok,
+    latencyMs: res.latencyMs,
+    replyPreview: res.content?.slice(0, 40),
+    error: res.error
+  }
+}
+
+export async function runLocalAiCompletion(
+  systemPrompt: string,
+  userPrompt: string,
+  options?: AiLlmCompletionOptions
+): Promise<AiLlmCompletionResult> {
+  const cfg = readLocalGateway()
+  if (!cfg.enabled) {
+    return { ok: false, error: '尚未启用外部大模型 API，无法使用 AI 分析，请先在模型配置中开启并保存。' }
+  }
+  const { channel, secret } = resolveChannelAndSecret()
+  const depth = options?.thinkingDepthOverride ? normalizeDepth(options.thinkingDepthOverride) : channel.thinkingDepth
+  return callMobileLlmRaw({
+    protocol: channel.protocol,
+    baseUrl: channel.baseUrl,
+    model: channel.model,
+    apiKey: secret,
+    thinkingDepth: depth,
+    systemPrompt,
+    userPrompt,
+    maxTokens: 950,
+    requestId: options?.requestId
+  })
+}
+
+export function cancelLocalAiCompletion(requestId?: string): void {
+  if (requestId) {
+    const c = activeAbortMap.get(requestId)
+    if (c) {
+      c.abort()
+      activeAbortMap.delete(requestId)
+    }
+    return
+  }
+  for (const [, c] of activeAbortMap) {
+    c.abort()
+  }
+  activeAbortMap.clear()
+}

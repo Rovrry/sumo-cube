@@ -227,6 +227,48 @@ export interface AiFetchModelsResult {
   error?: string
 }
 
+export interface AiApiKeyPublicItem {
+  id: string
+  label: string
+  maskedKey: string
+}
+
+export interface AiApiKeySaveItem {
+  id: string
+  label: string
+  /** Provide when adding or replacing this key's secret; omit to keep existing stored secret */
+  apiKey?: string
+}
+
+export interface AiChannelPublicConfig {
+  id: string
+  name: string
+  presetId: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  thinkingDepth: AiThinkingDepth
+  keys: AiApiKeyPublicItem[]
+  activeKeyId: string | null
+  hasApiKey: boolean
+  maskedApiKey: string
+}
+
+export interface AiChannelSavePayload {
+  id: string
+  name: string
+  presetId: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  thinkingDepth: AiThinkingDepth
+  keys?: AiApiKeySaveItem[]
+  activeKeyId?: string | null
+  apiKey?: string
+  apiKeyLabel?: string
+  clearApiKey?: boolean
+}
+
 export interface AiGatewayPublicConfig {
   enabled: boolean
   presetId: string
@@ -238,6 +280,8 @@ export interface AiGatewayPublicConfig {
   customPauseThresholdMs: number
   hasApiKey: boolean
   maskedApiKey: string
+  activeChannelId?: string
+  channels?: AiChannelPublicConfig[]
 }
 
 export interface AiGatewaySavePayload {
@@ -251,6 +295,11 @@ export interface AiGatewaySavePayload {
   customPauseThresholdMs: number
   apiKey?: string
   clearApiKey?: boolean
+  activeChannelId?: string
+  channels?: AiChannelSavePayload[]
+  /** Optional target channel/key when fetching models or testing connection */
+  channelId?: string
+  keyId?: string
 }
 
 export interface AiGatewayTestResult {

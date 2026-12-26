@@ -555,6 +555,8 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
       draftInspection.value.trim(),
       draftSolution.value.trim(),
       draftDurationMs.value,
+      aiConfig.value.activeChannelId || '',
+      aiConfig.value.baseUrl.trim(),
       aiConfig.value.model.trim(),
       effectiveDepth,
       settings.locale

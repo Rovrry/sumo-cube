@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
+import {
+  fetchLocalAiModels,
+  getLocalAiConfig,
+  resetLocalAiGatewayForTests,
+  saveLocalAiConfig
+} from '@/utils/mobileAiGateway'
+import { platformBridge } from '@/utils/platformBridge'
+
+describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
+  beforeEach(() => {
+    delete window.cubebaseAPI
+    resetLocalAiGatewayForTests()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    resetLocalAiGatewayForTests()
+  })
+
+  it('persists multiple channels and multiple remarked API keys on the same endpoint without losing saved secrets', () => {
+    const saved = saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      thinkingDepth: 'medium',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      activeChannelId: 'ch-ds',
+      channels: [
+        {
+          id: 'ch-ds',
+          name: 'DeepSeek',
+          presetId: 'deepseek',
+          protocol: 'openai-compat',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-chat',
+          thinkingDepth: 'medium',
+          activeKeyId: 'k-backup',
+          keys: [
+            { id: 'k-main', label: '主用 Key', apiKey: 'sk-main-111122223333' },
+            { id: 'k-backup', label: '备用额度', apiKey: 'sk-back-444455556666' }
+          ]
+        },
+        {
+          id: 'ch-sf',
+          name: 'SiliconFlow',
+          presetId: 'custom',
+          protocol: 'openai-compat',
+          baseUrl: 'https://api.siliconflow.cn/v1',
+          model: 'Qwen/Qwen3-32B',
+          thinkingDepth: 'high',
+          activeKeyId: 'k-sf-1',
+          keys: [{ id: 'k-sf-1', label: '硅基个人', apiKey: 'sk-sf-777788889999' }]
+        }
+      ]
+    })
+
+    expect(saved.channels?.length).toBe(2)
+    expect(saved.activeChannelId).toBe('ch-ds')
+    expect(saved.hasApiKey).toBe(true)
+    expect(saved.maskedApiKey).toBe('sk-b••••6666')
+    expect(saved.channels?.[0].keys.map((k) => k.label)).toEqual(['主用 Key', '备用额度'])
+
+    // Updating remark without re-sending plain apiKey keeps secret intact, and switching activeChannel updates top-level config
+    const switched = saveLocalAiConfig({
+      enabled: true,
+      presetId: 'custom',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      model: 'Qwen/Qwen3-32B',
+      thinkingDepth: 'high',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      activeChannelId: 'ch-sf',
+      channels: [
+        {
+          id: 'ch-ds',
+          name: 'DeepSeek',
+          presetId: 'deepseek',
+          protocol: 'openai-compat',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-chat',
+          thinkingDepth: 'medium',
+          activeKeyId: 'k-main',
+          keys: [
+            { id: 'k-main', label: '主用 Key (已重命名)' },
+            { id: 'k-backup', label: '备用额度' }
+          ]
+        },
+        {
+          id: 'ch-sf',
+          name: 'SiliconFlow',
+          presetId: 'custom',
+          protocol: 'openai-compat',
+          baseUrl: 'https://api.siliconflow.cn/v1',
+          model: 'Qwen/Qwen3-32B',
+          thinkingDepth: 'high',
+          activeKeyId: 'k-sf-1',
+          keys: [{ id: 'k-sf-1', label: '硅基个人' }]
+        }
+      ]
+    })
+
+    expect(switched.activeChannelId).toBe('ch-sf')
+    expect(switched.model).toBe('Qwen/Qwen3-32B')
+    expect(switched.maskedApiKey).toBe('sk-s••••9999')
+    expect(switched.channels?.[0].keys[0].label).toBe('主用 Key (已重命名)')
+    expect(switched.channels?.[0].keys[0].maskedKey).toBe('sk-m••••3333')
+    expect(getLocalAiConfig().channels?.length).toBe(2)
+  })
+
+  it('fetches gateway models directly outside Electron without desktop-only error', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [{ id: 'deepseek-reasoner' }, { id: 'deepseek-chat' }]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+
+    const res = await platformBridge.fetchAiModels?.({
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-test-mobile-123456'
+    })
+
+    expect(res?.ok).toBe(true)
+    expect(res?.models.map((m) => m.id)).toEqual(['deepseek-chat', 'deepseek-reasoner'])
+    expect(res?.error).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Ensure missing key returns clear auth hint (not desktop-only message)
+    const missingKeyRes = await fetchLocalAiModels({
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1'
+    })
+    expect(missingKeyRes.ok).toBe(false)
+    expect(missingKeyRes.error).not.toContain('仅支持在桌面客户端中运行')
+  })
+
+  it('AiModelConfigCard supports adding multiple remarked keys and adding a second provider channel', async () => {
+    setActivePinia(createPinia())
+    const wrapper = mount(AiModelConfigCard)
+    await flushPromises()
+
+    // Add 2 keys with remarks to DeepSeek channel
+    await wrapper.find('[data-testid="ai-apikey-label-input"]').setValue('主用 Key')
+    await wrapper.find('[data-testid="ai-apikey-input"]').setValue('sk-ds-first-12345678')
+    await wrapper.find('[data-testid="ai-add-key-btn"]').trigger('click')
+
+    await wrapper.find('[data-testid="ai-apikey-label-input"]').setValue('备用 Key')
+    await wrapper.find('[data-testid="ai-apikey-input"]').setValue('sk-ds-second-87654321')
+    await wrapper.find('[data-testid="ai-add-key-btn"]').trigger('click')
+
+    expect(wrapper.findAll('[data-testid^="ai-key-item-"]').length).toBe(2)
+
+    // Add a second channel without losing DeepSeek channel
+    await wrapper.find('[data-testid="ai-add-channel-btn"]').trigger('click')
+    expect(wrapper.findAll('[data-testid^="ai-channel-tab-"]').length).toBe(2)
+
+    await wrapper.find('[data-testid="ai-channel-name-input"]').setValue('OpenRouter')
+    await wrapper.find('[data-testid="ai-baseurl-input"]').setValue('https://openrouter.ai/api/v1')
+    await wrapper.find('[data-testid="ai-model-input"]').setValue('openai/o4-mini')
+    await wrapper.find('[data-testid="ai-apikey-label-input"]').setValue('OR 账号')
+    await wrapper.find('[data-testid="ai-apikey-input"]').setValue('sk-or-v1-abcdefgh1234')
+    await wrapper.find('[data-testid="ai-save-config-btn"]').trigger('click')
+    await flushPromises()
+
+    const saved = getLocalAiConfig()
+    expect(saved.channels?.length).toBe(2)
+    expect(saved.channels?.[0].name).toBe('DeepSeek')
+    expect(saved.channels?.[0].keys.length).toBe(2)
+    expect(saved.channels?.[1].name).toBe('OpenRouter')
+    expect(saved.channels?.[1].keys[0].label).toBe('OR 账号')
+    wrapper.unmount()
+  })
+})

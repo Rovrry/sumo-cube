@@ -3,6 +3,8 @@ import path from 'node:path'
 import { safeStorage, type App } from 'electron'
 import type {
   AiApiProtocol,
+  AiChannelPublicConfig,
+  AiChannelSavePayload,
   AiFetchedModelItem,
   AiFetchModelsResult,
   AiGatewayPublicConfig,
@@ -13,6 +15,25 @@ import type {
   AiStreamChunkEvent,
   AiThinkingDepth
 } from '../src/types/domain'
+
+interface StoredAiKeyEntry {
+  id: string
+  label: string
+  apiKeyEncryptedBase64?: string
+  apiKeyFallbackBase64?: string
+}
+
+interface StoredAiChannelEntry {
+  id: string
+  name: string
+  presetId: string
+  protocol: AiApiProtocol
+  baseUrl: string
+  model: string
+  thinkingDepth: AiThinkingDepth
+  keys: StoredAiKeyEntry[]
+  activeKeyId: string | null
+}
 
 interface StoredAiConfigFile {
   enabled: boolean
@@ -25,6 +46,8 @@ interface StoredAiConfigFile {
   customPauseThresholdMs: number
   apiKeyEncryptedBase64?: string
   apiKeyFallbackBase64?: string
+  activeChannelId?: string
+  channels?: StoredAiChannelEntry[]
 }
 
 const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
@@ -108,24 +131,148 @@ function encryptSecret(secret: string): { encrypted?: string; fallback?: string 
   return { fallback: Buffer.from(secret, 'utf8').toString('base64') }
 }
 
-function decryptSecret(cfg: StoredAiConfigFile): string {
-  if (cfg.apiKeyEncryptedBase64) {
+function decryptSecretPair(pair: { apiKeyEncryptedBase64?: string; apiKeyFallbackBase64?: string }): string {
+  if (pair.apiKeyEncryptedBase64) {
     try {
       if (safeStorage.isEncryptionAvailable()) {
-        return safeStorage.decryptString(Buffer.from(cfg.apiKeyEncryptedBase64, 'base64'))
+        return safeStorage.decryptString(Buffer.from(pair.apiKeyEncryptedBase64, 'base64'))
       }
     } catch {
       return ''
     }
   }
-  if (cfg.apiKeyFallbackBase64) {
+  if (pair.apiKeyFallbackBase64) {
     try {
-      return Buffer.from(cfg.apiKeyFallbackBase64, 'base64').toString('utf8')
+      return Buffer.from(pair.apiKeyFallbackBase64, 'base64').toString('utf8')
     } catch {
       return ''
     }
   }
   return ''
+}
+
+function defaultChannelName(presetId: string, fallbackIndex = 1): string {
+  if (presetId === 'deepseek') return 'DeepSeek'
+  return `自定义渠道 ${fallbackIndex}`
+}
+
+function normalizeStoredChannels(cfg: StoredAiConfigFile): {
+  channels: StoredAiChannelEntry[]
+  activeChannelId: string
+} {
+  if (Array.isArray(cfg.channels) && cfg.channels.length > 0) {
+    const normalized: StoredAiChannelEntry[] = cfg.channels.map((ch, idx) => {
+      const protocol: AiApiProtocol =
+        ch.protocol === 'anthropic' || ch.protocol === 'ollama' ? ch.protocol : 'openai-compat'
+      const keys: StoredAiKeyEntry[] = Array.isArray(ch.keys)
+        ? ch.keys
+            .filter((k) => k && typeof k.id === 'string' && k.id.trim().length > 0)
+            .map((k, kIdx) => ({
+              id: k.id.trim(),
+              label: typeof k.label === 'string' && k.label.trim() ? k.label.trim() : `Key #${kIdx + 1}`,
+              apiKeyEncryptedBase64: k.apiKeyEncryptedBase64,
+              apiKeyFallbackBase64: k.apiKeyFallbackBase64
+            }))
+        : []
+      const activeKeyId =
+        ch.activeKeyId && keys.some((k) => k.id === ch.activeKeyId)
+          ? ch.activeKeyId
+          : keys[0]?.id ?? null
+      return {
+        id: typeof ch.id === 'string' && ch.id.trim() ? ch.id.trim() : `ch-${idx + 1}`,
+        name:
+          typeof ch.name === 'string' && ch.name.trim()
+            ? ch.name.trim()
+            : defaultChannelName(ch.presetId || 'custom', idx + 1),
+        presetId: String(ch.presetId || 'custom'),
+        protocol,
+        baseUrl: String(ch.baseUrl || '').trim().replace(/\/+$/, ''),
+        model: String(ch.model || '').trim(),
+        thinkingDepth: normalizeDepth(ch.thinkingDepth),
+        keys,
+        activeKeyId
+      }
+    })
+    const activeChannelId =
+      cfg.activeChannelId && normalized.some((c) => c.id === cfg.activeChannelId)
+        ? cfg.activeChannelId
+        : normalized[0].id
+    return { channels: normalized, activeChannelId }
+  }
+
+  // Seamless migration from legacy single-channel config file
+  const legacyKey = decryptSecretPair(cfg)
+  const keys: StoredAiKeyEntry[] = legacyKey
+    ? [
+        {
+          id: 'key-default',
+          label: '默认 Key',
+          apiKeyEncryptedBase64: cfg.apiKeyEncryptedBase64,
+          apiKeyFallbackBase64: cfg.apiKeyFallbackBase64
+        }
+      ]
+    : []
+  const migrated: StoredAiChannelEntry = {
+    id: 'ch-default',
+    name: defaultChannelName(cfg.presetId || 'deepseek', 1),
+    presetId: cfg.presetId || 'deepseek',
+    protocol: cfg.protocol === 'anthropic' || cfg.protocol === 'ollama' ? cfg.protocol : 'openai-compat',
+    baseUrl: String(cfg.baseUrl || '').trim().replace(/\/+$/, ''),
+    model: String(cfg.model || '').trim(),
+    thinkingDepth: normalizeDepth(cfg.thinkingDepth),
+    keys,
+    activeKeyId: keys[0]?.id ?? null
+  }
+  return { channels: [migrated], activeChannelId: migrated.id }
+}
+
+function resolveChannelAndKey(
+  cfg: StoredAiConfigFile,
+  channelId?: string,
+  keyId?: string
+): { channel: StoredAiChannelEntry; secret: string } {
+  const { channels, activeChannelId } = normalizeStoredChannels(cfg)
+  const targetChannel =
+    (channelId ? channels.find((c) => c.id === channelId) : undefined) ??
+    channels.find((c) => c.id === activeChannelId) ??
+    channels[0]
+  const targetKey =
+    (keyId ? targetChannel.keys.find((k) => k.id === keyId) : undefined) ??
+    (targetChannel.activeKeyId ? targetChannel.keys.find((k) => k.id === targetChannel.activeKeyId) : undefined) ??
+    targetChannel.keys[0]
+  return {
+    channel: targetChannel,
+    secret: targetKey ? decryptSecretPair(targetKey) : ''
+  }
+}
+
+function toPublicChannel(ch: StoredAiChannelEntry): AiChannelPublicConfig {
+  const publicKeys = ch.keys.map((k) => {
+    const raw = decryptSecretPair(k)
+    return {
+      id: k.id,
+      label: k.label,
+      maskedKey: maskKey(raw)
+    }
+  })
+  const activeKeyId =
+    ch.activeKeyId && publicKeys.some((k) => k.id === ch.activeKeyId)
+      ? ch.activeKeyId
+      : publicKeys[0]?.id ?? null
+  const activeKeyObj = publicKeys.find((k) => k.id === activeKeyId)
+  return {
+    id: ch.id,
+    name: ch.name,
+    presetId: ch.presetId,
+    protocol: ch.protocol,
+    baseUrl: ch.baseUrl,
+    model: ch.model,
+    thinkingDepth: ch.thinkingDepth,
+    keys: publicKeys,
+    activeKeyId,
+    hasApiKey: Boolean(activeKeyObj?.maskedKey),
+    maskedApiKey: activeKeyObj?.maskedKey ?? ''
+  }
 }
 
 function getConfigPath(app: App): string {
@@ -136,56 +283,187 @@ async function readStoredConfig(app: App): Promise<StoredAiConfigFile> {
   try {
     const raw = await fs.readFile(getConfigPath(app), 'utf8')
     const parsed = JSON.parse(raw) as Partial<StoredAiConfigFile>
-    return {
+    const merged: StoredAiConfigFile = {
       ...DEFAULT_STORED,
       ...parsed,
       thinkingDepth: normalizeDepth(parsed.thinkingDepth),
       customPauseThresholdMs: Math.max(200, Math.min(1200, Math.round(Number(parsed.customPauseThresholdMs) || 400)))
     }
+    const { channels, activeChannelId } = normalizeStoredChannels(merged)
+    const activeCh = channels.find((c) => c.id === activeChannelId) ?? channels[0]
+    return {
+      ...merged,
+      presetId: activeCh.presetId,
+      protocol: activeCh.protocol,
+      baseUrl: activeCh.baseUrl,
+      model: activeCh.model,
+      thinkingDepth: activeCh.thinkingDepth,
+      activeChannelId,
+      channels
+    }
   } catch {
-    return { ...DEFAULT_STORED }
+    const { channels, activeChannelId } = normalizeStoredChannels(DEFAULT_STORED)
+    return { ...DEFAULT_STORED, activeChannelId, channels }
   }
 }
 
 export async function getPublicAiConfig(app: App): Promise<AiGatewayPublicConfig> {
   const cfg = await readStoredConfig(app)
-  const key = decryptSecret(cfg)
+  const { channels, activeChannelId } = normalizeStoredChannels(cfg)
+  const publicChannels = channels.map(toPublicChannel)
+  const active = publicChannels.find((c) => c.id === activeChannelId) ?? publicChannels[0]
   return {
     enabled: cfg.enabled,
-    presetId: cfg.presetId,
-    protocol: cfg.protocol,
-    baseUrl: cfg.baseUrl,
-    model: cfg.model,
-    thinkingDepth: cfg.thinkingDepth,
+    presetId: active.presetId,
+    protocol: active.protocol,
+    baseUrl: active.baseUrl,
+    model: active.model,
+    thinkingDepth: active.thinkingDepth,
     pauseThresholdMode: cfg.pauseThresholdMode,
     customPauseThresholdMs: cfg.customPauseThresholdMs,
-    hasApiKey: key.length > 0,
-    maskedApiKey: maskKey(key)
+    hasApiKey: active.hasApiKey,
+    maskedApiKey: active.maskedApiKey,
+    activeChannelId: active.id,
+    channels: publicChannels
+  }
+}
+
+function mergeSavedChannel(
+  incoming: AiChannelSavePayload,
+  prevChannel: StoredAiChannelEntry | undefined,
+  idx: number
+): StoredAiChannelEntry {
+  const protocol: AiApiProtocol =
+    incoming.protocol === 'anthropic' || incoming.protocol === 'ollama' ? incoming.protocol : 'openai-compat'
+  const prevKeysMap = new Map<string, StoredAiKeyEntry>()
+  for (const pk of prevChannel?.keys ?? []) {
+    prevKeysMap.set(pk.id, pk)
+  }
+
+  let nextKeys: StoredAiKeyEntry[] = []
+  if (Array.isArray(incoming.keys)) {
+    for (let i = 0; i < incoming.keys.length; i++) {
+      const item = incoming.keys[i]
+      if (!item || typeof item.id !== 'string' || !item.id.trim()) continue
+      const id = item.id.trim()
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : `Key #${i + 1}`
+      const plain = typeof item.apiKey === 'string' ? item.apiKey.trim() : ''
+      if (plain.length > 0) {
+        const enc = encryptSecret(plain)
+        nextKeys.push({
+          id,
+          label,
+          apiKeyEncryptedBase64: enc.encrypted,
+          apiKeyFallbackBase64: enc.fallback
+        })
+      } else {
+        const existing = prevKeysMap.get(id)
+        if (existing) {
+          nextKeys.push({
+            id,
+            label,
+            apiKeyEncryptedBase64: existing.apiKeyEncryptedBase64,
+            apiKeyFallbackBase64: existing.apiKeyFallbackBase64
+          })
+        }
+      }
+    }
+  } else {
+    nextKeys = [...(prevChannel?.keys ?? [])]
+  }
+
+  if (incoming.clearApiKey) {
+    nextKeys = []
+  } else if (typeof incoming.apiKey === 'string' && incoming.apiKey.trim().length > 0) {
+    const enc = encryptSecret(incoming.apiKey.trim())
+    const newId = `key-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const label =
+      typeof incoming.apiKeyLabel === 'string' && incoming.apiKeyLabel.trim()
+        ? incoming.apiKeyLabel.trim()
+        : `Key #${nextKeys.length + 1}`
+    nextKeys.push({
+      id: newId,
+      label,
+      apiKeyEncryptedBase64: enc.encrypted,
+      apiKeyFallbackBase64: enc.fallback
+    })
+    incoming.activeKeyId = newId
+  }
+
+  const activeKeyId =
+    incoming.activeKeyId && nextKeys.some((k) => k.id === incoming.activeKeyId)
+      ? incoming.activeKeyId
+      : nextKeys[0]?.id ?? null
+
+  return {
+    id: incoming.id.trim() || `ch-${idx + 1}`,
+    name: incoming.name?.trim() || defaultChannelName(incoming.presetId || 'custom', idx + 1),
+    presetId: String(incoming.presetId || 'custom'),
+    protocol,
+    baseUrl: String(incoming.baseUrl || '').trim().replace(/\/+$/, ''),
+    model: String(incoming.model || '').trim(),
+    thinkingDepth: normalizeDepth(incoming.thinkingDepth),
+    keys: nextKeys,
+    activeKeyId
   }
 }
 
 export async function saveAiConfig(app: App, payload: AiGatewaySavePayload): Promise<AiGatewayPublicConfig> {
   const prev = await readStoredConfig(app)
-  const next: StoredAiConfigFile = {
-    ...prev,
-    enabled: Boolean(payload.enabled),
-    presetId: String(payload.presetId || prev.presetId),
-    protocol:
-      payload.protocol === 'anthropic' || payload.protocol === 'ollama' ? payload.protocol : 'openai-compat',
-    baseUrl: String(payload.baseUrl || '').trim().replace(/\/+$/, ''),
-    model: String(payload.model || '').trim(),
-    thinkingDepth: normalizeDepth(payload.thinkingDepth),
-    pauseThresholdMode: payload.pauseThresholdMode === 'manual' ? 'manual' : 'auto',
-    customPauseThresholdMs: Math.max(200, Math.min(1200, Math.round(Number(payload.customPauseThresholdMs) || 400)))
+  const { channels: prevChannels, activeChannelId: prevActiveId } = normalizeStoredChannels(prev)
+  const prevMap = new Map<string, StoredAiChannelEntry>(prevChannels.map((c) => [c.id, c]))
+
+  let nextChannels: StoredAiChannelEntry[]
+  let nextActiveId: string
+
+  if (Array.isArray(payload.channels) && payload.channels.length > 0) {
+    nextChannels = payload.channels.map((ch, idx) => mergeSavedChannel(ch, prevMap.get(ch.id), idx))
+    nextActiveId =
+      payload.activeChannelId && nextChannels.some((c) => c.id === payload.activeChannelId)
+        ? payload.activeChannelId
+        : nextChannels[0].id
+  } else {
+    // Legacy single-channel payload: update active channel in place
+    const activePrev = prevMap.get(prevActiveId) ?? prevChannels[0]
+    const updatedActive = mergeSavedChannel(
+      {
+        id: activePrev.id,
+        name: activePrev.name,
+        presetId: String(payload.presetId || activePrev.presetId),
+        protocol: payload.protocol,
+        baseUrl: payload.baseUrl,
+        model: payload.model,
+        thinkingDepth: payload.thinkingDepth,
+        keys: activePrev.keys.map((k) => ({ id: k.id, label: k.label })),
+        activeKeyId: activePrev.activeKeyId,
+        apiKey: payload.apiKey,
+        clearApiKey: payload.clearApiKey
+      },
+      activePrev,
+      0
+    )
+    nextChannels = prevChannels.map((c) => (c.id === activePrev.id ? updatedActive : c))
+    nextActiveId = updatedActive.id
   }
 
-  if (payload.clearApiKey) {
-    delete next.apiKeyEncryptedBase64
-    delete next.apiKeyFallbackBase64
-  } else if (typeof payload.apiKey === 'string' && payload.apiKey.trim().length > 0) {
-    const enc = encryptSecret(payload.apiKey.trim())
-    next.apiKeyEncryptedBase64 = enc.encrypted
-    next.apiKeyFallbackBase64 = enc.fallback
+  const activeCh = nextChannels.find((c) => c.id === nextActiveId) ?? nextChannels[0]
+  const activeKeyEntry =
+    (activeCh.activeKeyId ? activeCh.keys.find((k) => k.id === activeCh.activeKeyId) : undefined) ??
+    activeCh.keys[0]
+
+  const next: StoredAiConfigFile = {
+    enabled: Boolean(payload.enabled),
+    presetId: activeCh.presetId,
+    protocol: activeCh.protocol,
+    baseUrl: activeCh.baseUrl,
+    model: activeCh.model,
+    thinkingDepth: activeCh.thinkingDepth,
+    pauseThresholdMode: payload.pauseThresholdMode === 'manual' ? 'manual' : 'auto',
+    customPauseThresholdMs: Math.max(200, Math.min(1200, Math.round(Number(payload.customPauseThresholdMs) || 400))),
+    apiKeyEncryptedBase64: activeKeyEntry?.apiKeyEncryptedBase64,
+    apiKeyFallbackBase64: activeKeyEntry?.apiKeyFallbackBase64,
+    activeChannelId: nextActiveId,
+    channels: nextChannels
   }
 
   await fs.mkdir(path.dirname(getConfigPath(app)), { recursive: true })
@@ -229,10 +507,10 @@ export async function fetchGatewayModels(
   override?: Partial<AiGatewaySavePayload>
 ): Promise<AiFetchModelsResult> {
   const stored = await readStoredConfig(app)
-  const protocol = (override?.protocol ?? stored.protocol) as AiApiProtocol
-  const baseUrl = String(override?.baseUrl ?? stored.baseUrl)
-  const apiKey =
-    override?.apiKey && override.apiKey.trim().length > 0 ? override.apiKey.trim() : decryptSecret(stored)
+  const { channel, secret } = resolveChannelAndKey(stored, override?.channelId, override?.keyId)
+  const protocol = (override?.protocol ?? channel.protocol) as AiApiProtocol
+  const baseUrl = String(override?.baseUrl ?? channel.baseUrl)
+  const apiKey = override?.apiKey && override.apiKey.trim().length > 0 ? override.apiKey.trim() : secret
 
   const urlCheck = validateAiEndpointUrl(baseUrl)
   if (!urlCheck.ok) {
@@ -748,11 +1026,11 @@ export async function testAiGatewayConnection(
   override?: Partial<AiGatewaySavePayload>
 ): Promise<AiGatewayTestResult> {
   const stored = await readStoredConfig(app)
-  const protocol = (override?.protocol ?? stored.protocol) as AiApiProtocol
-  const baseUrl = String(override?.baseUrl ?? stored.baseUrl)
-  const model = String(override?.model ?? stored.model)
-  const apiKey =
-    override?.apiKey && override.apiKey.trim().length > 0 ? override.apiKey.trim() : decryptSecret(stored)
+  const { channel, secret } = resolveChannelAndKey(stored, override?.channelId, override?.keyId)
+  const protocol = (override?.protocol ?? channel.protocol) as AiApiProtocol
+  const baseUrl = String(override?.baseUrl ?? channel.baseUrl)
+  const model = String(override?.model ?? channel.model)
+  const apiKey = override?.apiKey && override.apiKey.trim().length > 0 ? override.apiKey.trim() : secret
 
   const res = await callLlmRaw({
     protocol,
@@ -785,12 +1063,12 @@ export async function runExternalLlmCompletion(
   if (!stored.enabled) {
     return { ok: false, error: '尚未启用外部大模型 API，无法使用 AI 分析，请先在模型配置中开启并保存。' }
   }
-  const apiKey = decryptSecret(stored)
-  const depth = options?.thinkingDepthOverride ? normalizeDepth(options.thinkingDepthOverride) : stored.thinkingDepth
+  const { channel, secret: apiKey } = resolveChannelAndKey(stored)
+  const depth = options?.thinkingDepthOverride ? normalizeDepth(options.thinkingDepthOverride) : channel.thinkingDepth
   return callLlmRaw({
-    protocol: stored.protocol,
-    baseUrl: stored.baseUrl,
-    model: stored.model,
+    protocol: channel.protocol,
+    baseUrl: channel.baseUrl,
+    model: channel.model,
     apiKey,
     thinkingDepth: depth,
     systemPrompt,
