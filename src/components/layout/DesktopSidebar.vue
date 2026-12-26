@@ -28,6 +28,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
+import { modalMorphHooks } from '@/utils/modalMorph'
 import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import appIconUrl from '@/assets/app-icon.png'
 import type { CubeMode, ModuleRecord, SetRecord } from '@/types/domain'
@@ -854,7 +855,7 @@ function toggleThemeMode(event?: MouseEvent) {
 
     <!-- Module Modal -->
     <Teleport to="body">
-      <Transition name="cb-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showModuleModal = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
@@ -892,7 +893,7 @@ function toggleThemeMode(event?: MouseEvent) {
 
     <!-- Set Modal -->
     <Teleport to="body">
-      <Transition name="cb-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showSetModal = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>

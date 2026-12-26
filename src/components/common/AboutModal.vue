@@ -5,6 +5,7 @@ import appIconUrl from '@/assets/app-icon.png'
 import AboutContent from '@/components/common/AboutContent.vue'
 import TopographicContourCanvas from '@/components/common/TopographicContourCanvas.vue'
 import { useI18n } from '@/i18n'
+import { modalMorphHooks } from '@/utils/modalMorph'
 import { platformBridge } from '@/utils/platformBridge'
 import type { AppRuntimeInfo } from '@/types/domain'
 
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="cb-about-modal">
+    <Transition :css="false" v-bind="modalMorphHooks">
       <div
         v-if="modelValue"
         data-testid="about-secondary-modal"

@@ -16,6 +16,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { useViewportLayout } from '@/utils/mobileEnv'
+import { modalMorphHooks } from '@/utils/modalMorph'
 import { useCylinderScroll } from '@/utils/useCylinderScroll'
 import { captureFlipRects, playFlipTransitions } from '@/utils/touchPhysics'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
@@ -720,7 +721,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
 
     <!-- Add State Modal -->
     <Teleport to="body">
-      <Transition name="cb-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showAddStateModal = false">
           <div class="cb-glass-modal w-full max-w-md rounded-2xl p-5">
             <div class="flex items-center justify-between border-b pb-3">
@@ -754,7 +755,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
 
     <!-- Batch Add to Set Modal -->
     <Teleport to="body">
-      <Transition name="cb-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showBatchSetModal = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">将选中状态添加到状态集</h3>

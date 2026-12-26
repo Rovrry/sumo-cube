@@ -5,6 +5,7 @@ import { validateFormula } from '@/core/formulaValidator'
 import type { CubeMode, FormulaRecord, GripHand } from '@/types/domain'
 import MoveKeyboard from '@/components/formula/MoveKeyboard.vue'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
+import { modalMorphHooks } from '@/utils/modalMorph'
 
 const props = defineProps<{
   open: boolean
@@ -74,7 +75,7 @@ function handleSubmit() {
 
 <template>
   <Teleport to="body">
-    <Transition name="cb-modal">
+    <Transition :css="false" v-bind="modalMorphHooks">
       <div
         v-if="open"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"

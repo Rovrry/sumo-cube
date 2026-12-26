@@ -58,6 +58,7 @@ import { useI18n } from '@/i18n'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
+import { modalMorphHooks } from '@/utils/modalMorph'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { AiThinkingDepth } from '@/types/domain'
@@ -1510,7 +1511,7 @@ onUnmounted(() => {
 
     <!-- Smart Cube Connection Tutorial Secondary Modal (Platform-Isolated: Android-only on Android, Linux-only on Linux) -->
     <Teleport to="body">
-      <Transition name="cb-about-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div
           v-if="uiStore.smartCubeGuideOpen"
           data-testid="smartcube-guide-panel"

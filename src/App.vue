@@ -17,6 +17,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { isCapacitorNative, useViewportLayout } from '@/utils/mobileEnv'
+import { installModalMorphTracker } from '@/utils/modalMorph'
 import { cancelActiveThemeSweep } from '@/utils/themeTransition'
 
 const router = useRouter()
@@ -30,6 +31,7 @@ const { isCompactNav } = useViewportLayout()
 let lastAndroidBackTs = 0
 let removeAndroidBackListener: (() => Promise<void>) | null = null
 let removeAndroidStateListener: (() => Promise<void>) | null = null
+let removeModalMorphTracker: (() => void) | null = null
 
 function recoverUiAfterWake() {
   cancelActiveThemeSweep()
@@ -167,32 +169,11 @@ function handleGlobalKeydown(e: KeyboardEvent) {
   }
 }
 
-function captureModalTriggerOrigin(e: PointerEvent) {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return
-  const target = e.target instanceof Element ? e.target : null
-  // Keep origin anchored to the trigger button while a modal is already open so closing contracts back to it
-  if (
-    target?.closest(
-      '[data-testid$="-modal"], [data-testid="confirm-dialog"], [data-testid="glass-date-reel"], .cb-glass-modal, .cb-about-modal-card'
-    )
-  ) {
-    return
-  }
-  const vw = window.innerWidth || 1
-  const vh = window.innerHeight || 1
-  const rawDx = (e.clientX - vw * 0.5) * 0.42
-  const rawDy = (e.clientY - vh * 0.5) * 0.42
-  const dx = Math.max(-160, Math.min(160, Math.round(rawDx)))
-  const dy = Math.max(-200, Math.min(200, Math.round(rawDy)))
-  document.documentElement.style.setProperty('--cb-modal-dx', `${dx}px`)
-  document.documentElement.style.setProperty('--cb-modal-dy', `${dy}px`)
-}
-
 onMounted(async () => {
   settings.applyThemeToDocument()
   await settings.loadLetterImages()
   await library.loadMode(modeStore.currentMode)
-  window.addEventListener('pointerdown', captureModalTriggerOrigin, { passive: true, capture: true })
+  removeModalMorphTracker = installModalMorphTracker()
   window.addEventListener('keydown', handleGlobalKeydown)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('pageshow', handlePageShow)
@@ -268,7 +249,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearSidebarTimers()
-  window.removeEventListener('pointerdown', captureModalTriggerOrigin, true)
+  removeModalMorphTracker?.()
+  removeModalMorphTracker = null
   window.removeEventListener('keydown', handleGlobalKeydown)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('pageshow', handlePageShow)

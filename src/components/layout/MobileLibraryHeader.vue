@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
+import { modalMorphHooks } from '@/utils/modalMorph'
 import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import type { CubeMode, ModuleRecord } from '@/types/domain'
 
@@ -379,7 +380,7 @@ onBeforeUnmount(() => {
 
     <!-- Secondary Modal #1: Cube Mode Picker (2x2 / 3x3 / 4x4) -->
     <Teleport to="body">
-      <Transition name="cb-about-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div
           v-if="ui.mobileLibraryPicker === 'mode'"
           data-testid="mobile-mode-modal"
@@ -459,7 +460,7 @@ onBeforeUnmount(() => {
 
     <!-- Secondary Modal #2: Algorithm Systems (+ CFOP F2L / OLL / PLL Stages) -->
     <Teleport to="body">
-      <Transition name="cb-about-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div
           v-if="ui.mobileLibraryPicker === 'method'"
           data-testid="mobile-method-modal"
@@ -605,7 +606,7 @@ onBeforeUnmount(() => {
 
     <!-- Secondary Modal #3: State Sets / Sub-groups -->
     <Teleport to="body">
-      <Transition name="cb-about-modal">
+      <Transition :css="false" v-bind="modalMorphHooks">
         <div
           v-if="ui.mobileLibraryPicker === 'set'"
           data-testid="mobile-set-modal"
