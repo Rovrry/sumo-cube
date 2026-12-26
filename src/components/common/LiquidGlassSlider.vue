@@ -17,6 +17,8 @@ const props = withDefaults(
     readoutSuffix?: string
     iconVariant?: 'speed' | 'font'
     presets?: LiquidSliderPreset[]
+    /** Map slider progress piecewise-linearly across preset anchors and lock tick labels directly under thumb center */
+    alignTicks?: boolean
     presetTestIdPrefix?: string
     testId?: string
     valueTestId?: string
@@ -32,6 +34,7 @@ const props = withDefaults(
     readoutSuffix: '',
     iconVariant: 'speed',
     presets: () => [0.25, 0.5, 1, 1.5, 2],
+    alignTicks: false,
     presetTestIdPrefix: '',
     testId: 'liquid-glass-slider',
     valueTestId: 'liquid-glass-slider-value',
@@ -59,10 +62,52 @@ const trackWidthPx = ref(240)
 const isDragging = ref(false)
 const isHovered = ref(false)
 
+const tickAnchors = computed<number[]>(() => {
+  if (!props.alignTicks || normalizedPresets.value.length < 2) return []
+  const raw = [props.min, ...normalizedPresets.value.map((p) => p.value), props.max]
+    .filter((v) => Number.isFinite(v) && v >= props.min - 1e-6 && v <= props.max + 1e-6)
+    .sort((a, b) => a - b)
+  const unique: number[] = []
+  for (const v of raw) {
+    if (unique.length === 0 || Math.abs(v - unique[unique.length - 1]) > 1e-4) {
+      unique.push(v)
+    }
+  }
+  return unique.length >= 2 ? unique : []
+})
+
 // Normalized visual slider position [0..1] + spring-driven liquid glass morph state
 function valueToNorm(val: number): number {
+  const anchors = tickAnchors.value
+  if (anchors.length >= 2) {
+    const lo = anchors[0]
+    const hi = anchors[anchors.length - 1]
+    const v = Math.max(lo, Math.min(hi, val))
+    const segments = anchors.length - 1
+    for (let i = 0; i < segments; i++) {
+      const a = anchors[i]
+      const b = anchors[i + 1]
+      if (v <= b || i === segments - 1) {
+        const local = Math.max(0, Math.min(1, (v - a) / Math.max(1e-6, b - a)))
+        return (i + local) / segments
+      }
+    }
+  }
   const span = Math.max(1e-6, props.max - props.min)
   return Math.max(0, Math.min(1, (val - props.min) / span))
+}
+
+function normToValue(norm: number): number {
+  const n = Math.max(0, Math.min(1, norm))
+  const anchors = tickAnchors.value
+  if (anchors.length >= 2) {
+    const segments = anchors.length - 1
+    const scaled = n * segments
+    const i = Math.min(segments - 1, Math.floor(scaled))
+    const local = scaled - i
+    return anchors[i] + local * (anchors[i + 1] - anchors[i])
+  }
+  return props.min + n * (props.max - props.min)
 }
 
 function snapValue(raw: number): number {
@@ -216,7 +261,7 @@ function updateFromClientX(clientX: number, allowSquash = true): void {
   displayNorm.value = norm
   targetNorm.value = norm
 
-  const nextVal = snapValue(props.min + norm * (props.max - props.min))
+  const nextVal = snapValue(normToValue(norm))
   if (Math.abs(nextVal - props.modelValue) > 1e-4) {
     emit('update:modelValue', nextVal)
     maybeFeedback(nextVal)
@@ -307,7 +352,7 @@ function onWindowPointerUp(e: PointerEvent): void {
       }
       updateFromClientX(touchDownX, false)
       targetNorm.value = valueToNorm(props.modelValue)
-      emit('commit', snapValue(props.min + displayNorm.value * (props.max - props.min)))
+      emit('commit', snapValue(normToValue(displayNorm.value)))
       wakeLoop()
     }
     return
@@ -326,7 +371,7 @@ function finishDrag(): void {
   isDragging.value = false
   activePointerId = null
   cleanupListeners()
-  const committed = snapValue(props.min + displayNorm.value * (props.max - props.min))
+  const committed = snapValue(normToValue(displayNorm.value))
   // Snap display norm cleanly to quantized value with spring settle
   targetNorm.value = valueToNorm(committed)
   emit('commit', committed)
@@ -438,6 +483,19 @@ const lensOptics = computed(() => {
 
 function isPresetSelected(sp: number): boolean {
   return Math.abs(props.modelValue - sp) < Math.max(0.03, props.step * 0.45)
+}
+
+function presetTickStyle(spVal: number) {
+  const base = isPresetSelected(spVal)
+    ? { color: 'var(--accent)', fontWeight: 700 }
+    : { color: 'var(--text-muted)', fontWeight: 500 }
+  if (!props.alignTicks) return base
+  const p = clamp(valueToNorm(spVal), 0, 1)
+  return {
+    ...base,
+    left: `calc(19px + (100% - 38px) * ${p.toFixed(5)})`,
+    transform: 'translateX(-50%)'
+  }
 }
 
 const cardSheenStyle = computed(() => ({
@@ -650,18 +708,19 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Subtle One-Tap Preset Ticks -->
-    <div v-if="normalizedPresets.length > 0" class="relative z-10 mt-0.5 flex flex-wrap items-center justify-between gap-1 px-6">
+    <div
+      v-if="normalizedPresets.length > 0"
+      class="relative z-10 mt-0.5"
+      :class="alignTicks ? 'mx-[34px] h-5' : 'flex flex-wrap items-center justify-between gap-1 px-6'"
+    >
       <button
         v-for="sp in normalizedPresets"
         :key="sp.value"
         type="button"
         :data-testid="presetTestIdPrefix ? `${presetTestIdPrefix}${sp.value}` : undefined"
-        class="cursor-pointer rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums transition-colors"
-        :style="
-          isPresetSelected(sp.value)
-            ? { color: 'var(--accent)', fontWeight: 700 }
-            : { color: 'var(--text-muted)', fontWeight: 500 }
-        "
+        class="cursor-pointer whitespace-nowrap rounded-md py-0.5 font-mono text-[10.5px] tabular-nums transition-colors"
+        :class="alignTicks ? 'absolute top-0 px-1' : 'px-1.5'"
+        :style="presetTickStyle(sp.value)"
         @click="selectPreset(sp.value)"
       >
         {{ sp.label }}

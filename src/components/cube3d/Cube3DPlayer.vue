@@ -86,7 +86,7 @@ const crossGuideExpanded = ref(false)
 const DEFAULT_YAW = -0.58
 const DEFAULT_PITCH = 0.46
 const DEFAULT_VIEW_QUAT: Quat = quatFromYawPitchRoll(DEFAULT_YAW, DEFAULT_PITCH, 0)
-const SPEED_PRESETS = [0.25, 0.5, 1, 1.5, 2]
+const SPEED_PRESETS = [0.25, 0.5, 1, 1.5, 2, 2.5]
 const STAGE_HEIGHTS: Record<Cube3dStageSize, number> = {
   sm: 220,
   md: 300,
@@ -1300,6 +1300,7 @@ defineExpose({
           unit="x"
           :decimals="2"
           :presets="SPEED_PRESETS"
+          :align-ticks="true"
           preset-test-id-prefix="cube3d-speed-"
           :compact="isNarrowPhone"
           @update:model-value="settings.setCube3dSpeed($event)"

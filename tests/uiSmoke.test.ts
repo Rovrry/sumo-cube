@@ -171,6 +171,9 @@ describe('UI component smoke tests', () => {
     expect(wrapper.findAll('[data-testid="cube3d-step-chip"]').length).toBe(4)
 
     expect(wrapper.find('[data-testid="liquid-glass-slider"]').exists()).toBe(true)
+    const speed1Btn = wrapper.find('button[data-testid="cube3d-speed-1"]')
+    const speedThumb = wrapper.find('[data-testid="liquid-glass-slider-thumb"]')
+    expect(speedThumb.attributes('style')).toContain(speed1Btn.attributes('style')?.match(/left:\s*[^;]+/)?.[0] ?? 'left:')
     await wrapper.find('button[data-testid="cube3d-speed-0.5"]').trigger('click')
     expect(settings.cube3dSpeed).toBe(0.5)
 
