@@ -81,7 +81,6 @@ async function copyFormula(text: string) {
 
 <template>
   <div
-    data-fx-glow=""
     class="cb-surface cb-card-interactive group relative rounded-2xl border"
     :class="isNarrowPhone ? 'p-3' : 'p-4'"
     :data-selected="active3d ? 'true' : 'false'"
@@ -123,8 +122,6 @@ async function copyFormula(text: string) {
 
         <button
           type="button"
-          data-fx-spark="accent"
-          data-fx-magnetic="3.5"
           class="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-semibold transition-colors"
           :style="
             active3d
@@ -185,7 +182,6 @@ async function copyFormula(text: string) {
         <div class="flex items-center gap-0.5">
           <button
             type="button"
-            data-fx-spark="accent"
             class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
             :aria-label="copied ? '已复制' : '复制公式'"
             style="color: var(--text-secondary)"
@@ -206,7 +202,6 @@ async function copyFormula(text: string) {
           <button
             v-if="!formula.isScramble"
             type="button"
-            data-fx-spark="boom:emerald"
             class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
             :aria-label="formula.mastered ? '取消已掌握' : '标记为已掌握'"
             :class="formula.mastered ? 'text-emerald-500' : ''"
@@ -310,8 +305,6 @@ async function copyFormula(text: string) {
       <div class="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          data-fx-spark="accent"
-          data-fx-magnetic="3.5"
           class="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
           :style="
             active3d
@@ -327,7 +320,6 @@ async function copyFormula(text: string) {
 
         <button
           type="button"
-          data-fx-spark="accent"
           class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           :aria-label="copied ? '已复制' : '复制公式'"
           :title="copied ? '已复制' : '复制公式'"
@@ -352,7 +344,6 @@ async function copyFormula(text: string) {
         <button
           v-if="!formula.isScramble"
           type="button"
-          data-fx-spark="boom:emerald"
           class="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
           :aria-label="formula.mastered ? '取消已掌握' : '标记为已掌握'"
           :title="formula.mastered ? '取消已掌握' : '标记为已掌握'"

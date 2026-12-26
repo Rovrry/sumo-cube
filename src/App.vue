@@ -7,7 +7,6 @@ import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import MobileTabBar from '@/components/layout/MobileTabBar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import AboutModal from '@/components/common/AboutModal.vue'
-import ClickSparkOverlay from '@/components/common/ClickSparkOverlay.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -310,7 +309,6 @@ onBeforeUnmount(() => {
     <ConfirmDialog />
     <ToastContainer />
     <RecordCelebrationOverlay />
-    <ClickSparkOverlay />
     <AiMascotFloating />
   </div>
 </template>

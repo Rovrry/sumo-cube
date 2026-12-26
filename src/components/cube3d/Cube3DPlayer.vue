@@ -33,7 +33,6 @@ import {
 } from '@/core/cube3dEngine'
 import { drawMaglevCube3D, type MaglevFocusKind } from '@/core/maglevCubeRenderer'
 import GlassLens from '@/components/common/GlassLens.vue'
-import InteractiveGridBackdrop from '@/components/common/InteractiveGridBackdrop.vue'
 import LiquidGlassSlider from '@/components/common/LiquidGlassSlider.vue'
 import { getStageGoalMeta, type CubeStageMask } from '@/core/cubeStageMask'
 import {
@@ -1064,15 +1063,10 @@ defineExpose({
           overscrollBehavior: 'contain'
         }"
       >
-        <InteractiveGridBackdrop
-          variant="cubes"
-          :active="isPlaying || Boolean(activeAnim)"
-          :disabled="!settings.microFxEnabled"
-        />
         <canvas
           ref="canvasRef"
           data-testid="cube3d-canvas"
-          class="relative z-10 h-full w-full touch-none"
+          class="h-full w-full touch-none"
           style="touch-action: none"
           :class="lockReferenceView ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'"
           @pointerdown="onPointerDown"
@@ -1220,7 +1214,6 @@ defineExpose({
         <div class="flex w-full items-center gap-1.5" :class="isNarrowPhone ? 'justify-between' : ''">
           <button
             type="button"
-            data-fx-spark="accent"
             class="cb-btn-ghost flex items-center justify-center rounded-lg"
             :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             title="重置到起点"
@@ -1230,7 +1223,6 @@ defineExpose({
           </button>
           <button
             type="button"
-            data-fx-spark="accent"
             class="cb-btn-ghost flex items-center justify-center rounded-lg"
             :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             title="上一步"
@@ -1242,8 +1234,6 @@ defineExpose({
           <button
             type="button"
             data-testid="cube3d-play-btn"
-            data-fx-spark="boom:accent"
-            data-fx-magnetic="4"
             class="cb-btn-primary inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold"
             :class="mobileNative ? 'h-9 flex-1 px-4 text-xs' : 'px-3.5 py-1.5 text-xs'"
             :disabled="moves.length === 0"
@@ -1255,7 +1245,6 @@ defineExpose({
           </button>
           <button
             type="button"
-            data-fx-spark="accent"
             class="cb-btn-ghost flex items-center justify-center rounded-lg"
             :class="mobileNative ? 'h-9 w-9' : 'p-1.5'"
             title="下一步"

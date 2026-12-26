@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { tokenizeFormula } from '@/core/formulaValidator'
 import { useSettingStore } from '@/stores/settingStore'
-import SnapReticle from '@/components/common/SnapReticle.vue'
 import type { CubeMode, GraphicScale } from '@/types/domain'
 
 const props = withDefaults(
@@ -81,23 +80,13 @@ function toggleStep(idx: number) {
 </script>
 
 <template>
-  <div class="relative flex flex-wrap items-center" :class="sizeClasses.gap">
-    <SnapReticle
-      v-if="interactive"
-      mode="snap"
-      active-selector='[data-active-step="true"]'
-      hover-selector='[data-testid="graphic-move-item"]'
-      :watch-key="`${activeStep ?? 'none'}-${formula}-${effectiveScale}`"
-      :radius="12"
-      :disabled="!settings.microFxEnabled"
-    />
+  <div class="flex flex-wrap items-center" :class="sizeClasses.gap">
     <button
       v-for="(item, idx) in moveItems"
       :key="`${item.token}-${idx}`"
       type="button"
       data-testid="graphic-move-item"
       :data-active-step="activeStep === idx ? 'true' : 'false'"
-      :data-fx-spark="interactive ? 'accent' : undefined"
       class="cb-move-tile relative flex flex-col items-center justify-center rounded-xl border text-center"
       :class="[sizeClasses.box, interactive ? 'cursor-pointer' : 'cursor-default']"
       :style="

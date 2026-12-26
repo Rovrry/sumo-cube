@@ -603,44 +603,6 @@ async function handleResetLetterIcon(letter: string) {
             </button>
           </div>
         </div>
-
-        <!-- Micro-Interaction Motion Suite Toggle -->
-        <div
-          class="mt-4 flex items-center justify-between gap-3 border-t pt-4"
-          style="border-color: var(--border-subtle)"
-        >
-          <div class="min-w-0">
-            <div class="text-xs font-medium" style="color: var(--text-primary)">
-              {{ isEn ? 'Micro-Interaction Motion' : '微交互动效套件' }}
-            </div>
-            <p class="mt-0.5 text-[11px] leading-relaxed" style="color: var(--text-muted)">
-              {{
-                isEn
-                  ? 'Click sparks, magnetic buttons, snap step frames, card spotlight glow & cube grid backdrop'
-                  : '点按火花、磁吸按钮、公式步骤吸附框、卡片光斑、宠物果冻星尘与魔方矩阵背景'
-              }}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            :aria-checked="settings.microFxEnabled"
-            data-testid="micro-fx-toggle"
-            data-fx-spark="accent"
-            class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors"
-            :style="
-              settings.microFxEnabled
-                ? { background: 'var(--accent)', borderColor: 'var(--accent)' }
-                : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-strong)' }
-            "
-            @click="settings.setMicroFxEnabled(!settings.microFxEnabled)"
-          >
-            <span
-              class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-              :style="{ transform: settings.microFxEnabled ? 'translateX(22px)' : 'translateX(3px)' }"
-            />
-          </button>
-        </div>
       </section>
 
       <!-- Appearance Card 3/3: Formula Bottom & Front Color Orientation + Desktop Pet -->

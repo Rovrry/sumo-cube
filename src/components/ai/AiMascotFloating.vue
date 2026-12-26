@@ -31,7 +31,6 @@ import {
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
-import { triggerClickSpark, triggerFairyDust } from '@/utils/microFx'
 import { createVelocityTracker, rubberBand, runAnalyticalSpring2D } from '@/utils/touchPhysics'
 import mascotIdleImg from '@/assets/mascot/idle.webp'
 import mascotHappyImg from '@/assets/mascot/happy.webp'
@@ -78,29 +77,6 @@ const pupilScale = ref(1)
 const headTiltDeg = ref(0)
 const headShiftX = ref(0)
 const showScaleBadge = ref(false)
-const jellyBounce = ref(false)
-let jellyTimer: ReturnType<typeof setTimeout> | null = null
-let lastDustTs = 0
-
-function petCenterCoords(): { x: number; y: number } {
-  const rect = avatarBtnRef.value?.getBoundingClientRect()
-  if (rect && rect.width > 0 && rect.height > 0) {
-    return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.48 }
-  }
-  return { x: posX.value + scaledW.value * 0.5, y: posY.value + scaledH.value * 0.48 }
-}
-
-function triggerJellyBounce(): void {
-  jellyBounce.value = false
-  if (jellyTimer) clearTimeout(jellyTimer)
-  requestAnimationFrame(() => {
-    jellyBounce.value = true
-    jellyTimer = setTimeout(() => {
-      jellyBounce.value = false
-      jellyTimer = null
-    }, 500)
-  })
-}
 
 let pointerStartX = 0
 let pointerStartY = 0
@@ -435,13 +411,6 @@ function handleWindowPointerMove(e: PointerEvent): void {
       dizzyTriggeredThisDrag = true
       mascot.triggerDragDizzy()
     }
-    if (didMoveSignificantly && performance.now() - lastDustTs > 110) {
-      lastDustTs = performance.now()
-      triggerFairyDust(liveDragX + scaledW.value * 0.5, liveDragY + scaledH.value * 0.6, {
-        count: 2,
-        spread: 24
-      })
-    }
     return
   }
 
@@ -509,10 +478,6 @@ function finishDrag(): void {
 
   if (!didMoveSignificantly) {
     mascot.triggerClickReaction()
-    triggerJellyBounce()
-    const pt = petCenterCoords()
-    triggerClickSpark(pt.x, pt.y, { color: 'amber', count: 6, radius: 22 })
-    triggerFairyDust(pt.x, pt.y, { count: 7, spread: 34 })
     resetSleepTimer()
     return
   }
@@ -560,11 +525,6 @@ function finishDrag(): void {
         posX.value = Math.round(x)
         posY.value = Math.round(y)
         mascot.setPosition({ x: posX.value, y: posY.value })
-        triggerJellyBounce()
-        triggerFairyDust(posX.value + scaledW.value * 0.5, posY.value + scaledH.value * 0.55, {
-          count: 5,
-          spread: 28
-        })
       }
     })
     mascot.triggerDragLanded()
@@ -575,11 +535,6 @@ function finishDrag(): void {
   posX.value = Math.round(landed.x)
   posY.value = Math.round(landed.y)
   mascot.setPosition({ x: posX.value, y: posY.value })
-  triggerJellyBounce()
-  triggerFairyDust(posX.value + scaledW.value * 0.5, posY.value + scaledH.value * 0.55, {
-    count: 5,
-    spread: 28
-  })
   mascot.triggerDragLanded()
   resetSleepTimer()
 }
@@ -794,7 +749,6 @@ onBeforeUnmount(() => {
   if (scaleBadgeTimer !== null) clearTimeout(scaleBadgeTimer)
   if (idleSleepTimer !== null) clearTimeout(idleSleepTimer)
   if (autoIdleTimer !== null) clearTimeout(autoIdleTimer)
-  if (jellyTimer !== null) clearTimeout(jellyTimer)
   mascot.stopShowcase()
   mascot.stopIdleAction()
 })
@@ -1127,7 +1081,6 @@ onBeforeUnmount(() => {
         data-testid="mascot-body"
         data-render-mode="2d-pure"
         class="cb-mascot-portrait pointer-events-none relative flex h-full w-full items-end justify-center"
-        :class="jellyBounce ? 'cb-pet-jelly' : ''"
         :style="{ transform: portraitTransformStyle }"
       >
         <img

@@ -47,7 +47,6 @@ const FORMULA_BOTTOM_COLOR_KEY = 'cubebase-formula-bottom-color'
 const FORMULA_FRONT_COLOR_KEY = 'cubebase-formula-front-color'
 const FORMULA_FOCUS_MASK_KEY = 'cubebase-formula-stage-mask'
 const CASE_CARD_SCALE_KEY = 'cubebase-case-card-scale'
-const MICRO_FX_ENABLED_KEY = 'cubebase-micro-fx-enabled'
 
 const VALID_ACCENTS: AccentTheme[] = ['mono', 'cobalt', 'teal', 'indigo', 'amber', 'custom']
 const VALID_THEME_TRANSITION_STYLES: ThemeTransitionStyle[] = ['wave', 'band']
@@ -207,9 +206,6 @@ export const useSettingStore = defineStore('setting', () => {
   const glassEdgeEffect = ref<GlassEdgeEffect>(
     readStored(GLASS_EDGE_EFFECT_KEY, VALID_GLASS_EDGE_EFFECTS, 'accent')
   )
-  const microFxEnabled = ref<boolean>(
-    typeof localStorage !== 'undefined' ? localStorage.getItem(MICRO_FX_ENABLED_KEY) !== 'false' : true
-  )
   const accentTheme = ref<AccentTheme>(readStored(ACCENT_KEY, VALID_ACCENTS, 'cobalt'))
   const accentHue = ref<number>(
     normalizeHue(
@@ -272,7 +268,6 @@ export const useSettingStore = defineStore('setting', () => {
     root.setAttribute('data-accent', accentTheme.value)
     root.setAttribute('data-glass-style', themeTransitionStyle.value)
     root.setAttribute('data-glass-edge', glassEdgeEffect.value)
-    root.setAttribute('data-micro-fx', microFxEnabled.value ? 'on' : 'off')
     root.setAttribute('data-font-family', fontFamilyPreset.value)
     root.setAttribute('data-locale', locale.value)
     root.setAttribute('data-platform', isAndroidNative() ? 'android' : 'desktop')
@@ -488,14 +483,6 @@ export const useSettingStore = defineStore('setting', () => {
     }
   }
 
-  function setMicroFxEnabled(enabled: boolean) {
-    microFxEnabled.value = Boolean(enabled)
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(MICRO_FX_ENABLED_KEY, String(microFxEnabled.value))
-    }
-    applyThemeToDocument()
-  }
-
   function toggleFormulaFocusMask() {
     setFormulaFocusMask(!formulaFocusMask.value)
   }
@@ -562,7 +549,6 @@ export const useSettingStore = defineStore('setting', () => {
     themeMode,
     themeTransitionStyle,
     glassEdgeEffect,
-    microFxEnabled,
     accentTheme,
     accentHue,
     graphicScale,
@@ -589,7 +575,6 @@ export const useSettingStore = defineStore('setting', () => {
     setThemeMode,
     setThemeTransitionStyle,
     setGlassEdgeEffect,
-    setMicroFxEnabled,
     setAccentTheme,
     setAccentHue,
     applyMonochromePreset,
