@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   AI_MODEL_PRESETS,
+  AI_THINKING_DEPTH_OPTIONS,
   analyzeMoveMistakesAndRotations,
   analyzeSolveL1L3Local,
   buildL1L3SystemPrompt,
@@ -120,7 +121,21 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     expect(md).toContain('替代优化解法')
   })
 
-  it('maps 4 thinking depths cleanly across OpenAI, Anthropic, and Ollama protocols and strips inline <think> tags', () => {
+  it('maps 6 English thinking depths cleanly across OpenAI, Anthropic, and Ollama protocols and strips inline <think> tags', () => {
+    expect(AI_THINKING_DEPTH_OPTIONS.map((o) => o.id)).toEqual(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+    expect(AI_THINKING_DEPTH_OPTIONS.map((o) => o.label)).toEqual(['Off', 'Minimal', 'Low', 'Medium', 'High', 'XHigh'])
+
+    const oaiMinimal = buildThinkingRequestBody({
+      protocol: 'openai-compat',
+      model: 'o3-mini',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'minimal',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(oaiMinimal.reasoning_effort).toBe('minimal')
+
     const oaiHigh = buildThinkingRequestBody({
       protocol: 'openai-compat',
       model: 'o3-mini',
@@ -131,6 +146,18 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
       includeThinkingParams: true
     })
     expect(oaiHigh.reasoning_effort).toBe('high')
+
+    const oaiXHigh = buildThinkingRequestBody({
+      protocol: 'openai-compat',
+      model: 'o3-mini',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'xhigh',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(oaiXHigh.reasoning_effort).toBe('xhigh')
+    expect(oaiXHigh.max_tokens).toBe(5200)
 
     const claudeMed = buildThinkingRequestBody({
       protocol: 'anthropic',
@@ -143,6 +170,17 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     })
     expect(claudeMed.thinking).toEqual({ type: 'enabled', budget_tokens: 4096 })
     expect(claudeMed.temperature).toBeUndefined()
+
+    const claudeXHigh = buildThinkingRequestBody({
+      protocol: 'anthropic',
+      model: 'claude-sonnet-4-20250514',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'xhigh',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(claudeXHigh.thinking).toEqual({ type: 'enabled', budget_tokens: 16384 })
 
     const ollamaLow = buildThinkingRequestBody({
       protocol: 'ollama',

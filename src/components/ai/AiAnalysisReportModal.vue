@@ -51,17 +51,12 @@ const PHASE_COLORS: Record<'cross' | 'f2l' | 'oll' | 'pll', string> = {
 }
 
 function depthLabel(depth?: string): string {
-  if (isEn.value) {
-    if (depth === 'off') return 'Fast Mode'
-    if (depth === 'low') return 'Low Think'
-    if (depth === 'medium') return 'Medium Think'
-    if (depth === 'high') return 'Deep Think'
-    return depth || ''
-  }
-  if (depth === 'off') return '极速模式'
-  if (depth === 'low') return '低思考深度'
-  if (depth === 'medium') return '中思考深度'
-  if (depth === 'high') return '高思考深度'
+  if (depth === 'off') return 'Off'
+  if (depth === 'minimal') return 'Minimal'
+  if (depth === 'low') return 'Low'
+  if (depth === 'medium') return 'Medium'
+  if (depth === 'high') return 'High'
+  if (depth === 'xhigh') return 'XHigh'
   return depth || ''
 }
 

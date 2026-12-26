@@ -456,8 +456,7 @@ const effectiveSpeedDepth = computed<AiThinkingDepth>(
 
 const thinkingDepthLabel = computed(() => {
   const opt = AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === effectiveSpeedDepth.value)
-  if (!opt) return isEn.value ? 'Fast (Off)' : '极速 (关闭)'
-  return isEn.value ? opt.labelEn : opt.label
+  return opt ? opt.label : 'Off'
 })
 
 async function handleExportVideo(): Promise<void> {
@@ -1057,26 +1056,38 @@ onUnmounted(() => {
                 {{ isEn ? 'Complete a solve on your smart cube or import from Timer history.' : '请连接智能魔方完成一次复原，或从计时器成绩记录导入。' }}
               </div>
 
-              <!-- Quick 3-Speed Mode Selector (Fast Default avoids long wait times) -->
-              <div class="grid grid-cols-3 gap-1 pt-0.5">
+              <!-- Quick 6-Level Thinking Effort Selector (Off / Minimal / Low / Medium / High / XHigh) -->
+              <div
+                role="radiogroup"
+                aria-orientation="horizontal"
+                :aria-label="isEn ? 'Thinking Depth' : '模型思考深度'"
+                data-glass-host=""
+                class="relative mt-0.5 grid grid-cols-3 gap-1 rounded-xl border p-1 sm:grid-cols-6"
+                style="background: var(--bg-surface); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
+              >
+                <GlassLens :value="effectiveSpeedDepth" orientation="grid" :drag-select="true" :touch-hold-ms="160" />
                 <button
-                  v-for="spd in [
-                    { id: 'off' as AiThinkingDepth, label: t('ai.speedFast') },
-                    { id: 'low' as AiThinkingDepth, label: t('ai.speedBalanced') },
-                    { id: 'medium' as AiThinkingDepth, label: t('ai.speedDeep') }
-                  ]"
+                  v-for="spd in AI_THINKING_DEPTH_OPTIONS"
                   :key="spd.id"
                   type="button"
+                  role="radio"
+                  :aria-checked="effectiveSpeedDepth === spd.id"
                   :data-testid="`ai-quick-speed-${spd.id}`"
-                  class="h-7 rounded-lg border text-[11px] font-medium transition-colors"
-                  :class="
-                    effectiveSpeedDepth === spd.id
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--accent)]'
-                  "
+                  class="relative h-7 cursor-pointer select-none rounded-lg font-mono text-[11px] font-medium transition-colors"
+                  :style="{
+                    color: effectiveSpeedDepth === spd.id ? 'var(--accent)' : 'var(--text-secondary)',
+                    fontWeight: effectiveSpeedDepth === spd.id ? 600 : 500
+                  }"
                   @click="quickSpeedDepth = spd.id"
                 >
-                  {{ spd.label }}
+                  <span
+                    v-if="effectiveSpeedDepth === spd.id"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                    style="background: var(--accent-soft)"
+                  />
+                  <span class="relative z-20 truncate">{{ spd.label }}</span>
                 </button>
               </div>
 

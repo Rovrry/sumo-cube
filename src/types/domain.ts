@@ -213,7 +213,7 @@ export interface PhoneGyroPacket {
 
 export type AiApiProtocol = 'openai-compat' | 'anthropic' | 'ollama'
 
-export type AiThinkingDepth = 'off' | 'low' | 'medium' | 'high'
+export type AiThinkingDepth = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 
 export interface AiFetchedModelItem {
   id: string

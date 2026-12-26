@@ -499,10 +499,10 @@ async function handleTestConnection() {
         :aria-label="isEn ? 'Thinking Depth' : '模型思考深度'"
         data-glass-host=""
         data-testid="ai-thinking-group"
-        class="relative grid grid-cols-4 gap-1 rounded-xl border p-1"
+        class="relative grid grid-cols-3 gap-1 rounded-xl border p-1 sm:grid-cols-6"
         style="background: var(--bg-canvas); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
       >
-        <GlassLens :value="thinkingDepth" orientation="horizontal" :drag-select="true" />
+        <GlassLens :value="thinkingDepth" orientation="grid" :drag-select="true" :touch-hold-ms="160" />
         <button
           v-for="opt in AI_THINKING_DEPTH_OPTIONS"
           :key="opt.id"
@@ -510,7 +510,7 @@ async function handleTestConnection() {
           role="radio"
           :aria-checked="thinkingDepth === opt.id"
           :data-testid="`ai-thinking-${opt.id}`"
-          class="relative h-7 cursor-pointer select-none rounded-lg text-[11px] font-medium transition-colors"
+          class="relative h-7 cursor-pointer select-none rounded-lg font-mono text-[11px] font-medium transition-colors"
           :style="{
             color: thinkingDepth === opt.id ? 'var(--accent)' : 'var(--text-secondary)',
             fontWeight: thinkingDepth === opt.id ? 600 : 500
@@ -524,7 +524,7 @@ async function handleTestConnection() {
             class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
             style="background: var(--accent-soft)"
           />
-          <span class="relative z-20 truncate">{{ isEn ? opt.labelEn : opt.label }}</span>
+          <span class="relative z-20 truncate">{{ opt.label }}</span>
         </button>
       </div>
     </div>

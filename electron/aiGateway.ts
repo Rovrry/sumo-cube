@@ -27,7 +27,7 @@ interface StoredAiConfigFile {
   apiKeyFallbackBase64?: string
 }
 
-const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'low', 'medium', 'high']
+const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
 
 const DEFAULT_STORED: StoredAiConfigFile = {
   enabled: false,
@@ -403,9 +403,11 @@ export function buildThinkingRequestBody(params: {
   if (params.protocol === 'anthropic') {
     if (depth !== 'off') {
       const budgetMap: Record<Exclude<AiThinkingDepth, 'off'>, number> = {
+        minimal: 512,
         low: 1024,
         medium: 4096,
-        high: 8192
+        high: 8192,
+        xhigh: 16384
       }
       const budget = budgetMap[depth]
       const body: Record<string, unknown> = {
@@ -429,9 +431,18 @@ export function buildThinkingRequestBody(params: {
     return body
   }
 
+  const maxTokensByDepth: Record<AiThinkingDepth, number> = {
+    off: params.maxTokens,
+    minimal: Math.max(1200, params.maxTokens),
+    low: 1600,
+    medium: 2600,
+    high: 3800,
+    xhigh: 5200
+  }
+
   const baseBody: Record<string, unknown> = {
     model: params.model,
-    max_tokens: depth === 'high' ? 3800 : depth === 'medium' ? 2600 : depth === 'low' ? 1600 : params.maxTokens,
+    max_tokens: maxTokensByDepth[depth],
     messages: [
       { role: 'system', content: params.systemPrompt },
       { role: 'user', content: params.userPrompt }
@@ -532,8 +543,15 @@ async function callLlmRaw(params: {
   }
 
   const maxTokens = params.maxTokens ?? 950
-  const timeoutMs =
-    params.timeoutMs ?? (params.thinkingDepth === 'high' ? 95000 : params.thinkingDepth === 'medium' ? 65000 : 40000)
+  const timeoutByDepth: Record<AiThinkingDepth, number> = {
+    off: 40000,
+    minimal: 40000,
+    low: 48000,
+    medium: 65000,
+    high: 95000,
+    xhigh: 130000
+  }
+  const timeoutMs = params.timeoutMs ?? timeoutByDepth[params.thinkingDepth]
   const reqId = params.requestId || `ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const useStream = Boolean(params.stream && params.onChunk)
 

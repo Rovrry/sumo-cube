@@ -33,10 +33,12 @@ export const AI_THINKING_DEPTH_OPTIONS: ReadonlyArray<{
   desc: string
   descEn: string
 }> = [
-  { id: 'off', label: '极速 (关闭)', labelEn: 'Fast (Off)', desc: '直接流式输出，2–5 秒出结果（默认推荐）', descEn: 'Direct streaming in 2–5s (recommended)' },
-  { id: 'low', label: '低', labelEn: 'Low', desc: '轻度推理，兼顾速度与条理', descEn: 'Light reasoning, balanced speed' },
-  { id: 'medium', label: '中', labelEn: 'Medium', desc: '标准深度推理（耗时较长）', descEn: 'Standard reasoning (slower)' },
-  { id: 'high', label: '高', labelEn: 'High', desc: '深度慢思考，细致拆解替代解法', descEn: 'Deep thinking for complex algs' }
+  { id: 'off', label: 'Off', labelEn: 'Off', desc: '关闭思考，直接流式输出（2–5s，默认推荐）', descEn: 'Direct streaming without reasoning (2–5s)' },
+  { id: 'minimal', label: 'Minimal', labelEn: 'Minimal', desc: '极简思考，超低延迟快速校验', descEn: 'Ultra-light reasoning with minimal latency' },
+  { id: 'low', label: 'Low', labelEn: 'Low', desc: '轻度推理，兼顾速度与条理', descEn: 'Light reasoning, balanced speed & clarity' },
+  { id: 'medium', label: 'Medium', labelEn: 'Medium', desc: '标准深度推理，适合常规复盘诊断', descEn: 'Standard reasoning for regular solve analysis' },
+  { id: 'high', label: 'High', labelEn: 'High', desc: '深度慢思考，细致拆解替代解法', descEn: 'Deep thinking for complex alg alternatives' },
+  { id: 'xhigh', label: 'XHigh', labelEn: 'XHigh', desc: '极限深度推理，全面剖析复杂复原链路', descEn: 'Maximum-depth exhaustive reasoning (slowest)' }
 ]
 
 export interface AiModelPreset {
