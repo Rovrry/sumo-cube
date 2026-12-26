@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Activity, Clock, Gauge, Trophy } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { Activity, ChevronRight, Clock, Film, Gauge, History, Trash2, Trophy, X } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
-import { computeTimerStats, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
+import { computeTimerStats, formatSolveDateTime, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
+import { useUiStore } from '@/stores/uiStore'
 import GlassLens from '@/components/common/GlassLens.vue'
 import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
 import StardustHeatmapCard, { type HeatmapMatrixCell } from '@/components/timer/StardustHeatmapCard.vue'
 import StatsFloppyDeck from '@/components/timer/StatsFloppyDeck.vue'
 import { useViewportLayout } from '@/utils/mobileEnv'
-import type { CubeMode, SolveRecord } from '@/types/domain'
+import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
 type TimeRangeKey = '24h' | '7d' | '30d' | 'all'
 type ModeFilterKey = 'all' | CubeMode
@@ -26,13 +27,30 @@ const props = withDefaults(
   }
 )
 
-const { isEn } = useI18n()
+const emit = defineEmits<{
+  'set-penalty': [solve: SolveRecord, penalty: SolvePenalty]
+  'delete-solve': [solve: SolveRecord]
+  'clear-solves': [scope: ModeFilterKey]
+  'replay-solve': [solve: SolveRecord]
+}>()
+
+const { t, isEn } = useI18n()
+const ui = useUiStore()
 const { isAndroidTouchMode } = useViewportLayout()
 
 const timeRange = ref<TimeRangeKey>('30d')
 const modeFilter = ref<ModeFilterKey>('all')
 const heatmapMetric = ref<HeatmapMetric>('count')
 const breakdownMetric = ref<BreakdownMetric>('count')
+const selectedSolveKey = ref<string | null>(null)
+
+function solveRowKey(solve: SolveRecord): string {
+  return String(solve.id ?? solve.createdAt)
+}
+
+onBeforeUnmount(() => {
+  ui.closeTimerHistory()
+})
 
 const sourceSolves = computed(() => props.solves)
 
@@ -467,6 +485,22 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
   { value: '3x3', labelZh: '3×3', labelEn: '3×3' },
   { value: '4x4', labelZh: '4×4', labelEn: '4×4' }
 ]
+
+const activeSolveKey = computed<string | null>(() => {
+  if (scopedSolves.value.length === 0) return null
+  if (selectedSolveKey.value && scopedSolves.value.some((s) => solveRowKey(s) === selectedSolveKey.value)) {
+    return selectedSolveKey.value
+  }
+  return solveRowKey(scopedSolves.value[0])
+})
+
+const historyScopeLabel = computed(() => {
+  const modeOpt = modeScopeOptions.find((opt) => opt.value === modeFilter.value)
+  const rangeOpt = timeRangeOptions.find((opt) => opt.value === timeRange.value)
+  const modeText = modeOpt ? (isEn.value ? modeOpt.labelEn : modeOpt.labelZh) : ''
+  const rangeText = rangeOpt ? (isEn.value ? rangeOpt.labelEn : rangeOpt.labelZh) : ''
+  return `${modeText} · ${rangeText}`
+})
 </script>
 
 <template>
@@ -538,6 +572,51 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
           {{ rangeDateLabel }}
         </span>
       </div>
+
+      <!-- Independent Solve History Trigger Button (opens Secondary Modal) -->
+      <button
+        type="button"
+        data-testid="timer-history-open-btn"
+        class="cb-glass-panel cb-glass-panel-interactive flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2 text-left transition-transform active:scale-[0.985] sm:w-auto sm:min-w-[228px]"
+        @click="ui.openTimerHistory()"
+      >
+        <div class="flex min-w-0 items-center gap-2.5">
+          <div
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+            style="background: var(--accent-soft); color: var(--accent)"
+          >
+            <History class="h-3.5 w-3.5" />
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-semibold" style="color: var(--text-primary)">
+                {{ t('timer.history') }}
+              </span>
+              <span
+                class="rounded-full px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums"
+                style="background: var(--bg-surface-muted); color: var(--accent)"
+              >
+                {{ scopedSolves.length }}
+              </span>
+            </div>
+            <div class="mt-0.5 truncate text-[10.5px]" style="color: var(--text-muted)">
+              <template v-if="scopedSolves.length > 0">
+                {{ isEn ? 'Latest:' : '最近：' }}
+                <span class="font-mono font-semibold tabular-nums" style="color: var(--text-secondary)">
+                  {{ formatTimerMs(scopedSolves[0].timeMs, scopedSolves[0].penalty) }}
+                </span>
+              </template>
+              <template v-else>
+                {{ isEn ? 'View solve records' : '点击查看成绩明细' }}
+              </template>
+            </div>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5 text-[11px] font-medium" style="color: var(--text-muted)">
+          <span>{{ isEn ? 'View' : '查看' }}</span>
+          <ChevronRight class="h-3.5 w-3.5" />
+        </div>
+      </button>
     </div>
 
     <!-- Row 1: 3 Hero KPI Sparkline Cards (Android Fanned 3.5" Floppy Deck / Desktop 3-col Grid) -->
@@ -824,5 +903,187 @@ const modeScopeOptions: Array<{ value: ModeFilterKey; labelZh: string; labelEn: 
       :glass-enabled="glassEnabled"
       @update:metric="breakdownMetric = $event"
     />
+
+    <!-- Solve History Secondary Modal -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="ui.timerHistoryOpen"
+          data-testid="timer-history-modal"
+          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="ui.closeTimerHistory()"
+        >
+          <div
+            class="cb-glass-modal flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-[22px] border shadow-2xl"
+            style="background: var(--bg-surface); border-color: var(--border-subtle)"
+          >
+            <!-- Modal Header -->
+            <div
+              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
+              style="border-color: var(--border-subtle)"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <History class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                <h2 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+                  {{ t('timer.history') }} ({{ scopedSolves.length }})
+                </h2>
+                <span
+                  class="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold"
+                  style="background: var(--bg-surface-muted); color: var(--text-muted)"
+                >
+                  {{ historyScopeLabel }}
+                </span>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  v-if="scopedSolves.length > 0"
+                  type="button"
+                  data-testid="timer-history-clear-btn"
+                  class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-red-500 hover:border-red-500/60"
+                  @click="emit('clear-solves', modeFilter)"
+                >
+                  <Trash2 class="h-3 w-3" />{{ t('common.clear') }}
+                </button>
+                <button
+                  type="button"
+                  data-testid="timer-history-close-btn"
+                  :aria-label="t('common.close')"
+                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                  style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                  @click="ui.closeTimerHistory()"
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="cb-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4">
+              <div
+                v-if="scopedSolves.length === 0"
+                class="flex min-h-[180px] items-center justify-center rounded-xl border border-dashed p-6 text-center text-xs"
+                style="border-color: color-mix(in srgb, var(--border-strong) 55%, transparent); color: var(--text-muted)"
+              >
+                {{ t('timer.empty') }}
+              </div>
+
+              <div
+                v-else
+                role="radiogroup"
+                aria-orientation="vertical"
+                :aria-label="t('timer.history')"
+                data-glass-host=""
+                class="relative space-y-2"
+              >
+                <GlassLens
+                  :value="activeSolveKey"
+                  orientation="grid"
+                  :layout-key="scopedSolves.length"
+                  :touch-hold-ms="280"
+                  :disabled="!glassEnabled"
+                />
+                <div
+                  v-for="(s, idx) in scopedSolves"
+                  :key="s.id ?? s.createdAt"
+                  role="radio"
+                  :aria-checked="activeSolveKey === solveRowKey(s)"
+                  data-testid="timer-solve-row"
+                  class="cb-glass-panel relative min-w-0 cursor-pointer select-none overflow-hidden rounded-lg px-3 py-2 text-xs"
+                  @click="selectedSolveKey = solveRowKey(s)"
+                >
+                  <span
+                    v-if="activeSolveKey === solveRowKey(s)"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-lg"
+                  />
+                  <div class="relative z-20 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
+                        #{{ scopedSolves.length - idx }}
+                      </span>
+                      <span
+                        v-if="modeFilter === 'all'"
+                        class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style="background: var(--bg-surface-muted); color: var(--text-secondary)"
+                      >
+                        {{ MODE_SHORT_LABELS[s.cubeMode] }}
+                      </span>
+                      <span
+                        class="font-mono text-sm font-bold tabular-nums"
+                        :style="{ color: s.penalty === 'DNF' ? '#DC2626' : s.penalty === '+2' ? '#D97706' : 'var(--text-primary)' }"
+                      >
+                        {{ formatTimerMs(s.timeMs, s.penalty) }}
+                      </span>
+                    </div>
+
+                    <div class="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-glass-no-drag=""
+                        class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
+                        :style="s.penalty === '+2' ? { color: '#D97706', fontWeight: 700 } : { color: 'var(--text-muted)' }"
+                        @click.stop="emit('set-penalty', s, s.penalty === '+2' ? 'ok' : '+2')"
+                      >
+                        +2
+                      </button>
+                      <button
+                        type="button"
+                        data-glass-no-drag=""
+                        class="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/5"
+                        :style="s.penalty === 'DNF' ? { color: '#DC2626', fontWeight: 700 } : { color: 'var(--text-muted)' }"
+                        @click.stop="emit('set-penalty', s, s.penalty === 'DNF' ? 'ok' : 'DNF')"
+                      >
+                        DNF
+                      </button>
+                      <button
+                        type="button"
+                        data-glass-no-drag=""
+                        class="rounded p-1 text-red-500 hover:bg-red-500/10"
+                        title="删除此记录"
+                        @click.stop="emit('delete-solve', s)"
+                      >
+                        <Trash2 class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="relative z-20 mt-1 flex items-center justify-between gap-2 text-[11px]" style="color: var(--text-muted)">
+                    <span class="shrink-0 font-mono tabular-nums">{{ formatSolveDateTime(s.createdAt).fullStr }}</span>
+                    <button
+                      v-if="s.solution"
+                      type="button"
+                      data-glass-no-drag=""
+                      class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors"
+                      style="background: var(--accent-soft); color: var(--accent)"
+                      title="前往智能魔方工作台回放并导出复原视频"
+                      @click.stop="emit('replay-solve', s)"
+                    >
+                      <Film class="h-3 w-3" />
+                      <span>{{ t('timer.replayExport') }}</span>
+                    </button>
+                  </div>
+                  <p class="relative z-20 mt-1 truncate font-mono text-[10.5px]" style="color: var(--text-muted)" :title="s.scramble">
+                    {{ s.scramble }}
+                  </p>
+                  <p
+                    v-if="s.solution"
+                    class="relative z-20 mt-0.5 truncate font-mono text-[10px]"
+                    style="color: var(--text-secondary)"
+                    :title="`还原步骤：${s.solution}`"
+                  >
+                    解法：{{ s.solution }}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

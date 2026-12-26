@@ -942,19 +942,8 @@ describe('UI component smoke tests', () => {
     await pad.trigger('pointerdown', { button: 0 })
     expect(pad.attributes('data-state')).toBe('idle')
     await flushPromises()
-    // Solve history is collapsed behind an independent trigger button and opens as a secondary modal on click
-    expect(document.body.querySelector('[data-testid="timer-history-modal"]')).toBeNull()
-    const historyBtn = wrapper.find('button[data-testid="timer-history-open-btn"]')
-    expect(historyBtn.exists()).toBe(true)
-    await historyBtn.trigger('click')
-    await flushPromises()
-    const historyModal = document.body.querySelector('[data-testid="timer-history-modal"]')
-    expect(historyModal).not.toBeNull()
-    const rows = historyModal?.querySelectorAll('[data-testid="timer-solve-row"]') ?? []
-    expect(rows.length).toBeGreaterThanOrEqual(1)
-    expect(rows[0]?.textContent ?? '').toMatch(/\d{4}-\d{2}-\d{2}/)
-    ;(historyModal?.querySelector('[data-testid="timer-history-close-btn"]') as HTMLButtonElement | null)?.click()
-    await flushPromises()
+    // Solve history is merged into the Analytics (统计概览) tab, not shown on the Timer stage
+    expect(wrapper.find('button[data-testid="timer-history-open-btn"]').exists()).toBe(false)
     expect(document.body.querySelector('[data-testid="timer-history-modal"]')).toBeNull()
     // First solve sets a new PB and triggers inline PB badge + global record celebration banner
     expect(wrapper.find('[data-testid="timer-pb-badge"]').exists()).toBe(true)
@@ -968,6 +957,27 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     expect(wrapper.find('button[data-testid="timer-penalty-dnf"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('[data-testid="timer-display"]').text()).toBe('DNF')
+
+    // Switch to Analytics (统计概览) tab -> solve history trigger button opens secondary modal with saved record
+    await wrapper.find('button[data-testid="timer-tab-stats"]').trigger('click')
+    await flushPromises()
+    const historyBtn = wrapper.find('button[data-testid="timer-history-open-btn"]')
+    expect(historyBtn.exists()).toBe(true)
+    await historyBtn.trigger('click')
+    await flushPromises()
+    const historyModal = document.body.querySelector('[data-testid="timer-history-modal"]')
+    expect(historyModal).not.toBeNull()
+    const rows = historyModal?.querySelectorAll('[data-testid="timer-solve-row"]') ?? []
+    expect(rows.length).toBeGreaterThanOrEqual(1)
+    expect(rows[0]?.textContent ?? '').toMatch(/\d{4}-\d{2}-\d{2}/)
+    expect(rows[0]?.textContent ?? '').toContain('DNF')
+    ;(historyModal?.querySelector('[data-testid="timer-history-close-btn"]') as HTMLButtonElement | null)?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="timer-history-modal"]')).toBeNull()
+
+    // Switch back to Timer stage before key rebinding assertions
+    await wrapper.find('button[data-testid="timer-tab-timer"]').trigger('click')
+    await flushPromises()
 
     // 3) Verify custom key rebinding with press-to-ready & release-to-start
     await wrapper.find('button[data-testid="timer-rebind-btn"]').trigger('click')
