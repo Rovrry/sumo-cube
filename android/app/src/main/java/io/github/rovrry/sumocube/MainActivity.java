@@ -72,6 +72,8 @@ public class MainActivity extends BridgeActivity {
                 ws.setSupportZoom(false);
                 ws.setBuiltInZoomControls(false);
                 ws.setDisplayZoomControls(false);
+                // Allow Web Audio launch splash sound effects to play smoothly on cold start
+                ws.setMediaPlaybackRequiresUserGesture(false);
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);

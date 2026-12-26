@@ -8,6 +8,8 @@ const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173
 
 // Enable Web Bluetooth API for Linux BlueZ & Windows BLE smart cube communication
 app.commandLine.appendSwitch('enable-experimental-web-platform-features')
+// Allow procedural launch splash audio to play immediately on cold start without blocking
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 // Set Windows AppUserModelId for proper taskbar pinning and native notifications
 if (process.platform === 'win32') {
   app.setAppUserModelId('io.github.rovrry.sumo-cube')

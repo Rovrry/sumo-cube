@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { Check, ChevronRight, Palette, RotateCcw, X } from 'lucide-vue-next'
 import GlassLens from '@/components/common/GlassLens.vue'
+import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import { ALL_WCA_COLORS, WCA_COLOR_DEFS } from '@/core/cubeColorScheme'
 import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
@@ -26,6 +27,43 @@ const useModalTrigger = computed(() => props.compact)
 
 const palette = computed(() => settings.formulaColorPalette)
 const glassLensEnabled = computed(() => true)
+const isDark = computed(() => settings.themeMode === 'dark')
+
+const modalCardRef = ref<HTMLElement | null>(null)
+const waterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
+const sheenX = ref(50)
+const sheenY = ref(24)
+
+function updateCardSheen(clientX: number, clientY: number) {
+  const el = modalCardRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  sheenX.value = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100))
+  sheenY.value = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100))
+}
+
+function handleModalPointerDown(event: PointerEvent) {
+  updateCardSheen(event.clientX, event.clientY)
+  waterGlassRef.value?.handleTrail(event.clientX, event.clientY, true, false)
+}
+
+function handleModalPointerMove(event: PointerEvent) {
+  updateCardSheen(event.clientX, event.clientY)
+  const isDown = event.buttons > 0 || event.pointerType !== 'mouse'
+  waterGlassRef.value?.handleTrail(event.clientX, event.clientY, isDown, event.pointerType === 'mouse' && !isDown)
+}
+
+function handleModalPointerEnd() {
+  waterGlassRef.value?.resetTrail()
+}
+
+function handleModalTouchMove(event: TouchEvent) {
+  const t = event.touches[0]
+  if (!t) return
+  updateCardSheen(t.clientX, t.clientY)
+  waterGlassRef.value?.handleTrail(t.clientX, t.clientY, true, false)
+}
 
 function isLightColor(id: WcaColorId): boolean {
   return id === 'white' || id === 'yellow'
@@ -45,7 +83,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     data-testid="bottom-color-bar"
-    class="rounded-xl border"
+    class="cb-glass-panel rounded-xl"
     :class="
       useModalTrigger
         ? isNarrowPhone
@@ -53,7 +91,6 @@ onBeforeUnmount(() => {
           : 'px-3.5 py-2'
         : 'flex flex-wrap items-center gap-x-3.5 gap-y-2.5 p-4'
     "
-    style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
   >
     <!-- Compact Summary Bar (Both Desktop & Android -> Opens Secondary Modal on Click) -->
     <div v-if="useModalTrigger" class="flex items-center justify-between gap-2">
@@ -106,9 +143,9 @@ onBeforeUnmount(() => {
           v-if="!palette.isCanonical"
           type="button"
           data-testid="bottom-color-reset-btn"
-          class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 font-semibold transition-colors hover:border-[var(--accent)]"
+          class="cb-glass-action-btn inline-flex cursor-pointer items-center gap-1 rounded-md px-2 font-semibold"
           :class="isNarrowPhone ? 'h-6 text-[11px]' : 'h-7 text-[11.5px]'"
-          style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--accent)"
+          style="color: var(--accent)"
           @click="settings.resetFormulaColorScheme()"
         >
           <RotateCcw class="h-3 w-3" />
@@ -117,9 +154,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           data-testid="bottom-color-open-btn"
-          class="inline-flex cursor-pointer items-center gap-0.5 rounded-md border px-2 font-medium transition-colors hover:border-[var(--accent)]"
+          class="cb-glass-action-btn inline-flex cursor-pointer items-center gap-0.5 rounded-md px-2 font-medium"
           :class="isNarrowPhone ? 'h-6 text-[11px]' : 'h-7 text-[11.5px]'"
-          style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
           @click="ui.openBottomColor()"
         >
           <span>{{ isEn ? 'Colors' : '换底色' }}</span>
@@ -142,13 +178,61 @@ onBeforeUnmount(() => {
           @click.self="ui.closeBottomColor()"
         >
           <div
-            class="cb-glass-modal flex max-h-[84dvh] w-full max-w-md flex-col overflow-hidden rounded-[22px] border shadow-2xl"
-            style="background: var(--bg-surface); border-color: var(--border-subtle)"
+            ref="modalCardRef"
+            data-water-glass-modal="true"
+            class="cb-color-liquid-modal relative flex max-h-[84dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
+            :style="{
+              '--cb-sheen-x': `${sheenX}%`,
+              '--cb-sheen-y': `${sheenY}%`,
+              background: 'transparent',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
+            }"
+            @pointerdown.capture="handleModalPointerDown"
+            @pointermove.capture="handleModalPointerMove"
+            @pointerup.capture="handleModalPointerEnd"
+            @pointercancel.capture="handleModalPointerEnd"
+            @pointerleave="handleModalPointerEnd"
+            @touchmove.capture.passive="handleModalTouchMove"
+            @touchend.capture="handleModalPointerEnd"
           >
+            <!-- Layer 0: Live Shallow-Water Optical Liquid Glass Backdrop -->
+            <ModalWaterGlass
+              ref="waterGlassRef"
+              :source-el="null"
+              :is-dark="isDark"
+            />
+
+            <!-- Layer 1: Translucent Crystal Veil -->
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 z-[1]"
+              :style="{
+                background: isDark
+                  ? 'linear-gradient(165deg, rgba(22, 26, 36, 0.56) 0%, rgba(14, 17, 25, 0.72) 100%)'
+                  : 'linear-gradient(165deg, rgba(255, 255, 255, 0.66) 0%, rgba(242, 246, 252, 0.78) 100%)'
+              }"
+            />
+
+            <!-- Layer 2: Specular Edge Bevel & Pointer-Tracking Sheen -->
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]"
+              :style="{
+                background: isDark
+                  ? 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 24%), rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 42%, transparent 72%)'
+                  : 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 24%), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 44%, transparent 72%)',
+                boxShadow: isDark
+                  ? 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
+                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.06)'
+              }"
+            />
+
+            <!-- Layer 3: Foreground Interactive Liquid-Glass Content -->
+            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
             <!-- Modal Header -->
             <div
               class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
-              style="border-color: var(--border-subtle)"
+              :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
             >
               <div class="flex min-w-0 items-center gap-2">
                 <Palette class="h-4 w-4 shrink-0" style="color: var(--accent)" />
@@ -172,8 +256,7 @@ onBeforeUnmount(() => {
                   type="button"
                   data-testid="bottom-color-close-btn"
                   :aria-label="isEn ? 'Close' : '关闭'"
-                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                  style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                  class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
                   @click="ui.closeBottomColor()"
                 >
                   <X class="h-4 w-4" />
@@ -185,8 +268,12 @@ onBeforeUnmount(() => {
             <div class="cb-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
               <!-- Live 4-Face Orientation Preview Bar -->
               <div
-                class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold"
-                style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-primary)"
+                class="cb-glass-chip flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold"
+                :style="{
+                  background: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.56)',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.1)',
+                  color: 'var(--text-primary)'
+                }"
               >
                 <span class="inline-flex items-center gap-1.5">
                   <span
@@ -254,12 +341,18 @@ onBeforeUnmount(() => {
                       settings.formulaBottomColor === colorId
                         ? {
                             background: 'transparent',
-                            borderColor: 'var(--border-subtle)',
+                            borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.14)',
+                            boxShadow: isDark
+                              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.22)'
+                              : 'inset 0 1px 0 rgba(255, 255, 255, 0.92)',
                             color: 'var(--text-primary)'
                           }
                         : {
-                            background: 'var(--bg-surface-muted)',
-                            borderColor: 'var(--border-subtle)',
+                            background: isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.48)',
+                            borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)',
+                            boxShadow: isDark
+                              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
+                              : 'inset 0 1px 0 rgba(255, 255, 255, 0.85)',
                             color: 'var(--text-secondary)'
                           }
                     "
@@ -324,12 +417,18 @@ onBeforeUnmount(() => {
                       settings.formulaFrontColor === frontId
                         ? {
                             background: 'transparent',
-                            borderColor: 'var(--border-subtle)',
+                            borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.14)',
+                            boxShadow: isDark
+                              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.22)'
+                              : 'inset 0 1px 0 rgba(255, 255, 255, 0.92)',
                             color: 'var(--text-primary)'
                           }
                         : {
-                            background: 'var(--bg-surface-muted)',
-                            borderColor: 'var(--border-subtle)',
+                            background: isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.48)',
+                            borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)',
+                            boxShadow: isDark
+                              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
+                              : 'inset 0 1px 0 rgba(255, 255, 255, 0.85)',
                             color: 'var(--text-secondary)'
                           }
                     "
@@ -358,7 +457,7 @@ onBeforeUnmount(() => {
             <!-- Modal Footer -->
             <div
               class="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3"
-              style="border-color: var(--border-subtle)"
+              :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
             >
               <span class="text-[11px]" style="color: var(--text-muted)">
                 {{ isEn ? 'Syncs 2D legends & 3D cube live' : '全库图例与 3D 魔方演示实时同步' }}
@@ -366,11 +465,12 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 data-testid="bottom-color-done-btn"
-                class="cb-btn-primary rounded-lg px-4 py-1.5 text-xs font-semibold"
+                class="cb-btn-primary rounded-xl px-4 py-1.5 text-xs font-semibold shadow-lg"
                 @click="ui.closeBottomColor()"
               >
                 {{ isEn ? 'Done' : '完成' }}
               </button>
+            </div>
             </div>
           </div>
         </div>

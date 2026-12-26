@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import LaunchSplashOverlay from '@/components/common/LaunchSplashOverlay.vue'
+import { createSplashAudioEngine } from '@/utils/splashAudio'
 
 describe('LaunchSplashOverlay', () => {
   afterEach(() => {
@@ -80,5 +81,11 @@ describe('LaunchSplashOverlay', () => {
     await wrapper.vm.$nextTick()
     expect(document.body.querySelector('[data-testid="launch-splash-overlay"]')).toBeNull()
     wrapper.unmount()
+  })
+
+  it('splashAudio engine handles missing AudioContext cleanly without throwing', () => {
+    const engine = createSplashAudioEngine()
+    expect(() => engine.start()).not.toThrow()
+    expect(() => engine.stop(80)).not.toThrow()
   })
 })

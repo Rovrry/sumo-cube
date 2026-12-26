@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useSettingStore } from '@/stores/settingStore'
+import { createSplashAudioEngine, type SplashAudioController } from '@/utils/splashAudio'
 
 type SplashStage = 'burst' | 'gather' | 'flip' | 'write' | 'lockup' | 'exiting' | 'done'
 
@@ -39,6 +40,7 @@ const isDark = computed(() => {
 const subtitleChars = ['素', '魔', '·', 'S', 'U', 'M', 'O']
 
 const timers: number[] = []
+let audioEngine: SplashAudioController | null = null
 
 function clearAllTimers() {
   while (timers.length > 0) {
@@ -57,6 +59,8 @@ function schedule(fn: () => void, delayMs: number) {
 function finishExit(durationMs = 380) {
   if (!visible.value || stage.value === 'exiting' || stage.value === 'done') return
   clearAllTimers()
+  audioEngine?.stop(Math.min(180, durationMs))
+  audioEngine = null
   stage.value = 'exiting'
   schedule(() => {
     stage.value = 'done'
@@ -98,6 +102,10 @@ onMounted(() => {
 
   // Act 1A (0ms): 8 die-cut 3D stickers burst outward & land elastically
   stage.value = 'burst'
+  if (!isTestEnv) {
+    audioEngine = createSplashAudioEngine()
+    audioEngine.start()
+  }
   schedule(() => {
     skipHintReady.value = true
   }, 560)
@@ -130,6 +138,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearAllTimers()
+  audioEngine?.stop(80)
+  audioEngine = null
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', handleKeydown)
   }
@@ -159,7 +169,8 @@ defineExpose({
       @click="handleSkip"
     >
       <div class="sumo-splash-stage" aria-hidden="true">
-        <!-- Soft Studio Floor Shadow -->
+        <!-- Soft Studio Floor Shadow & Ambient Spotlight Bloom -->
+        <div class="sumo-splash-ambient-glow" />
         <div class="sumo-splash-floor-shadow" />
 
         <!-- ACT 1: 3D Die-Cut Sticker Cluster Burst & Snap Gather -->
@@ -435,8 +446,9 @@ defineExpose({
                 d="M 359 63 C 353 53, 332 54, 328 70 C 324 85, 339 93, 353 87 C 366 81, 366 64, 355 59"
               />
 
-              <!-- Trailing Period Dot "." + Golden Spark Ring -->
+              <!-- Trailing Period Dot "." + Dual Golden Spark Rings -->
               <circle cx="381" cy="84" r="11" class="sumo-dot-burst" />
+              <circle cx="381" cy="84" r="11" class="sumo-dot-burst-outer" />
               <circle cx="381" cy="84" r="6.2" class="sumo-dot-core" />
             </g>
           </svg>
@@ -525,6 +537,41 @@ defineExpose({
 
 .sumo-splash-root.is-stage-exiting .sumo-splash-stage {
   transform: scale(1.045);
+}
+
+.sumo-splash-ambient-glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 78%;
+  height: 78%;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(251, 191, 36, 0.14) 0%,
+    rgba(248, 250, 252, 0.05) 38%,
+    transparent 72%
+  );
+  transform: translate(-50%, -50%) scale(0.55);
+  opacity: 0;
+  pointer-events: none;
+  filter: blur(22px);
+  transition: opacity 640ms ease, transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.is-light .sumo-splash-ambient-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(245, 158, 11, 0.13) 0%,
+    rgba(255, 255, 255, 0.45) 42%,
+    transparent 72%
+  );
+}
+
+.is-stage-write .sumo-splash-ambient-glow,
+.is-stage-lockup .sumo-splash-ambient-glow {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.08);
 }
 
 .sumo-splash-floor-shadow {
@@ -966,6 +1013,17 @@ defineExpose({
   animation: sumo-dot-ring 480ms cubic-bezier(0.16, 1, 0.3, 1) 760ms forwards;
 }
 
+.sumo-dot-burst-outer {
+  fill: none;
+  stroke: var(--st-gold);
+  stroke-width: 2;
+  stroke-dasharray: 4 6;
+  transform-origin: 381px 84px;
+  opacity: 0;
+  transform: scale(0.35);
+  animation: sumo-dot-ring-outer 620ms cubic-bezier(0.16, 1, 0.3, 1) 795ms forwards;
+}
+
 /* Act 4: Bouncing Subtitle */
 .sumo-subtitle-row {
   margin-top: -6px;
@@ -1228,6 +1286,17 @@ defineExpose({
     opacity: 0;
     transform: scale(2.3);
     stroke-width: 0.5;
+  }
+}
+
+@keyframes sumo-dot-ring-outer {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.4) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.1) rotate(54deg);
   }
 }
 
