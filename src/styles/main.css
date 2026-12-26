@@ -1033,15 +1033,17 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   background-color: var(--accent);
 }
 
-/* Crisp GPU-Accelerated Vue Transitions — Unified Pill-to-Card Organic Morph for ALL Secondary Modals */
+/* Crisp 120fps Compositor-Only Vue Transitions — Silky Continuous Pill-to-Card Morph for ALL Secondary Modals */
 .cb-modal-enter-active,
 .cb-about-modal-enter-active {
-  transition: opacity 380ms cubic-bezier(0.12, 0.92, 0.24, 1);
+  /* Fast visual fade-in (reaches ~95% by 160ms) while keeping enter-active alive for full 480ms child morph */
+  transition: opacity 480ms cubic-bezier(0.08, 0.94, 0.18, 1);
 }
 
 .cb-modal-leave-active,
 .cb-about-modal-leave-active {
-  transition: opacity 230ms ease-in 80ms;
+  /* Backdrop fades cleanly as blank pill finishes contracting (total 390ms >= 380ms child leave) */
+  transition: opacity 260ms ease-in 130ms;
 }
 
 .cb-modal-enter-from,
@@ -1051,158 +1053,135 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   opacity: 0;
 }
 
+/* Modal Card Shell: Single unbroken continuous transition (NO multi-stop keyframe kinks, NO border-radius repaint) */
 .cb-modal-enter-active > div,
 .cb-about-modal-enter-active > div {
-  will-change: transform, opacity, border-radius;
-  overflow: hidden;
-  animation: cb-pill-modal-in 380ms cubic-bezier(0.22, 1.08, 0.36, 1) both;
+  will-change: transform, clip-path, opacity;
+  transition:
+    clip-path 440ms cubic-bezier(0.18, 0.96, 0.26, 1),
+    transform 480ms cubic-bezier(0.16, 1.12, 0.28, 1),
+    opacity 110ms ease-out;
 }
 
 .cb-modal-leave-active > div,
 .cb-about-modal-leave-active > div {
-  will-change: transform, opacity, border-radius;
-  overflow: hidden;
-  animation: cb-pill-modal-out 310ms cubic-bezier(0.42, 0, 0.22, 1) both;
+  will-change: transform, clip-path, opacity;
+  transition:
+    clip-path 320ms cubic-bezier(0.36, 0.02, 0.22, 1) 55ms,
+    transform 330ms cubic-bezier(0.36, 0.02, 0.22, 1) 55ms,
+    opacity 120ms ease-in 265ms;
 }
 
-/* Staggered Content Materialization: Shell expands first, content reveals smoothly; on close content vanishes first leaving a clean contracting pill */
+.cb-modal-enter-from > div,
+.cb-about-modal-enter-from > div {
+  opacity: 0.01;
+  clip-path: inset(38% 32% 38% 32% round 120px);
+  transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.42), calc(var(--cb-modal-dy, 0px) * 0.42), 0) scale(0.64);
+}
+
+.cb-modal-enter-to > div,
+.cb-modal-leave-from > div,
+.cb-about-modal-enter-to > div,
+.cb-about-modal-leave-from > div {
+  opacity: 1;
+  clip-path: inset(0% 0% 0% 0% round 22px);
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.cb-modal-leave-to > div,
+.cb-about-modal-leave-to > div {
+  opacity: 0;
+  clip-path: inset(40% 34% 40% 34% round 120px);
+  transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.42), calc(var(--cb-modal-dy, 0px) * 0.42), 0) scale(0.6);
+}
+
+/* Staggered Content Materialization: Shell unfurls first (0-145ms), content glides in smoothly; on close content vanishes first (0-100ms) leaving a clean blank pill contracting */
 .cb-modal-enter-active > div > :not(canvas),
 .cb-about-modal-enter-active > div > :not(canvas) {
-  animation: cb-pill-content-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  transition:
+    opacity 240ms ease-out 145ms,
+    transform 330ms cubic-bezier(0.2, 1, 0.34, 1) 135ms;
 }
 
 .cb-modal-leave-active > div > :not(canvas),
 .cb-about-modal-leave-active > div > :not(canvas) {
-  animation: cb-pill-content-out 110ms ease-in both;
+  will-change: transform, opacity;
+  transition:
+    opacity 95ms ease-out,
+    transform 105ms ease-out;
 }
 
-@keyframes cb-pill-modal-in {
-  0% {
-    opacity: 0;
-    border-radius: 999px;
-    transform: translate3d(var(--cb-modal-dx, 0px), var(--cb-modal-dy, 0px), 0) scale(0.24, 0.24);
-  }
-  22% {
-    opacity: 1;
-    border-radius: 56px;
-    transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.44), calc(var(--cb-modal-dy, 0px) * 0.44), 0) scale(0.56, 0.46);
-  }
-  74% {
-    opacity: 1;
-    border-radius: 24px;
-    transform: translate3d(0, 0, 0) scale(1.022, 1.016);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
-  }
+.cb-modal-enter-from > div > :not(canvas),
+.cb-about-modal-enter-from > div > :not(canvas) {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.975);
 }
 
-@keyframes cb-pill-modal-out {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
-  }
-  26% {
-    opacity: 1;
-    border-radius: 34px;
-    transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.14), calc(var(--cb-modal-dy, 0px) * 0.14), 0) scale(0.92, 0.86);
-  }
-  74% {
-    opacity: 0.92;
-    border-radius: 84px;
-    transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.72), calc(var(--cb-modal-dy, 0px) * 0.72), 0) scale(0.36, 0.34);
-  }
-  100% {
-    opacity: 0;
-    border-radius: 999px;
-    transform: translate3d(var(--cb-modal-dx, 0px), var(--cb-modal-dy, 0px), 0) scale(0.18, 0.18);
-  }
-}
-
-@keyframes cb-pill-content-in {
-  0%,
-  42% {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.96);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes cb-pill-content-out {
-  0% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0.95);
-  }
+.cb-modal-leave-to > div > :not(canvas),
+.cb-about-modal-leave-to > div > :not(canvas) {
+  opacity: 0;
+  transform: scale(0.975);
 }
 
 /* Floating Popover Pill-to-Card Morph (Pet Popover) */
 .cb-popover-enter-active {
-  will-change: transform, opacity, border-radius;
-  overflow: hidden;
+  will-change: transform, clip-path, opacity;
   transform-origin: bottom center;
-  animation: cb-popover-in 340ms cubic-bezier(0.22, 1.1, 0.36, 1) both;
+  transition:
+    clip-path 380ms cubic-bezier(0.18, 0.96, 0.26, 1),
+    transform 420ms cubic-bezier(0.16, 1.12, 0.28, 1),
+    opacity 100ms ease-out;
 }
 
 .cb-popover-leave-active {
-  will-change: transform, opacity, border-radius;
-  overflow: hidden;
+  will-change: transform, clip-path, opacity;
   transform-origin: bottom center;
-  animation: cb-popover-out 260ms cubic-bezier(0.42, 0, 0.22, 1) both;
+  transition:
+    clip-path 260ms cubic-bezier(0.36, 0.02, 0.22, 1) 45ms,
+    transform 270ms cubic-bezier(0.36, 0.02, 0.22, 1) 45ms,
+    opacity 100ms ease-in 215ms;
+}
+
+.cb-popover-enter-from {
+  opacity: 0.01;
+  clip-path: inset(38% 30% 38% 30% round 100px);
+  transform: translate3d(0, 12px, 0) scale(0.66);
+}
+
+.cb-popover-enter-to,
+.cb-popover-leave-from {
+  opacity: 1;
+  clip-path: inset(0% 0% 0% 0% round 16px);
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.cb-popover-leave-to {
+  opacity: 0;
+  clip-path: inset(40% 32% 40% 32% round 100px);
+  transform: translate3d(0, 12px, 0) scale(0.62);
 }
 
 .cb-popover-enter-active > * {
-  animation: cb-pill-content-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    opacity 210ms ease-out 120ms,
+    transform 280ms cubic-bezier(0.2, 1, 0.34, 1) 115ms;
 }
 
 .cb-popover-leave-active > * {
-  animation: cb-pill-content-out 95ms ease-in both;
+  transition:
+    opacity 85ms ease-out,
+    transform 90ms ease-out;
 }
 
-@keyframes cb-popover-in {
-  0% {
-    opacity: 0;
-    border-radius: 999px;
-    transform: translate3d(0, 12px, 0) scale(0.26, 0.26);
-  }
-  28% {
-    opacity: 1;
-    border-radius: 44px;
-    transform: translate3d(0, 4px, 0) scale(0.62, 0.52);
-  }
-  76% {
-    opacity: 1;
-    border-radius: 18px;
-    transform: translate3d(0, 0, 0) scale(1.024, 1.018);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
-  }
+.cb-popover-enter-from > * {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.97);
 }
 
-@keyframes cb-popover-out {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1, 1);
-  }
-  30% {
-    opacity: 1;
-    border-radius: 28px;
-    transform: translate3d(0, 3px, 0) scale(0.9, 0.84);
-  }
-  100% {
-    opacity: 0;
-    border-radius: 999px;
-    transform: translate3d(0, 12px, 0) scale(0.22, 0.22);
-  }
+.cb-popover-leave-to > * {
+  opacity: 0;
+  transform: scale(0.97);
 }
 
 /* Mobile Slide-Over Sidebar Drawer Transition */
@@ -1228,6 +1207,10 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cb-modal-enter-active,
+  .cb-modal-leave-active,
+  .cb-about-modal-enter-active,
+  .cb-about-modal-leave-active,
   .cb-modal-enter-active > div,
   .cb-modal-leave-active > div,
   .cb-about-modal-enter-active > div,
@@ -1240,7 +1223,8 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   .cb-popover-leave-active,
   .cb-popover-enter-active > *,
   .cb-popover-leave-active > * {
-    animation: none !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
   }
 }
 
