@@ -219,6 +219,8 @@ export interface AiFetchedModelItem {
   id: string
   label?: string
   ownedBy?: string
+  /** Optional thinking/reasoning levels advertised by the gateway for this model */
+  thinkingLevels?: AiThinkingDepth[]
 }
 
 export interface AiFetchModelsResult {
@@ -248,6 +250,8 @@ export interface AiChannelPublicConfig {
   baseUrl: string
   model: string
   thinkingDepth: AiThinkingDepth
+  /** Optional gateway-advertised thinking levels for the selected model; omitted means use all 6 defaults */
+  supportedThinkingLevels?: AiThinkingDepth[]
   keys: AiApiKeyPublicItem[]
   activeKeyId: string | null
   hasApiKey: boolean
@@ -262,6 +266,7 @@ export interface AiChannelSavePayload {
   baseUrl: string
   model: string
   thinkingDepth: AiThinkingDepth
+  supportedThinkingLevels?: AiThinkingDepth[]
   keys?: AiApiKeySaveItem[]
   activeKeyId?: string | null
   apiKey?: string
@@ -276,6 +281,7 @@ export interface AiGatewayPublicConfig {
   baseUrl: string
   model: string
   thinkingDepth: AiThinkingDepth
+  supportedThinkingLevels?: AiThinkingDepth[]
   pauseThresholdMode: 'auto' | 'manual'
   customPauseThresholdMs: number
   hasApiKey: boolean

@@ -31,6 +31,7 @@ interface StoredAiChannelEntry {
   baseUrl: string
   model: string
   thinkingDepth: AiThinkingDepth
+  supportedThinkingLevels?: AiThinkingDepth[]
   keys: StoredAiKeyEntry[]
   activeKeyId: string | null
 }
@@ -86,6 +87,62 @@ export function cancelExternalLlmCompletion(requestId?: string): number {
 
 function normalizeDepth(val: unknown): AiThinkingDepth {
   return VALID_DEPTHS.includes(val as AiThinkingDepth) ? (val as AiThinkingDepth) : 'off'
+}
+
+function normalizeDepthList(list: unknown): AiThinkingDepth[] | undefined {
+  if (!Array.isArray(list) || list.length === 0) return undefined
+  const set = new Set<AiThinkingDepth>()
+  for (const item of list) {
+    if (VALID_DEPTHS.includes(item as AiThinkingDepth)) {
+      set.add(item as AiThinkingDepth)
+    }
+  }
+  if (set.size === 0) return undefined
+  return VALID_DEPTHS.filter((d) => set.has(d))
+}
+
+function extractEntryThinkingLevels(entry: Record<string, unknown>): AiThinkingDepth[] | undefined {
+  const containers: Array<Record<string, unknown>> = [entry]
+  for (const nestedKey of ['capabilities', 'reasoning', 'thinking', 'metadata', 'config', 'limits']) {
+    const nested = entry[nestedKey]
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      containers.push(nested as Record<string, unknown>)
+    }
+  }
+  const candidateKeys = [
+    'reasoning_efforts',
+    'supported_reasoning_efforts',
+    'reasoning_effort_levels',
+    'reasoning_effort',
+    'thinking_levels',
+    'supported_thinking_levels',
+    'thinking_efforts',
+    'thinking_modes',
+    'efforts',
+    'levels',
+    'supported_levels',
+    'supported_efforts'
+  ]
+  const found = new Set<AiThinkingDepth>()
+  for (const box of containers) {
+    for (const key of candidateKeys) {
+      const val = box[key]
+      if (!Array.isArray(val)) continue
+      for (const raw of val) {
+        if (typeof raw !== 'string') continue
+        const t = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+        if (t === 'off' || t === 'none' || t === 'disabled' || t === 'false' || t === '0') found.add('off')
+        else if (t === 'minimal' || t === 'min' || t === 'lowest') found.add('minimal')
+        else if (t === 'low') found.add('low')
+        else if (t === 'medium' || t === 'med' || t === 'mid' || t === 'standard' || t === 'normal') found.add('medium')
+        else if (t === 'high') found.add('high')
+        else if (t === 'xhigh' || t === 'extra_high' || t === 'very_high' || t === 'max' || t === 'maximum' || t === 'ultra') found.add('xhigh')
+      }
+    }
+  }
+  if (found.size === 0) return undefined
+  found.add('off')
+  return VALID_DEPTHS.filter((d) => found.has(d))
 }
 
 function isLocalOrPrivateHost(hostname: string): boolean {
@@ -189,6 +246,7 @@ function normalizeStoredChannels(cfg: StoredAiConfigFile): {
         baseUrl: String(ch.baseUrl || '').trim().replace(/\/+$/, ''),
         model: String(ch.model || '').trim(),
         thinkingDepth: normalizeDepth(ch.thinkingDepth),
+        supportedThinkingLevels: normalizeDepthList(ch.supportedThinkingLevels),
         keys,
         activeKeyId
       }
@@ -268,6 +326,7 @@ function toPublicChannel(ch: StoredAiChannelEntry): AiChannelPublicConfig {
     baseUrl: ch.baseUrl,
     model: ch.model,
     thinkingDepth: ch.thinkingDepth,
+    supportedThinkingLevels: ch.supportedThinkingLevels,
     keys: publicKeys,
     activeKeyId,
     hasApiKey: Boolean(activeKeyObj?.maskedKey),
@@ -319,6 +378,7 @@ export async function getPublicAiConfig(app: App): Promise<AiGatewayPublicConfig
     baseUrl: active.baseUrl,
     model: active.model,
     thinkingDepth: active.thinkingDepth,
+    supportedThinkingLevels: active.supportedThinkingLevels,
     pauseThresholdMode: cfg.pauseThresholdMode,
     customPauseThresholdMs: cfg.customPauseThresholdMs,
     hasApiKey: active.hasApiKey,
@@ -403,6 +463,10 @@ function mergeSavedChannel(
     baseUrl: String(incoming.baseUrl || '').trim().replace(/\/+$/, ''),
     model: String(incoming.model || '').trim(),
     thinkingDepth: normalizeDepth(incoming.thinkingDepth),
+    supportedThinkingLevels:
+      incoming.supportedThinkingLevels !== undefined
+        ? normalizeDepthList(incoming.supportedThinkingLevels)
+        : prevChannel?.supportedThinkingLevels,
     keys: nextKeys,
     activeKeyId
   }
@@ -567,7 +631,8 @@ export async function fetchGatewayModels(
         items.push({
           id,
           label: typeof rec.display_name === 'string' && rec.display_name.trim() ? rec.display_name.trim() : undefined,
-          ownedBy: typeof rec.owned_by === 'string' ? rec.owned_by : undefined
+          ownedBy: typeof rec.owned_by === 'string' ? rec.owned_by : undefined,
+          thinkingLevels: extractEntryThinkingLevels(rec)
         })
       }
     }
@@ -580,7 +645,10 @@ export async function fetchGatewayModels(
         const id = typeof rec.name === 'string' ? rec.name.trim() : typeof rec.model === 'string' ? rec.model.trim() : ''
         if (!id || seen.has(id)) continue
         seen.add(id)
-        items.push({ id })
+        items.push({
+          id,
+          thinkingLevels: extractEntryThinkingLevels(rec)
+        })
       }
     }
 

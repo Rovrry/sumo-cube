@@ -41,6 +41,82 @@ export const AI_THINKING_DEPTH_OPTIONS: ReadonlyArray<{
   { id: 'xhigh', label: 'XHigh', labelEn: 'XHigh', desc: '极限深度推理，全面剖析复杂复原链路', descEn: 'Maximum-depth exhaustive reasoning (slowest)' }
 ]
 
+const CANONICAL_DEPTH_ORDER: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
+
+function mapRawThinkingToken(raw: unknown): AiThinkingDepth | null {
+  if (typeof raw !== 'string') return null
+  const token = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (!token) return null
+  if (token === 'off' || token === 'none' || token === 'disabled' || token === 'false' || token === '0') return 'off'
+  if (token === 'minimal' || token === 'min' || token === 'lowest') return 'minimal'
+  if (token === 'low') return 'low'
+  if (token === 'medium' || token === 'med' || token === 'mid' || token === 'standard' || token === 'normal') return 'medium'
+  if (token === 'high') return 'high'
+  if (token === 'xhigh' || token === 'extra_high' || token === 'very_high' || token === 'max' || token === 'maximum' || token === 'ultra') {
+    return 'xhigh'
+  }
+  return null
+}
+
+/**
+ * Extracts normalized thinking/reasoning depth levels from a gateway `/models` entry if provided.
+ * Returns `undefined` when the gateway does not advertise explicit depth levels (caller keeps default 6 tiers).
+ */
+export function extractGatewayThinkingLevels(entry: Record<string, unknown>): AiThinkingDepth[] | undefined {
+  const containers: Array<Record<string, unknown>> = [entry]
+  for (const nestedKey of ['capabilities', 'reasoning', 'thinking', 'metadata', 'config', 'limits']) {
+    const nested = entry[nestedKey]
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      containers.push(nested as Record<string, unknown>)
+    }
+  }
+
+  const candidateKeys = [
+    'reasoning_efforts',
+    'supported_reasoning_efforts',
+    'reasoning_effort_levels',
+    'reasoning_effort',
+    'thinking_levels',
+    'supported_thinking_levels',
+    'thinking_efforts',
+    'thinking_modes',
+    'efforts',
+    'levels',
+    'supported_levels',
+    'supported_efforts'
+  ]
+
+  const found = new Set<AiThinkingDepth>()
+  for (const box of containers) {
+    for (const key of candidateKeys) {
+      const val = box[key]
+      if (!Array.isArray(val)) continue
+      for (const item of val) {
+        const mapped = mapRawThinkingToken(item)
+        if (mapped) found.add(mapped)
+      }
+    }
+  }
+
+  if (found.size === 0) return undefined
+  // Always allow turning reasoning off alongside gateway-reported active levels
+  found.add('off')
+  return CANONICAL_DEPTH_ORDER.filter((d) => found.has(d))
+}
+
+/**
+ * Resolves the UI thinking depth options: uses gateway-provided levels when present,
+ * otherwise preserves all 6 built-in default English tiers.
+ */
+export function resolveThinkingDepthOptions(gatewayLevels?: AiThinkingDepth[]) {
+  if (!Array.isArray(gatewayLevels) || gatewayLevels.length === 0) {
+    return AI_THINKING_DEPTH_OPTIONS
+  }
+  const allowed = new Set<AiThinkingDepth>(gatewayLevels)
+  const filtered = AI_THINKING_DEPTH_OPTIONS.filter((opt) => allowed.has(opt.id))
+  return filtered.length > 0 ? filtered : AI_THINKING_DEPTH_OPTIONS
+}
+
 export interface AiModelPreset {
   id: string
   label: string

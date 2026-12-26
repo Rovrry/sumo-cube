@@ -44,7 +44,7 @@ import {
   quatSlerp,
   type Quat
 } from '@/core/quaternion3d'
-import { AI_THINKING_DEPTH_OPTIONS } from '@/core/aiSolveAnalyzer'
+import { AI_THINKING_DEPTH_OPTIONS, resolveThinkingDepthOptions } from '@/core/aiSolveAnalyzer'
 import { expandFormulaMoves, invertMoveToken } from '@/core/cubeSimulator'
 import { formatTimerMs } from '@/core/cubeTimer'
 import { generateQrDataUri } from '@/core/qrCodeSvg'
@@ -450,9 +450,23 @@ async function jumpToLibraryDrill(targetModule: 'F2L' | 'OLL' | 'PLL' | '层先�
   await router.push('/')
 }
 
-const effectiveSpeedDepth = computed<AiThinkingDepth>(
-  () => quickSpeedDepth.value ?? smartStore.aiConfig.thinkingDepth ?? 'off'
+const quickThinkingOptions = computed(() =>
+  resolveThinkingDepthOptions(smartStore.aiConfig.supportedThinkingLevels)
 )
+
+const quickThinkingGridClass = computed(() => {
+  const n = quickThinkingOptions.value.length
+  if (n <= 2) return 'grid-cols-2'
+  if (n === 3) return 'grid-cols-3'
+  if (n === 4) return 'grid-cols-2 sm:grid-cols-4'
+  if (n === 5) return 'grid-cols-3 sm:grid-cols-5'
+  return 'grid-cols-3 sm:grid-cols-6'
+})
+
+const effectiveSpeedDepth = computed<AiThinkingDepth>(() => {
+  const raw = quickSpeedDepth.value ?? smartStore.aiConfig.thinkingDepth ?? 'off'
+  return quickThinkingOptions.value.some((o) => o.id === raw) ? raw : quickThinkingOptions.value[0]?.id ?? 'off'
+})
 
 const thinkingDepthLabel = computed(() => {
   const opt = AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === effectiveSpeedDepth.value)
@@ -1056,18 +1070,25 @@ onUnmounted(() => {
                 {{ isEn ? 'Complete a solve on your smart cube or import from Timer history.' : '请连接智能魔方完成一次复原，或从计时器成绩记录导入。' }}
               </div>
 
-              <!-- Quick 6-Level Thinking Effort Selector (Off / Minimal / Low / Medium / High / XHigh) -->
+              <!-- Quick Thinking Effort Selector (Gateway-Advertised Levels First, Fallback to 6 English Tiers) -->
               <div
                 role="radiogroup"
                 aria-orientation="horizontal"
                 :aria-label="isEn ? 'Thinking Depth' : '模型思考深度'"
                 data-glass-host=""
-                class="relative mt-0.5 grid grid-cols-3 gap-1 rounded-xl border p-1 sm:grid-cols-6"
+                class="relative mt-0.5 grid gap-1 rounded-xl border p-1"
+                :class="quickThinkingGridClass"
                 style="background: var(--bg-surface); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
               >
-                <GlassLens :value="effectiveSpeedDepth" orientation="grid" :drag-select="true" :touch-hold-ms="160" />
+                <GlassLens
+                  :value="effectiveSpeedDepth"
+                  orientation="grid"
+                  :drag-select="true"
+                  :touch-hold-ms="160"
+                  :layout-key="quickThinkingOptions.map((o) => o.id).join(',')"
+                />
                 <button
-                  v-for="spd in AI_THINKING_DEPTH_OPTIONS"
+                  v-for="spd in quickThinkingOptions"
                   :key="spd.id"
                   type="button"
                   role="radio"

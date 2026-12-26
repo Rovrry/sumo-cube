@@ -24,6 +24,7 @@ import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import {
   AI_MODEL_PRESETS,
   AI_THINKING_DEPTH_OPTIONS,
+  resolveThinkingDepthOptions,
   type AiApiProtocol,
   type PauseThresholdMode
 } from '@/core/aiSolveAnalyzer'
@@ -57,6 +58,7 @@ interface DraftChannelItem {
   baseUrl: string
   model: string
   thinkingDepth: AiThinkingDepth
+  supportedThinkingLevels?: AiThinkingDepth[]
   keys: DraftKeyItem[]
   activeKeyId: string | null
 }
@@ -173,6 +175,64 @@ const activeKeyEntry = computed<DraftKeyItem | null>(() => {
   return ch.keys.find((k) => k.id === ch.activeKeyId) ?? ch.keys[0]
 })
 
+const activeThinkingOptions = computed(() =>
+  resolveThinkingDepthOptions(activeChannel.value.supportedThinkingLevels)
+)
+
+const isGatewayProvidedDepth = computed(
+  () =>
+    Array.isArray(activeChannel.value.supportedThinkingLevels) &&
+    activeChannel.value.supportedThinkingLevels.length > 0
+)
+
+const thinkingGridClass = computed(() => {
+  const n = activeThinkingOptions.value.length
+  if (n <= 2) return 'grid-cols-2'
+  if (n === 3) return 'grid-cols-3'
+  if (n === 4) return 'grid-cols-2 sm:grid-cols-4'
+  if (n === 5) return 'grid-cols-3 sm:grid-cols-5'
+  return 'grid-cols-3 sm:grid-cols-6'
+})
+
+function syncThinkingLevelsForModel(modelId: string, models: AiFetchedModelItem[]) {
+  const ch = activeChannel.value
+  const matched = models.find((m) => m.id === modelId.trim())
+  if (matched?.thinkingLevels && matched.thinkingLevels.length > 0) {
+    ch.supportedThinkingLevels = [...matched.thinkingLevels]
+    if (!matched.thinkingLevels.includes(ch.thinkingDepth)) {
+      ch.thinkingDepth = matched.thinkingLevels[0] ?? 'off'
+    }
+  } else if (matched) {
+    // Gateway returned this model without thinking-level metadata -> keep all 6 default tiers
+    ch.supportedThinkingLevels = undefined
+  }
+}
+
+let silentProbeToken = 0
+async function probeGatewayThinkingLevelsSilently() {
+  if (typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test') return
+  const ch = activeChannel.value
+  if (!ch.baseUrl.trim()) return
+  if (ch.protocol !== 'ollama' && ch.keys.length === 0 && !apiKeyInput.value.trim()) return
+  const token = ++silentProbeToken
+  const targetChannelId = ch.id
+  try {
+    const res = await smartStore.fetchAiGatewayModels({
+      channelId: ch.id,
+      keyId: ch.activeKeyId ?? undefined,
+      protocol: ch.protocol,
+      baseUrl: ch.baseUrl,
+      apiKey: resolveOverrideApiKey()
+    })
+    if (token !== silentProbeToken || activeChannel.value.id !== targetChannelId) return
+    if (!res.ok || res.models.length === 0) return
+    fetchedModels.value = res.models
+    syncThinkingLevelsForModel(activeChannel.value.model, res.models)
+  } catch {
+    // Silent background probe: keep existing default tiers on any error
+  }
+}
+
 const filteredFetchedModels = computed(() => {
   const kw = modelFilter.value.trim().toLowerCase()
   if (!kw) return fetchedModels.value
@@ -212,6 +272,7 @@ function syncFromStore() {
       baseUrl: ch.baseUrl,
       model: ch.model,
       thinkingDepth: ch.thinkingDepth || 'off',
+      supportedThinkingLevels: ch.supportedThinkingLevels ? [...ch.supportedThinkingLevels] : undefined,
       keys: ch.keys.map((k) => ({
         id: k.id,
         label: k.label,
@@ -237,6 +298,7 @@ function syncFromStore() {
         baseUrl: c.baseUrl,
         model: c.model,
         thinkingDepth: c.thinkingDepth || 'off',
+        supportedThinkingLevels: c.supportedThinkingLevels ? [...c.supportedThinkingLevels] : undefined,
         keys: fallbackKeys,
         activeKeyId: fallbackKeys[0]?.id ?? null
       }
@@ -259,6 +321,7 @@ onMounted(async () => {
     await smartStore.loadAiConfig()
   }
   syncFromStore()
+  void probeGatewayThinkingLevelsSilently()
 })
 
 onBeforeUnmount(() => {
@@ -278,6 +341,7 @@ function switchChannel(id: string) {
   protocolModalOpen.value = false
   addKeyModalOpen.value = false
   modelsModalOpen.value = false
+  void probeGatewayThinkingLevelsSilently()
 }
 
 function handleAddChannel() {
@@ -327,6 +391,7 @@ function applyPreset(id: string) {
   }
   if (found.baseUrl) ch.baseUrl = found.baseUrl
   if (found.defaultModel) ch.model = found.defaultModel
+  ch.supportedThinkingLevels = undefined
   fetchedModels.value = []
   fetchModelsError.value = ''
   testResult.value = null
@@ -392,6 +457,7 @@ function buildSaveChannelsPayload(): AiChannelSavePayload[] {
     baseUrl: ch.baseUrl.trim(),
     model: ch.model.trim(),
     thinkingDepth: ch.thinkingDepth,
+    supportedThinkingLevels: ch.supportedThinkingLevels ? [...ch.supportedThinkingLevels] : [],
     activeKeyId: ch.activeKeyId,
     keys: ch.keys.map((k) => ({
       id: k.id,
@@ -423,6 +489,7 @@ async function handleFetchModels() {
     if (!ch.model.trim() && res.models[0]) {
       ch.model = res.models[0].id
     }
+    syncThinkingLevelsForModel(ch.model, res.models)
     uiStore.notify(
       isEn.value ? `Fetched ${res.models.length} models from gateway` : `已从网关拉取 ${res.models.length} 个可用模型`,
       'success',
@@ -435,6 +502,7 @@ async function handleFetchModels() {
 
 function pickFetchedModel(modelId: string) {
   activeChannel.value.model = modelId
+  syncThinkingLevelsForModel(modelId, fetchedModels.value)
   modelsModalOpen.value = false
 }
 
@@ -846,12 +914,19 @@ function modalDividerStyle() {
       />
     </div>
 
-    <!-- Thinking / Reasoning Depth Selector (6 English Tiers) -->
+    <!-- Thinking / Reasoning Depth Selector (Gateway-Advertised Levels First, Fallback to 6 English Tiers) -->
     <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex flex-col gap-1.5">
       <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
+        <span class="font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5">
           <Brain class="w-3.5 h-3.5 text-[var(--accent)]" />
-          {{ isEn ? 'Thinking Depth' : '模型思考深度' }}
+          <span>{{ isEn ? 'Thinking Depth' : '模型思考深度' }}</span>
+          <span
+            v-if="isGatewayProvidedDepth"
+            data-testid="ai-thinking-gateway-badge"
+            class="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-500"
+          >
+            {{ isEn ? 'From Gateway' : '网关提供' }}
+          </span>
         </span>
         <span class="text-[10px] text-[var(--text-muted)]">
           {{
@@ -867,12 +942,19 @@ function modalDividerStyle() {
         :aria-label="isEn ? 'Thinking Depth' : '模型思考深度'"
         data-glass-host=""
         data-testid="ai-thinking-group"
-        class="relative grid grid-cols-3 gap-1 rounded-xl border p-1 sm:grid-cols-6"
+        class="relative grid gap-1 rounded-xl border p-1"
+        :class="thinkingGridClass"
         style="background: var(--bg-canvas); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
       >
-        <GlassLens :value="activeChannel.thinkingDepth" orientation="grid" :drag-select="true" :touch-hold-ms="160" />
+        <GlassLens
+          :value="activeChannel.thinkingDepth"
+          orientation="grid"
+          :drag-select="true"
+          :touch-hold-ms="160"
+          :layout-key="activeThinkingOptions.map((o) => o.id).join(',')"
+        />
         <button
-          v-for="opt in AI_THINKING_DEPTH_OPTIONS"
+          v-for="opt in activeThinkingOptions"
           :key="opt.id"
           type="button"
           role="radio"
@@ -1321,7 +1403,13 @@ function modalDividerStyle() {
                     "
                     @click="pickFetchedModel(m.id)"
                   >
-                    <span class="truncate">{{ m.label ? `${m.id} (${m.label})` : m.id }}</span>
+                    <span class="min-w-0 flex-1 truncate">{{ m.label ? `${m.id} (${m.label})` : m.id }}</span>
+                    <span
+                      v-if="m.thinkingLevels && m.thinkingLevels.length > 0"
+                      class="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[9.5px] font-semibold text-emerald-500"
+                    >
+                      {{ m.thinkingLevels.filter((d) => d !== 'off').length }} {{ isEn ? 'lv' : '档思考' }}
+                    </span>
                     <Check v-if="activeChannel.model === m.id" class="h-3.5 w-3.5 shrink-0" />
                   </button>
                   <div v-if="filteredFetchedModels.length === 0" class="py-6 text-center text-xs" style="color: var(--text-muted)">

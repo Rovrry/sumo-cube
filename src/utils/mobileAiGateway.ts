@@ -1,4 +1,5 @@
 import { CapacitorHttp } from '@capacitor/core'
+import { extractGatewayThinkingLevels } from '@/core/aiSolveAnalyzer'
 import { isCapacitorNative } from '@/utils/mobileEnv'
 import type {
   AiApiProtocol,
@@ -31,6 +32,7 @@ interface LocalStoredChannel {
   baseUrl: string
   model: string
   thinkingDepth: AiThinkingDepth
+  supportedThinkingLevels?: AiThinkingDepth[]
   keys: LocalStoredKey[]
   activeKeyId: string | null
 }
@@ -47,6 +49,18 @@ const activeAbortMap = new Map<string, AbortController>()
 
 function normalizeDepth(val: unknown): AiThinkingDepth {
   return VALID_DEPTHS.includes(val as AiThinkingDepth) ? (val as AiThinkingDepth) : 'off'
+}
+
+function normalizeDepthList(list: unknown): AiThinkingDepth[] | undefined {
+  if (!Array.isArray(list) || list.length === 0) return undefined
+  const set = new Set<AiThinkingDepth>()
+  for (const item of list) {
+    if (VALID_DEPTHS.includes(item as AiThinkingDepth)) {
+      set.add(item as AiThinkingDepth)
+    }
+  }
+  if (set.size === 0) return undefined
+  return VALID_DEPTHS.filter((d) => set.has(d))
 }
 
 function maskKey(key: string): string {
@@ -114,6 +128,7 @@ function normalizeGateway(raw: Partial<LocalStoredGateway> | null | undefined): 
       baseUrl: String(ch.baseUrl || '').trim().replace(/\/+$/, ''),
       model: String(ch.model || '').trim(),
       thinkingDepth: normalizeDepth(ch.thinkingDepth),
+      supportedThinkingLevels: normalizeDepthList(ch.supportedThinkingLevels),
       keys,
       activeKeyId
     }
@@ -184,6 +199,7 @@ function toPublicChannel(ch: LocalStoredChannel): AiChannelPublicConfig {
     baseUrl: ch.baseUrl,
     model: ch.model,
     thinkingDepth: ch.thinkingDepth,
+    supportedThinkingLevels: ch.supportedThinkingLevels,
     keys,
     activeKeyId,
     hasApiKey: Boolean(activeKeyObj?.maskedKey),
@@ -202,6 +218,7 @@ export function getLocalAiConfig(): AiGatewayPublicConfig {
     baseUrl: active.baseUrl,
     model: active.model,
     thinkingDepth: active.thinkingDepth,
+    supportedThinkingLevels: active.supportedThinkingLevels,
     pauseThresholdMode: cfg.pauseThresholdMode,
     customPauseThresholdMs: cfg.customPauseThresholdMs,
     hasApiKey: active.hasApiKey,
@@ -266,6 +283,10 @@ function mergeLocalChannel(
     baseUrl: String(incoming.baseUrl || '').trim().replace(/\/+$/, ''),
     model: String(incoming.model || '').trim(),
     thinkingDepth: normalizeDepth(incoming.thinkingDepth),
+    supportedThinkingLevels:
+      incoming.supportedThinkingLevels !== undefined
+        ? normalizeDepthList(incoming.supportedThinkingLevels)
+        : prevChannel?.supportedThinkingLevels,
     keys: nextKeys,
     activeKeyId
   }
@@ -491,7 +512,8 @@ export async function fetchLocalAiModels(override?: Partial<AiGatewaySavePayload
         items.push({
           id,
           label: typeof rec.display_name === 'string' && rec.display_name.trim() ? rec.display_name.trim() : undefined,
-          ownedBy: typeof rec.owned_by === 'string' ? rec.owned_by : undefined
+          ownedBy: typeof rec.owned_by === 'string' ? rec.owned_by : undefined,
+          thinkingLevels: extractGatewayThinkingLevels(rec)
         })
       }
     }
@@ -508,7 +530,10 @@ export async function fetchLocalAiModels(override?: Partial<AiGatewaySavePayload
               : ''
         if (!id || seen.has(id)) continue
         seen.add(id)
-        items.push({ id })
+        items.push({
+          id,
+          thinkingLevels: extractGatewayThinkingLevels(rec)
+        })
       }
     }
 

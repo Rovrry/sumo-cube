@@ -238,4 +238,81 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     expect(saved.channels?.[1].keys[0].label).toBe('OR 账号')
     wrapper.unmount()
   })
+
+  it('uses gateway-advertised thinking levels when present and falls back to all 6 defaults when absent', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: 'o4-mini', reasoning_efforts: ['low', 'medium', 'high'] },
+            { id: 'deepseek-chat' }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+
+    const fetched = await fetchLocalAiModels({
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-gateway-levels-1234'
+    })
+    expect(fetched.ok).toBe(true)
+    const o4 = fetched.models.find((m) => m.id === 'o4-mini')
+    const ds = fetched.models.find((m) => m.id === 'deepseek-chat')
+    expect(o4?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high'])
+    expect(ds?.thinkingLevels).toBeUndefined()
+
+    setActivePinia(createPinia())
+    const wrapper = mount(AiModelConfigCard, { attachTo: document.body })
+    await flushPromises()
+
+    // Before fetching gateway levels: all 6 default tiers are visible
+    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(6)
+    expect(wrapper.find('[data-testid="ai-thinking-gateway-badge"]').exists()).toBe(false)
+
+    // Mock gateway returning model with explicit thinking levels
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: 'deepseek-chat', supported_reasoning_efforts: ['low', 'high'] },
+            { id: 'plain-model' }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+
+    // Add key and fetch models
+    await wrapper.find('[data-testid="ai-open-add-key-btn"]').trigger('click')
+    await flushPromises()
+    const keyEl = document.body.querySelector<HTMLInputElement>('[data-testid="ai-apikey-input"]')
+    keyEl!.value = 'sk-gateway-test-9999'
+    keyEl!.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="ai-add-key-btn"]')?.click()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="ai-fetch-models-btn"]').trigger('click')
+    await flushPromises()
+
+    // Matched model 'deepseek-chat' advertised ['low', 'high'] -> shows Off + Low + High (3 tiers) with gateway badge
+    expect(wrapper.find('[data-testid="ai-thinking-gateway-badge"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(3)
+    expect(wrapper.find('[data-testid="ai-thinking-low"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ai-thinking-high"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ai-thinking-xhigh"]').exists()).toBe(false)
+
+    // Picking 'plain-model' (no gateway thinking metadata) restores all 6 default tiers
+    const plainOption = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('[data-testid="ai-fetched-models-select"] button')
+    ).find((b) => b.textContent?.includes('plain-model'))
+    plainOption?.click()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ai-thinking-gateway-badge"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(6)
+    wrapper.unmount()
+  })
 })
