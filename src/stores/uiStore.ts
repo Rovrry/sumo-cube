@@ -29,6 +29,7 @@ export const useUiStore = defineStore('ui', () => {
   const timerHistoryOpen = ref(false)
   const datePickerOpen = ref(false)
   const bottomColorOpen = ref(false)
+  const mobileLibraryPicker = ref<'mode' | 'method' | 'set' | null>(null)
   const smartCubeGuideOpen = ref(false)
   const mobileDrawerOpen = ref(false)
   const mobileDetailOpen = ref(false)
@@ -64,6 +65,14 @@ export const useUiStore = defineStore('ui', () => {
 
   function closeBottomColor() {
     bottomColorOpen.value = false
+  }
+
+  function openMobileLibraryPicker(kind: 'mode' | 'method' | 'set') {
+    mobileLibraryPicker.value = kind
+  }
+
+  function closeMobileLibraryPicker() {
+    mobileLibraryPicker.value = null
   }
 
   function openSmartCubeGuide() {
@@ -153,6 +162,9 @@ export const useUiStore = defineStore('ui', () => {
     bottomColorOpen,
     openBottomColor,
     closeBottomColor,
+    mobileLibraryPicker,
+    openMobileLibraryPicker,
+    closeMobileLibraryPicker,
     smartCubeGuideOpen,
     openSmartCubeGuide,
     closeSmartCubeGuide,
