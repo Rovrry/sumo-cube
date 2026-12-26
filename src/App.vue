@@ -8,6 +8,7 @@ import MobileTabBar from '@/components/layout/MobileTabBar.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import AboutModal from '@/components/common/AboutModal.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
+import LaunchSplashOverlay from '@/components/common/LaunchSplashOverlay.vue'
 import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -332,6 +333,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog />
     <ToastContainer />
     <RecordCelebrationOverlay />
+    <LaunchSplashOverlay />
     <AiMascotFloating />
   </div>
 </template>
