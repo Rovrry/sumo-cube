@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { Activity, ChevronRight, Clock, Film, Gauge, History, Trash2, Trophy, X } from 'lucide-vue-next'
+import { Activity, Calendar, ChevronDown, ChevronRight, Clock, Film, Gauge, History, Trash2, Trophy, X } from 'lucide-vue-next'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
-import { computeTimerStats, formatSolveDateTime, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
+import { computeTimerStats, formatChineseDateHeader, formatSolveDateTime, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
+import GlassDateReel, { type DateSolveDaySummary } from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
 import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
 import StardustHeatmapCard, { type HeatmapMatrixCell } from '@/components/timer/StardustHeatmapCard.vue'
@@ -40,6 +41,8 @@ const { isAndroidTouchMode } = useViewportLayout()
 
 const timeRange = ref<TimeRangeKey>('30d')
 const modeFilter = ref<ModeFilterKey>('all')
+const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
+const calendarDate = ref<Date>(new Date())
 const heatmapMetric = ref<HeatmapMetric>('count')
 const breakdownMetric = ref<BreakdownMetric>('count')
 const selectedSolveKey = ref<string | null>(null)
@@ -48,8 +51,22 @@ function solveRowKey(solve: SolveRecord): string {
   return String(solve.id ?? solve.createdAt)
 }
 
+function selectTimeRange(range: TimeRangeKey) {
+  timeRange.value = range
+  selectedDateFilter.value = 'all'
+}
+
+function handleCalendarDateUpdate(next: Date) {
+  calendarDate.value = next
+}
+
+function handleCalendarDateFilter(dateKey: string) {
+  selectedDateFilter.value = dateKey
+}
+
 onBeforeUnmount(() => {
   ui.closeTimerHistory()
+  ui.closeDatePicker()
 })
 
 const sourceSolves = computed(() => props.solves)
@@ -62,10 +79,49 @@ const rangeCutoffMs = computed(() => {
   return 0
 })
 
+const modeScopedSolves = computed(() =>
+  sourceSolves.value.filter((s) => modeFilter.value === 'all' || s.cubeMode === modeFilter.value)
+)
+
+const solveStatsByDate = computed<Record<string, DateSolveDaySummary>>(() => {
+  const map: Record<string, DateSolveDaySummary> = {}
+  for (const s of modeScopedSolves.value) {
+    const key = getLocalDateKey(s.createdAt)
+    const entry = map[key] ?? { count: 0, bestMs: null }
+    entry.count++
+    if (s.penalty !== 'DNF') {
+      const eff = s.timeMs + (s.penalty === '+2' ? 2000 : 0)
+      if (entry.bestMs === null || eff < entry.bestMs) {
+        entry.bestMs = eff
+      }
+    }
+    map[key] = entry
+  }
+  return map
+})
+
+const calendarDateKey = computed(() => getLocalDateKey(calendarDate.value))
+const solvesCountOnCalendarDate = computed(() => solveStatsByDate.value[calendarDateKey.value]?.count ?? 0)
+
+const dateButtonLabel = computed(() => {
+  const target = selectedDateFilter.value === 'all' ? new Date() : calendarDate.value
+  if (isEn.value) {
+    return target.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      weekday: 'short'
+    })
+  }
+  return formatChineseDateHeader(target)
+})
+
 const scopedSolves = computed(() => {
   const cutoff = rangeCutoffMs.value
-  return sourceSolves.value.filter((s) => {
-    if (modeFilter.value !== 'all' && s.cubeMode !== modeFilter.value) return false
+  return modeScopedSolves.value.filter((s) => {
+    if (selectedDateFilter.value !== 'all') {
+      return getLocalDateKey(s.createdAt) === selectedDateFilter.value
+    }
     if (cutoff > 0) {
       const ts = new Date(s.createdAt).getTime()
       if (Number.isFinite(ts) && ts < cutoff) return false
@@ -498,7 +554,14 @@ const historyScopeLabel = computed(() => {
   const modeOpt = modeScopeOptions.find((opt) => opt.value === modeFilter.value)
   const rangeOpt = timeRangeOptions.find((opt) => opt.value === timeRange.value)
   const modeText = modeOpt ? (isEn.value ? modeOpt.labelEn : modeOpt.labelZh) : ''
-  const rangeText = rangeOpt ? (isEn.value ? rangeOpt.labelEn : rangeOpt.labelZh) : ''
+  const rangeText =
+    selectedDateFilter.value !== 'all'
+      ? selectedDateFilter.value
+      : rangeOpt
+        ? isEn.value
+          ? rangeOpt.labelEn
+          : rangeOpt.labelZh
+        : ''
   return `${modeText} · ${rangeText}`
 })
 </script>
@@ -516,20 +579,20 @@ const historyScopeLabel = computed(() => {
           class="cb-segmented flex items-center gap-0.5"
           style="--cb-segmented-inactive-color: var(--text-muted)"
         >
-          <GlassLens :value="timeRange" orientation="horizontal" :disabled="!glassEnabled" />
+          <GlassLens :value="selectedDateFilter === 'all' ? timeRange : null" orientation="horizontal" :disabled="!glassEnabled" />
           <button
             v-for="opt in timeRangeOptions"
             :key="opt.value"
             type="button"
             role="radio"
-            :aria-checked="timeRange === opt.value"
+            :aria-checked="selectedDateFilter === 'all' && timeRange === opt.value"
             :data-testid="`stats-range-${opt.value}`"
             class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
-            :style="timeRange === opt.value ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-            @click="timeRange = opt.value"
+            :style="selectedDateFilter === 'all' && timeRange === opt.value ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+            @click="selectTimeRange(opt.value)"
           >
             <span
-              v-if="timeRange === opt.value"
+              v-if="selectedDateFilter === 'all' && timeRange === opt.value"
               aria-hidden="true"
               data-glass-highlight=""
               class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
@@ -568,7 +631,37 @@ const historyScopeLabel = computed(() => {
           </button>
         </div>
 
-        <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
+        <!-- Desk Flip Calendar Trigger Pill (Analytics Only) -->
+        <span data-glass-host="" class="inline-flex">
+          <button
+            type="button"
+            data-testid="timer-date-header"
+            :data-value="selectedDateFilter"
+            :aria-expanded="ui.datePickerOpen"
+            class="cb-glass-action-btn relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium tabular-nums"
+            :style="{
+              color: ui.datePickerOpen || selectedDateFilter !== 'all' ? 'var(--text-primary)' : 'var(--text-secondary)'
+            }"
+            :title="isEn ? 'Open Desk Flip Calendar' : '点击打开立体翻页台历选择日期'"
+            @click="ui.datePickerOpen ? ui.closeDatePicker() : ui.openDatePicker()"
+          >
+            <span
+              v-if="(ui.datePickerOpen || selectedDateFilter !== 'all') && glassEnabled"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-full"
+            />
+            <Calendar class="relative z-20 h-3.5 w-3.5" style="color: var(--accent)" />
+            <span class="relative z-20">{{ dateButtonLabel }}</span>
+            <ChevronDown
+              class="relative z-20 h-3 w-3 transition-transform duration-200"
+              :class="ui.datePickerOpen ? 'rotate-180' : ''"
+              style="color: var(--text-muted)"
+            />
+          </button>
+        </span>
+
+        <span v-if="selectedDateFilter === 'all'" class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
           {{ rangeDateLabel }}
         </span>
       </div>
@@ -903,6 +996,34 @@ const historyScopeLabel = computed(() => {
       :glass-enabled="glassEnabled"
       @update:metric="breakdownMetric = $event"
     />
+
+    <!-- Spiral Desk Flip Calendar Secondary Modal -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="ui.datePickerOpen"
+          data-testid="stats-date-picker-modal"
+          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/48 px-4 py-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="ui.closeDatePicker()"
+        >
+          <GlassDateReel
+            :model-value="calendarDate"
+            :active-filter="selectedDateFilter"
+            :solve-count-on-date="solvesCountOnCalendarDate"
+            :total-solves="modeScopedSolves.length"
+            :solve-stats-by-date="solveStatsByDate"
+            :glass-enabled="glassEnabled"
+            @update:model-value="handleCalendarDateUpdate"
+            @select-date-filter="handleCalendarDateFilter"
+            @close="ui.closeDatePicker()"
+          />
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- Solve History Secondary Modal -->
     <Teleport to="body">

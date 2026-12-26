@@ -3,8 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BarChart3,
-  Calendar,
-  ChevronDown,
   Cpu,
   Keyboard,
   MousePointerClick,
@@ -18,7 +16,6 @@ import {
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import {
   computeTimerStats,
-  formatChineseDateHeader,
   formatKeyBindingLabel,
   formatSolveDateTime,
   formatTimerMs,
@@ -32,7 +29,6 @@ import { useAiMascotStore } from '@/stores/aiMascotStore'
 import { useCelebrationStore } from '@/stores/celebrationStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
-import GlassDateReel from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
 import OdometerNumber from '@/components/common/OdometerNumber.vue'
 import TimerChargeCapsule from '@/components/timer/TimerChargeCapsule.vue'
@@ -62,12 +58,8 @@ const scramble = ref<string>(generateScramble(activeMode.value))
 const solves = ref<SolveRecord[]>([])
 const allModeSolves = ref<SolveRecord[]>([])
 const nowDate = ref<Date>(new Date())
-const reelDate = ref<Date>(new Date())
-const activeDateReel = ref<'header' | null>(null)
-const headerReelWrapRef = ref<HTMLElement | null>(null)
 const timerPadRef = ref<HTMLElement | null>(null)
 const timerWaterGlassRef = ref<InstanceType<typeof TimerWaterTankCanvas> | null>(null)
-const selectedDateFilter = ref<string>('all') // 'all' | 'YYYY-MM-DD'
 const glassEnabled = computed(() => true)
 
 const timerState = ref<TimerState>('idle')
@@ -89,54 +81,6 @@ let unsubscribeSmartMoves: (() => void) | null = null
 const liveSmartMoves = ref<string[]>([])
 
 const todayKey = computed(() => getLocalDateKey(nowDate.value))
-const todayHeaderText = computed(() => {
-  const target = selectedDateFilter.value === 'all' ? nowDate.value : reelDate.value
-  if (isEn.value) {
-    return target.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: '2-digit',
-      weekday: 'short'
-    })
-  }
-  return formatChineseDateHeader(target)
-})
-
-const reelDateKey = computed(() => getLocalDateKey(reelDate.value))
-const solvesCountOnReelDate = computed(
-  () => solves.value.filter((s) => getLocalDateKey(s.createdAt) === reelDateKey.value).length
-)
-
-function toggleDateReel(source: 'header') {
-  activeDateReel.value = activeDateReel.value === source ? null : source
-}
-
-function handleReelDateUpdate(next: Date) {
-  reelDate.value = next
-}
-
-function handleReelDateFilter(dateKey: string) {
-  selectedDateFilter.value = dateKey
-}
-
-function handleDocumentPointerDown(e: PointerEvent) {
-  if (!activeDateReel.value) return
-  if (e.target instanceof Node && headerReelWrapRef.value?.contains(e.target)) {
-    return
-  }
-  activeDateReel.value = null
-}
-
-watch(selectedDateFilter, (nextKey) => {
-  if (nextKey === 'all') return
-  if (getLocalDateKey(reelDate.value) === nextKey) return
-  const parts = nextKey.split('-').map((n) => Number(n))
-  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
-    const updated = new Date(reelDate.value)
-    updated.setFullYear(parts[0], parts[1] - 1, parts[2])
-    reelDate.value = updated
-  }
-})
 
 const todayCount = computed(() =>
   solves.value.filter((s) => getLocalDateKey(s.createdAt) === todayKey.value).length
@@ -148,16 +92,11 @@ const timerWaterFillRatio = computed(() =>
 )
 const showTimerWaterDuck = computed(() => todayCount.value >= 5 || pbFlashActive.value)
 
-const filteredSolves = computed(() => {
-  if (selectedDateFilter.value === 'all') return solves.value
-  return solves.value.filter((s) => getLocalDateKey(s.createdAt) === selectedDateFilter.value)
-})
-
 function solveRowKey(solve: SolveRecord): string {
   return String(solve.id ?? solve.createdAt)
 }
 
-const stats = computed(() => computeTimerStats(filteredSolves.value))
+const stats = computed(() => computeTimerStats(solves.value))
 const latestSolve = computed(() => solves.value[0] ?? null)
 const triggerKeyLabel = computed(() => formatKeyBindingLabel(settings.timerTriggerKey))
 
@@ -388,16 +327,8 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 function handleWindowKeyDown(e: KeyboardEvent) {
-  if (ui.searchOpen || ui.confirmState.visible || ui.timerHistoryOpen) return
+  if (ui.searchOpen || ui.confirmState.visible || ui.timerHistoryOpen || ui.datePickerOpen) return
   if (activeTimerTab.value === 'stats') return
-
-  if (activeDateReel.value) {
-    if (e.code === 'Escape') {
-      e.preventDefault()
-      activeDateReel.value = null
-    }
-    return
-  }
 
   if (isRecordingKey.value) {
     e.preventDefault()
@@ -574,7 +505,6 @@ async function clearSolvesForScope(scope: 'all' | CubeMode) {
     solves.value = []
     allModeSolves.value = []
     elapsedMs.value = 0
-    selectedDateFilter.value = 'all'
     timerWaterGlassRef.value?.triggerDrain()
     ui.notify('已清空全部计时记录', 'info')
     return
@@ -594,7 +524,6 @@ async function clearSolvesForScope(scope: 'all' | CubeMode) {
   if (scope === activeMode.value) {
     solves.value = []
     elapsedMs.value = 0
-    selectedDateFilter.value = 'all'
     timerWaterGlassRef.value?.triggerDrain()
   }
   ui.notify(`已清空 ${MODE_LABELS[scope]} 计时记录`, 'info')
@@ -608,7 +537,6 @@ function switchTimerMode(mode: CubeMode) {
   activeMode.value = mode
   modeStore.setMode(mode)
   elapsedMs.value = 0
-  selectedDateFilter.value = 'all'
   refreshScramble()
   void loadSolves()
 }
@@ -619,7 +547,6 @@ watch(
     if (m !== activeMode.value && timerState.value !== 'running') {
       activeMode.value = m
       elapsedMs.value = 0
-      selectedDateFilter.value = 'all'
       refreshScramble()
       void loadSolves()
     }
@@ -630,7 +557,6 @@ onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown)
   window.addEventListener('keyup', handleWindowKeyUp)
   window.addEventListener('blur', handleWindowBlur)
-  window.addEventListener('pointerdown', handleDocumentPointerDown)
   window.addEventListener('pointerup', handleWindowPointerUp)
   window.addEventListener('pointercancel', handleWindowPointerCancel)
   unsubscribeSmartMoves = smartStore.subscribeMoves((move, isSolvedAfter) => {
@@ -650,15 +576,13 @@ onMounted(() => {
   })
   dateIntervalId = setInterval(() => {
     nowDate.value = new Date()
-    if (!activeDateReel.value && selectedDateFilter.value === 'all') {
-      reelDate.value = nowDate.value
-    }
   }, 30000)
   void loadSolves()
 })
 
 onBeforeUnmount(() => {
   ui.closeTimerHistory()
+  ui.closeDatePicker()
   stopRaf()
   activeHoldSource = null
   activePointerId = null
@@ -679,7 +603,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleWindowKeyDown)
   window.removeEventListener('keyup', handleWindowKeyUp)
   window.removeEventListener('blur', handleWindowBlur)
-  window.removeEventListener('pointerdown', handleDocumentPointerDown)
   window.removeEventListener('pointerup', handleWindowPointerUp)
   window.removeEventListener('pointercancel', handleWindowPointerCancel)
 })
@@ -712,57 +635,6 @@ onBeforeUnmount(() => {
             <div>
               <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <h1 class="font-bold leading-tight" :class="isNarrowPhone ? 'text-base' : 'text-lg'" style="color: var(--text-primary)">{{ t('timer.title') }}</h1>
-                <div ref="headerReelWrapRef" class="relative z-50 inline-flex">
-                  <span data-glass-host="" class="inline-flex">
-                    <button
-                      type="button"
-                      data-testid="timer-date-header"
-                      :data-value="selectedDateFilter"
-                      :aria-expanded="activeDateReel === 'header'"
-                      class="cb-glass-action-btn relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
-                      :style="{ color: activeDateReel === 'header' ? 'var(--text-primary)' : 'var(--text-secondary)' }"
-                      :title="isEn ? 'Click to open 3D Liquid Glass Date Reel' : '点击打开 3D 液态玻璃日期滚轮'"
-                      @click="toggleDateReel('header')"
-                    >
-                      <span
-                        v-if="(activeDateReel === 'header' || selectedDateFilter !== 'all') && glassEnabled"
-                        aria-hidden="true"
-                        data-glass-highlight=""
-                        class="cb-glass-active-tab pointer-events-none absolute -inset-[1px] rounded-full"
-                      />
-                      <Calendar class="relative z-20 h-3 w-3" style="color: var(--accent)" />
-                      <span class="relative z-20">{{ todayHeaderText }}</span>
-                      <ChevronDown
-                        class="relative z-20 h-3 w-3 transition-transform duration-200"
-                        :class="activeDateReel === 'header' ? 'rotate-180' : ''"
-                        style="color: var(--text-muted)"
-                      />
-                    </button>
-                  </span>
-
-                  <Transition name="cb-modal">
-                    <div
-                      v-if="activeDateReel === 'header'"
-                      :class="
-                        isNarrowPhone
-                          ? 'fixed inset-0 z-[80] flex items-center justify-center bg-black/32 px-4'
-                          : 'absolute left-0 top-full z-[80] mt-2'
-                      "
-                      @click.self="activeDateReel = null"
-                    >
-                      <GlassDateReel
-                        :model-value="reelDate"
-                        :active-filter="selectedDateFilter"
-                        :solve-count-on-date="solvesCountOnReelDate"
-                        :total-solves="solves.length"
-                        :glass-enabled="glassEnabled"
-                        @update:model-value="handleReelDateUpdate"
-                        @select-date-filter="handleReelDateFilter"
-                        @close="activeDateReel = null"
-                      />
-                    </div>
-                  </Transition>
-                </div>
                 <span
                   class="cb-glass-chip rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
                   style="color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent)"
