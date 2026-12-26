@@ -387,6 +387,7 @@ describe('UI component smoke tests', () => {
 
     await smartWrapper.find('button[data-testid="ai-fetch-models-btn"]').trigger('click')
     await flushPromises()
+    expect(smartWrapper.find('[data-testid="ai-models-modal"]').exists()).toBe(true)
     expect(smartWrapper.find('[data-testid="ai-fetched-models-select"]').exists()).toBe(true)
 
     smartStore.aiConfig = {
@@ -618,14 +619,17 @@ describe('UI component smoke tests', () => {
     expect(useSettingStore().accentHue).toBeGreaterThan(260)
     expect(settingsWrapper.find('[data-testid="settings-ai-section"]').exists()).toBe(true)
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"]').exists()).toBe(true)
-    // Custom protocol picker opens cleanly in-app without native Android WebView <select>
+    // Custom protocol picker opens as liquid-glass secondary modal without native Android WebView <select>
     expect(settingsWrapper.find('[data-testid="ai-model-config-card"] select').exists()).toBe(false)
     await settingsWrapper.find('button[data-testid="ai-protocol-select"]').trigger('click')
-    expect(settingsWrapper.find('[data-testid="ai-protocol-menu"]').exists()).toBe(true)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="ai-protocol-modal"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="ai-protocol-menu"]')).not.toBeNull()
     // Under DeepSeek preset, local Ollama option is hidden
-    expect(settingsWrapper.find('[data-testid="ai-protocol-option-ollama"]').exists()).toBe(false)
-    await settingsWrapper.find('button[data-testid="ai-protocol-option-anthropic"]').trigger('click')
-    expect(settingsWrapper.find('[data-testid="ai-protocol-menu"]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-testid="ai-protocol-option-ollama"]')).toBeNull()
+    document.body.querySelector<HTMLButtonElement>('button[data-testid="ai-protocol-option-anthropic"]')?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="ai-protocol-menu"]')).toBeNull()
     expect(settingsWrapper.find('button[data-testid="ai-protocol-select"]').text()).toContain('Claude Anthropic')
     // Thinking Depth bar uses GlassLens liquid glass host
     expect(settingsWrapper.find('[data-testid="ai-thinking-group"][data-glass-host]').exists()).toBe(true)

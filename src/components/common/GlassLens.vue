@@ -324,17 +324,21 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
   try {
     modules = await loadGlassModules()
   } catch {
-    window.removeEventListener('pointerup', onEarlyUp)
-    window.removeEventListener('touchend', onEarlyUp)
-    window.removeEventListener('touchcancel', onEarlyUp)
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerup', onEarlyUp)
+      window.removeEventListener('touchend', onEarlyUp)
+      window.removeEventListener('touchcancel', onEarlyUp)
+    }
     pendingDownEvent = null
     pendingDownStillActive = false
     if (gen === lifecycleGen) isBooting = false
     return
   }
-  window.removeEventListener('pointerup', onEarlyUp)
-  window.removeEventListener('touchend', onEarlyUp)
-  window.removeEventListener('touchcancel', onEarlyUp)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pointerup', onEarlyUp)
+    window.removeEventListener('touchend', onEarlyUp)
+    window.removeEventListener('touchcancel', onEarlyUp)
+  }
 
   if (gen !== lifecycleGen || !mounted || props.disabled || !canvas.isConnected || !root.isConnected) {
     pendingDownEvent = null

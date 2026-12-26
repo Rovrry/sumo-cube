@@ -767,19 +767,51 @@ function parseNonStreamCompletionJson(
 
   const choices = Array.isArray(json.choices) ? json.choices : []
   const first = choices[0] as {
-    message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown }
+    text?: unknown
+    message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; thinking?: unknown }
   } | undefined
-  const rawContent = typeof first?.message?.content === 'string' ? first.message.content : ''
+  const rawContent =
+    typeof first?.message?.content === 'string'
+      ? first.message.content
+      : Array.isArray(first?.message?.content)
+        ? first.message.content
+            .map((item) =>
+              typeof item === 'string'
+                ? item
+                : item && typeof item === 'object' && typeof (item as Record<string, unknown>).text === 'string'
+                  ? String((item as Record<string, unknown>).text)
+                  : ''
+            )
+            .join('')
+        : typeof first?.text === 'string'
+          ? first.text
+          : typeof json.output_text === 'string'
+            ? json.output_text
+            : ''
   const split = splitInlineThinkTags(rawContent)
   const explicitReason =
     typeof first?.message?.reasoning_content === 'string'
       ? first.message.reasoning_content.trim()
       : typeof first?.message?.reasoning === 'string'
         ? first.message.reasoning.trim()
-        : ''
+        : typeof first?.message?.thinking === 'string'
+          ? first.message.thinking.trim()
+          : ''
   return {
     content: split.content,
     reasoningContent: explicitReason || split.reasoning || ''
+  }
+}
+
+function hasValidCompletionEnvelope(rawText: string): boolean {
+  try {
+    const json = JSON.parse(rawText) as Record<string, unknown>
+    if (Array.isArray(json.choices) && json.choices.length > 0) return true
+    if (Array.isArray(json.content) && json.content.length > 0) return true
+    if (typeof json.id === 'string' && json.usage && typeof json.usage === 'object') return true
+    return false
+  } catch {
+    return false
   }
 }
 
@@ -795,6 +827,7 @@ async function callLlmRaw(params: {
   timeoutMs?: number
   stream?: boolean
   requestId?: string
+  allowReasoningOnlyReply?: boolean
   onChunk?: (chunk: AiStreamChunkEvent) => void
 }): Promise<AiLlmCompletionResult> {
   const urlCheck = validateAiEndpointUrl(params.baseUrl)
@@ -992,13 +1025,18 @@ async function callLlmRaw(params: {
       return { ok: false, latencyMs, error: `模型服务返回错误 (${res.status})：${rawText.slice(0, 200)}` }
     }
 
-    if (!content) {
+    const effectiveContent =
+      content ||
+      (params.allowReasoningOnlyReply
+        ? reasoningContent || (hasValidCompletionEnvelope(rawText) ? 'OK (推理模型已响应)' : '')
+        : '')
+    if (!effectiveContent) {
       return { ok: false, latencyMs, error: '大模型返回内容为空，请确认模型名配置正确' }
     }
 
     return {
       ok: true,
-      content,
+      content: effectiveContent,
       reasoningContent: reasoningContent || undefined,
       latencyMs,
       model: params.model,
@@ -1040,9 +1078,10 @@ export async function testAiGatewayConnection(
     thinkingDepth: 'off',
     systemPrompt: '你是连通性检测助手，请仅回复 OK。',
     userPrompt: 'ping',
-    maxTokens: 16,
-    timeoutMs: 18000,
-    stream: false
+    maxTokens: 96,
+    timeoutMs: 22000,
+    stream: false,
+    allowReasoningOnlyReply: true
   })
 
   return {

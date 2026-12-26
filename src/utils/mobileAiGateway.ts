@@ -597,9 +597,85 @@ function splitThinkTags(rawText: string): { content: string; reasoning?: string 
   return { content, reasoning: reasoning || undefined }
 }
 
+function extractContentString(raw: unknown): string {
+  if (typeof raw === 'string') return raw
+  if (Array.isArray(raw)) {
+    const parts: string[] = []
+    for (const item of raw) {
+      if (typeof item === 'string') {
+        parts.push(item)
+      } else if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>
+        if (typeof rec.text === 'string') parts.push(rec.text)
+        else if (typeof rec.content === 'string') parts.push(rec.content)
+      }
+    }
+    return parts.join('')
+  }
+  return ''
+}
+
+function parseSseFallbackText(rawText: string): { content: string; reasoningContent: string } {
+  const contentParts: string[] = []
+  const reasonParts: string[] = []
+  for (const line of rawText.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('data:')) continue
+    const payload = trimmed.slice(5).trim()
+    if (!payload || payload === '[DONE]') continue
+    try {
+      const json = JSON.parse(payload) as Record<string, unknown>
+      const choices = Array.isArray(json.choices) ? json.choices : []
+      const first = choices[0] as Record<string, unknown> | undefined
+      const delta = (first?.delta ?? first?.message ?? {}) as Record<string, unknown>
+      const dc = extractContentString(delta.content)
+      if (dc) contentParts.push(dc)
+      const dr =
+        typeof delta.reasoning_content === 'string'
+          ? delta.reasoning_content
+          : typeof delta.reasoning === 'string'
+            ? delta.reasoning
+            : typeof delta.thinking === 'string'
+              ? delta.thinking
+              : ''
+      if (dr) reasonParts.push(dr)
+      if (json.type === 'content_block_delta' && json.delta && typeof json.delta === 'object') {
+        const d = json.delta as Record<string, unknown>
+        if (typeof d.text === 'string') contentParts.push(d.text)
+        if (typeof d.thinking === 'string') reasonParts.push(d.thinking)
+      }
+    } catch {
+      // Ignore malformed SSE lines
+    }
+  }
+  const split = splitThinkTags(contentParts.join(''))
+  return {
+    content: split.content,
+    reasoningContent: (reasonParts.join('').trim() || split.reasoning || '').trim()
+  }
+}
+
 function parseCompletionText(protocol: AiApiProtocol, rawText: string): { content: string; reasoningContent: string } {
-  const json = JSON.parse(rawText) as Record<string, unknown>
-  if (protocol === 'anthropic') {
+  const trimmed = rawText.trim()
+  if (!trimmed) return { content: '', reasoningContent: '' }
+
+  // Some third-party relays force SSE streaming even when stream=false
+  if (trimmed.startsWith('data:') || trimmed.includes('\ndata:')) {
+    const sseParsed = parseSseFallbackText(trimmed)
+    if (sseParsed.content || sseParsed.reasoningContent) {
+      return sseParsed
+    }
+  }
+
+  let json: Record<string, unknown>
+  try {
+    json = JSON.parse(trimmed) as Record<string, unknown>
+  } catch {
+    const split = splitThinkTags(trimmed)
+    return { content: split.content, reasoningContent: split.reasoning || '' }
+  }
+
+  if (protocol === 'anthropic' || (Array.isArray(json.content) && !Array.isArray(json.choices))) {
     const blocks = Array.isArray(json.content) ? json.content : []
     const textParts: string[] = []
     const thinkParts: string[] = []
@@ -608,26 +684,50 @@ function parseCompletionText(protocol: AiApiProtocol, rawText: string): { conten
       const blk = b as Record<string, unknown>
       if (blk.type === 'thinking' && typeof blk.thinking === 'string') {
         thinkParts.push(blk.thinking)
-      } else if (blk.type === 'text' && typeof blk.text === 'string') {
+      } else if (typeof blk.text === 'string') {
         textParts.push(blk.text)
       }
     }
     return { content: textParts.join('\n').trim(), reasoningContent: thinkParts.join('\n').trim() }
   }
+
   const choices = Array.isArray(json.choices) ? json.choices : []
   const first = choices[0] as Record<string, unknown> | undefined
-  const msg = (first?.message ?? {}) as Record<string, unknown>
-  const rawContent = typeof msg.content === 'string' ? msg.content : ''
+  const msg = (first?.message ?? first?.delta ?? json.message ?? {}) as Record<string, unknown>
+
+  const rawContent =
+    extractContentString(msg.content) ||
+    (typeof first?.text === 'string' ? first.text : '') ||
+    (typeof json.output_text === 'string' ? json.output_text : '') ||
+    (typeof json.response === 'string' ? json.response : '')
+
   const explicitReasoning =
     typeof msg.reasoning_content === 'string'
       ? msg.reasoning_content
       : typeof msg.reasoning === 'string'
         ? msg.reasoning
-        : ''
+        : typeof msg.thinking === 'string'
+          ? msg.thinking
+          : typeof first?.reasoning_content === 'string'
+            ? first.reasoning_content
+            : ''
+
   const split = splitThinkTags(rawContent)
   return {
     content: split.content,
     reasoningContent: (explicitReasoning.trim() || split.reasoning || '').trim()
+  }
+}
+
+function hasValidCompletionEnvelope(rawText: string): boolean {
+  try {
+    const json = JSON.parse(rawText) as Record<string, unknown>
+    if (Array.isArray(json.choices) && json.choices.length > 0) return true
+    if (Array.isArray(json.content) && json.content.length > 0) return true
+    if (typeof json.id === 'string' && json.usage && typeof json.usage === 'object') return true
+    return false
+  } catch {
+    return false
   }
 }
 
@@ -642,6 +742,7 @@ async function callMobileLlmRaw(params: {
   maxTokens: number
   timeoutMs?: number
   requestId?: string
+  allowReasoningOnlyReply?: boolean
 }): Promise<AiLlmCompletionResult> {
   const urlCheck = validateEndpointUrl(params.baseUrl)
   if (!urlCheck.ok) return { ok: false, error: urlCheck.error }
@@ -720,12 +821,17 @@ async function callMobileLlmRaw(params: {
     }
 
     const parsed = parseCompletionText(params.protocol, res.text)
-    if (!parsed.content) {
+    const effectiveContent =
+      parsed.content ||
+      (params.allowReasoningOnlyReply
+        ? parsed.reasoningContent || (hasValidCompletionEnvelope(res.text) ? 'OK (推理模型已响应)' : '')
+        : '')
+    if (!effectiveContent) {
       return { ok: false, latencyMs, error: '大模型返回内容为空，请确认模型名配置正确' }
     }
     return {
       ok: true,
-      content: parsed.content,
+      content: effectiveContent,
       reasoningContent: parsed.reasoningContent || undefined,
       latencyMs,
       model: params.model.trim(),
@@ -754,8 +860,9 @@ export async function testLocalAiConnection(override?: Partial<AiGatewaySavePayl
     thinkingDepth: 'off',
     systemPrompt: '你是连通性检测助手，请仅回复 OK。',
     userPrompt: 'ping',
-    maxTokens: 16,
-    timeoutMs: 18000
+    maxTokens: 96,
+    timeoutMs: 22000,
+    allowReasoningOnlyReply: true
   })
   return {
     ok: res.ok,

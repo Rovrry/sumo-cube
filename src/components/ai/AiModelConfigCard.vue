@@ -4,17 +4,23 @@ import {
   Brain,
   Check,
   CheckCircle2,
-  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
   KeyRound,
   Layers,
   PlugZap,
   Plus,
   RefreshCw,
   Save,
+  Search,
+  Server,
   Trash2,
+  X,
   XCircle
 } from 'lucide-vue-next'
 import GlassLens from '@/components/common/GlassLens.vue'
+import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import {
   AI_MODEL_PRESETS,
   AI_THINKING_DEPTH_OPTIONS,
@@ -22,6 +28,7 @@ import {
   type PauseThresholdMode
 } from '@/core/aiSolveAnalyzer'
 import { useI18n } from '@/i18n'
+import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { AiChannelSavePayload, AiFetchedModelItem, AiThinkingDepth } from '@/types/domain'
@@ -55,8 +62,10 @@ interface DraftChannelItem {
 }
 
 const { isEn } = useI18n()
+const settings = useSettingStore()
 const smartStore = useSmartCubeStore()
 const uiStore = useUiStore()
+const isDark = computed(() => settings.themeMode === 'dark')
 
 const enabled = ref(false)
 const pauseThresholdMode = ref<PauseThresholdMode>('auto')
@@ -77,15 +86,21 @@ const channels = ref<DraftChannelItem[]>([
 ])
 const activeChannelId = ref('ch-default')
 
+// Secondary liquid-glass modal states
+const protocolModalOpen = ref(false)
+const addKeyModalOpen = ref(false)
+const modelsModalOpen = ref(false)
+
+// Add Key modal inputs
 const apiKeyInput = ref('')
 const apiKeyLabelInput = ref('')
+const showSecretInModal = ref(false)
 
+// Fetched Models modal state
 const fetchedModels = ref<AiFetchedModelItem[]>([])
 const modelFilter = ref('')
 const fetchingModels = ref(false)
 const fetchModelsError = ref('')
-const protocolMenuOpen = ref(false)
-const protocolDropdownRef = ref<HTMLElement | null>(null)
 
 const saving = ref(false)
 const testing = ref(false)
@@ -97,27 +112,35 @@ const PROTOCOL_OPTIONS: ReadonlyArray<{
   labelEn: string
   badgeZh: string
   badgeEn: string
+  hintZh: string
+  hintEn: string
 }> = [
   {
     id: 'openai-compat',
     labelZh: 'OpenAI 兼容协议',
     labelEn: 'OpenAI Compatible',
     badgeZh: '/chat/completions',
-    badgeEn: '/chat/completions'
+    badgeEn: '/chat/completions',
+    hintZh: '适用于 DeepSeek、OpenRouter、硅基流动、OneAPI 等绝大多数中转与官方接口',
+    hintEn: 'Works with DeepSeek, OpenRouter, SiliconFlow, vLLM, and OpenAI relays'
   },
   {
     id: 'anthropic',
     labelZh: 'Claude Anthropic 原生',
     labelEn: 'Claude Anthropic Native',
     badgeZh: '/messages',
-    badgeEn: '/messages'
+    badgeEn: '/messages',
+    hintZh: '使用 x-api-key 与原生 thinking.budget_tokens 协议调用 Claude 系列模型',
+    hintEn: 'Uses x-api-key and native thinking.budget_tokens for Claude models'
   },
   {
     id: 'ollama',
     labelZh: '本地 Ollama',
     labelEn: 'Local Ollama',
     badgeZh: '免 API Key',
-    badgeEn: 'No API Key'
+    badgeEn: 'No API Key',
+    hintZh: '直连本机或局域网 Ollama 服务（默认 http://127.0.0.1:11434/v1）',
+    hintEn: 'Direct local or LAN Ollama server (default http://127.0.0.1:11434/v1)'
   }
 ]
 
@@ -160,14 +183,17 @@ const filteredFetchedModels = computed(() => {
 
 function selectProtocol(next: AiApiProtocol) {
   activeChannel.value.protocol = next
-  protocolMenuOpen.value = false
+  protocolModalOpen.value = false
 }
 
-function onDocumentPointerDown(e: PointerEvent) {
-  if (!protocolMenuOpen.value) return
-  const host = protocolDropdownRef.value
-  if (host && e.target instanceof Node && !host.contains(e.target)) {
-    protocolMenuOpen.value = false
+function handleEscKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  if (modelsModalOpen.value) {
+    modelsModalOpen.value = false
+  } else if (addKeyModalOpen.value) {
+    addKeyModalOpen.value = false
+  } else if (protocolModalOpen.value) {
+    protocolModalOpen.value = false
   }
 }
 
@@ -226,8 +252,8 @@ watch(
 )
 
 onMounted(async () => {
-  if (typeof document !== 'undefined') {
-    document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleEscKeydown)
   }
   if (!smartStore.aiConfigLoaded) {
     await smartStore.loadAiConfig()
@@ -236,8 +262,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  if (typeof document !== 'undefined') {
-    document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleEscKeydown)
   }
 })
 
@@ -249,7 +275,9 @@ function switchChannel(id: string) {
   fetchedModels.value = []
   fetchModelsError.value = ''
   testResult.value = null
-  protocolMenuOpen.value = false
+  protocolModalOpen.value = false
+  addKeyModalOpen.value = false
+  modelsModalOpen.value = false
 }
 
 function handleAddChannel() {
@@ -304,6 +332,13 @@ function applyPreset(id: string) {
   testResult.value = null
 }
 
+function openAddKeyModal() {
+  apiKeyInput.value = ''
+  apiKeyLabelInput.value = ''
+  showSecretInModal.value = false
+  addKeyModalOpen.value = true
+}
+
 function handleAddApiKey(): boolean {
   const secret = apiKeyInput.value.trim()
   if (!secret) {
@@ -311,9 +346,7 @@ function handleAddApiKey(): boolean {
     return false
   }
   const ch = activeChannel.value
-  const label =
-    apiKeyLabelInput.value.trim() ||
-    (isEn.value ? `Key #${ch.keys.length + 1}` : `Key #${ch.keys.length + 1}`)
+  const label = apiKeyLabelInput.value.trim() || `Key #${ch.keys.length + 1}`
   const newKey: DraftKeyItem = {
     id: `key-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     label,
@@ -324,6 +357,8 @@ function handleAddApiKey(): boolean {
   ch.activeKeyId = newKey.id
   apiKeyInput.value = ''
   apiKeyLabelInput.value = ''
+  addKeyModalOpen.value = false
+  uiStore.notify(isEn.value ? `Added key "${label}"` : `已添加密钥「${label}」`, 'success', 1500)
   return true
 }
 
@@ -367,6 +402,7 @@ function buildSaveChannelsPayload(): AiChannelSavePayload[] {
 }
 
 async function handleFetchModels() {
+  modelsModalOpen.value = true
   fetchingModels.value = true
   fetchModelsError.value = ''
   try {
@@ -390,17 +426,21 @@ async function handleFetchModels() {
     uiStore.notify(
       isEn.value ? `Fetched ${res.models.length} models from gateway` : `已从网关拉取 ${res.models.length} 个可用模型`,
       'success',
-      2000
+      1800
     )
   } finally {
     fetchingModels.value = false
   }
 }
 
+function pickFetchedModel(modelId: string) {
+  activeChannel.value.model = modelId
+  modelsModalOpen.value = false
+}
+
 async function handleSave(clearCurrentChannelKeys = false) {
   saving.value = true
   try {
-    // If user pasted a key directly without clicking "+ Add Key", include it cleanly on save
     if (!clearCurrentChannelKeys && apiKeyInput.value.trim()) {
       handleAddApiKey()
     }
@@ -472,6 +512,37 @@ async function handleTestConnection() {
     }
   } finally {
     testing.value = false
+  }
+}
+
+function liquidModalShellStyle() {
+  return {
+    isolation: 'isolate' as const,
+    transform: 'translateZ(0)',
+    background: isDark.value ? '#12151f' : '#f4f7fc',
+    borderColor: isDark.value ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
+  }
+}
+
+function liquidVeilStyle() {
+  return {
+    background: isDark.value
+      ? 'linear-gradient(165deg, rgba(22, 26, 36, 0.58) 0%, rgba(14, 17, 25, 0.74) 100%)'
+      : 'linear-gradient(165deg, rgba(255, 255, 255, 0.68) 0%, rgba(242, 246, 252, 0.80) 100%)'
+  }
+}
+
+function liquidRimStyle() {
+  return {
+    boxShadow: isDark.value
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.06)'
+  }
+}
+
+function modalDividerStyle() {
+  return {
+    borderColor: isDark.value ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)'
   }
 }
 </script>
@@ -603,18 +674,17 @@ async function handleTestConnection() {
       </div>
     </div>
 
-    <!-- Protocol + Base URL -->
+    <!-- Protocol (Triggers Secondary Modal) + Base URL -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-      <div ref="protocolDropdownRef" class="flex flex-col gap-1">
+      <div class="flex flex-col gap-1">
         <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'API Protocol' : '接口协议' }}</label>
         <button
           type="button"
           role="combobox"
           data-testid="ai-protocol-select"
-          :aria-expanded="protocolMenuOpen"
+          :aria-expanded="protocolModalOpen"
           class="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-left text-[12px] text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--accent)]"
-          :class="protocolMenuOpen ? 'border-[var(--accent)]' : ''"
-          @click="protocolMenuOpen = !protocolMenuOpen"
+          @click="protocolModalOpen = true"
         >
           <span class="truncate">
             {{ isEn ? activeProtocolOption.labelEn : activeProtocolOption.labelZh }}
@@ -622,46 +692,8 @@ async function handleTestConnection() {
               ({{ isEn ? activeProtocolOption.badgeEn : activeProtocolOption.badgeZh }})
             </span>
           </span>
-          <ChevronDown
-            class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-200"
-            :class="protocolMenuOpen ? 'rotate-180 text-[var(--accent)]' : ''"
-          />
+          <ChevronRight class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
         </button>
-
-        <!-- Custom Theme-Aware Inline Protocol Picker -->
-        <div
-          v-if="protocolMenuOpen"
-          role="listbox"
-          data-testid="ai-protocol-menu"
-          class="mt-1 flex flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-md"
-        >
-          <button
-            v-for="opt in availableProtocolOptions"
-            :key="opt.id"
-            type="button"
-            role="option"
-            :aria-selected="activeChannel.protocol === opt.id"
-            :data-testid="`ai-protocol-option-${opt.id}`"
-            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] transition-colors"
-            :style="
-              activeChannel.protocol === opt.id
-                ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
-                : { color: 'var(--text-primary)' }
-            "
-            @click="selectProtocol(opt.id)"
-          >
-            <div class="min-w-0 flex flex-col">
-              <span class="truncate font-medium">{{ isEn ? opt.labelEn : opt.labelZh }}</span>
-              <span
-                class="truncate font-mono text-[10.5px]"
-                :style="{ color: activeChannel.protocol === opt.id ? 'var(--accent)' : 'var(--text-muted)', opacity: activeChannel.protocol === opt.id ? 0.85 : 1 }"
-              >
-                {{ isEn ? opt.badgeEn : opt.badgeZh }}
-              </span>
-            </div>
-            <Check v-if="activeChannel.protocol === opt.id" class="h-3.5 w-3.5 shrink-0" />
-          </button>
-        </div>
       </div>
 
       <div class="flex flex-col gap-1">
@@ -676,7 +708,7 @@ async function handleTestConnection() {
       </div>
     </div>
 
-    <!-- Same-Endpoint Multi-Key Pool (with Remarks & Quick Switch) -->
+    <!-- Compact Same-Endpoint Multi-Key Pool (+ Secondary Modal for Adding Keys) -->
     <div
       v-if="activeChannel.protocol !== 'ollama'"
       data-testid="ai-key-pool"
@@ -685,16 +717,27 @@ async function handleTestConnection() {
       <div class="flex items-center justify-between gap-2">
         <span class="text-[11px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
           <KeyRound class="w-3.5 h-3.5 text-[var(--accent)]" />
-          {{ isEn ? `API Keys (${activeChannel.keys.length}) · Remarks & Multi-Key` : `API Key 池 (${activeChannel.keys.length}) · 同端点多 Key 与备注` }}
+          {{ isEn ? `API Keys (${activeChannel.keys.length})` : `API Key 池 (${activeChannel.keys.length})` }}
         </span>
-        <button
-          v-if="activeChannel.keys.length > 0"
-          type="button"
-          class="text-[10.5px] text-rose-500 hover:underline inline-flex items-center gap-0.5"
-          @click="handleSave(true)"
-        >
-          <Trash2 class="w-3 h-3" />{{ isEn ? 'Clear All' : '清空本渠道 Key' }}
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            v-if="activeChannel.keys.length > 0"
+            type="button"
+            class="text-[10.5px] text-rose-500 hover:underline inline-flex items-center gap-0.5"
+            @click="handleSave(true)"
+          >
+            <Trash2 class="w-3 h-3" />{{ isEn ? 'Clear' : '清空' }}
+          </button>
+          <button
+            type="button"
+            data-testid="ai-open-add-key-btn"
+            class="h-6 px-2.5 rounded-md border border-[var(--accent)]/45 bg-[var(--accent-soft)] text-[10.5px] font-semibold text-[var(--accent)] hover:opacity-90 inline-flex items-center gap-1 transition-opacity"
+            @click="openAddKeyModal"
+          >
+            <Plus class="w-3 h-3" />
+            <span>{{ isEn ? 'Add Key' : '添加 Key' }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- Existing / Pending Keys for This Channel -->
@@ -763,41 +806,18 @@ async function handleTestConnection() {
         </div>
       </div>
 
-      <!-- Add New Key Row (Remark + Secret + Add Button) -->
-      <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-[120px_minmax(0,1fr)_auto]">
-        <input
-          v-model="apiKeyLabelInput"
-          data-testid="ai-apikey-label-input"
-          type="text"
-          :placeholder="isEn ? 'Remark (e.g. Main)' : '备注（如：主用/备用）'"
-          class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-        />
-        <input
-          v-model="apiKeyInput"
-          data-testid="ai-apikey-input"
-          type="password"
-          autocomplete="off"
-          :placeholder="
-            activeChannel.keys.length > 0
-              ? isEn ? 'Paste another API Key to add to this endpoint' : '粘贴新的 API Key 添加到当前端点'
-              : isEn ? 'Paste your API Key (stored locally only)' : '粘贴 API Key（仅本机存储，不随备份导出）'
-          "
-          class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          @keydown.enter.prevent="handleAddApiKey"
-        />
-        <button
-          type="button"
-          data-testid="ai-add-key-btn"
-          class="h-8 px-3 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[11px] font-semibold text-[var(--accent)] inline-flex items-center justify-center gap-1 hover:opacity-90 transition-opacity"
-          @click="handleAddApiKey"
-        >
-          <Plus class="w-3.5 h-3.5" />
-          <span>{{ isEn ? 'Add Key' : '添加 Key' }}</span>
-        </button>
-      </div>
+      <button
+        v-else
+        type="button"
+        class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[11.5px] text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+        @click="openAddKeyModal"
+      >
+        <Plus class="h-3.5 w-3.5" />
+        <span>{{ isEn ? 'Tap to add your first API Key with remark' : '点击添加 API Key（支持同端点多 Key 与备注）' }}</span>
+      </button>
     </div>
 
-    <!-- Model Selection + Fetch Models from Gateway -->
+    <!-- Model Selection + Fetch Models (Triggers Secondary Modal) -->
     <div class="flex flex-col gap-1.5">
       <div class="flex items-center justify-between gap-2">
         <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Model Name' : '模型名称 (Model)' }}</label>
@@ -824,52 +844,6 @@ async function handleTestConnection() {
         :placeholder="isEn ? 'Enter model name or click Fetch Gateway Models' : '手动填写或点右上角「拉取网关模型」选择'"
         class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-mono text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
       />
-
-      <p v-if="fetchModelsError" class="text-[11px] text-rose-500 leading-snug">
-        {{ fetchModelsError }}
-      </p>
-
-      <!-- Fetched Models Picker -->
-      <div
-        v-if="fetchedModels.length > 0"
-        class="rounded-lg border border-[var(--accent)]/35 bg-[var(--bg-surface)] p-2 flex flex-col gap-1.5"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-            {{ isEn ? `Fetched ${fetchedModels.length} models (tap to pick)` : `已拉取 ${fetchedModels.length} 个网关模型（点击即选）` }}
-          </span>
-          <input
-            v-if="fetchedModels.length > 8"
-            v-model="modelFilter"
-            type="text"
-            :placeholder="isEn ? 'Filter...' : '筛选模型...'"
-            class="h-6 w-32 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[10.5px] text-[var(--text-primary)] outline-none"
-          />
-        </div>
-        <div
-          role="listbox"
-          data-testid="ai-fetched-models-select"
-          class="cb-scroll max-h-40 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 flex flex-col gap-0.5"
-        >
-          <button
-            v-for="m in filteredFetchedModels"
-            :key="m.id"
-            type="button"
-            role="option"
-            :aria-selected="activeChannel.model === m.id"
-            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] transition-colors"
-            :style="
-              activeChannel.model === m.id
-                ? { background: 'var(--accent-soft)', color: 'var(--accent)', fontWeight: 600 }
-                : { color: 'var(--text-primary)' }
-            "
-            @click="activeChannel.model = m.id"
-          >
-            <span class="truncate">{{ m.label ? `${m.id} (${m.label})` : m.id }}</span>
-            <Check v-if="activeChannel.model === m.id" class="h-3.5 w-3.5 shrink-0" />
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- Thinking / Reasoning Depth Selector (6 English Tiers) -->
@@ -1010,5 +984,355 @@ async function handleTestConnection() {
         </button>
       </div>
     </div>
+
+    <!-- ==================== SECONDARY MODAL 1: API PROTOCOL PICKER ==================== -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="protocolModalOpen"
+          data-testid="ai-protocol-modal"
+          class="fixed inset-0 z-[130] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="protocolModalOpen = false"
+        >
+          <div
+            data-water-glass-modal="true"
+            class="relative flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
+            :style="liquidModalShellStyle()"
+          >
+            <ModalWaterGlass :source-el="null" :is-dark="isDark" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[1]" :style="liquidVeilStyle()" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]" :style="liquidRimStyle()" />
+
+            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
+              <div class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5" :style="modalDividerStyle()">
+                <div class="flex min-w-0 items-center gap-2">
+                  <Server class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                  <h3 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+                    {{ isEn ? 'Select API Protocol' : '选择接口协议' }}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  :aria-label="isEn ? 'Close' : '关闭'"
+                  class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
+                  @click="protocolModalOpen = false"
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+
+              <div role="listbox" data-testid="ai-protocol-menu" class="cb-scroll flex flex-col gap-2 overflow-y-auto p-4">
+                <button
+                  v-for="opt in availableProtocolOptions"
+                  :key="opt.id"
+                  type="button"
+                  role="option"
+                  :aria-selected="activeChannel.protocol === opt.id"
+                  :data-testid="`ai-protocol-option-${opt.id}`"
+                  class="flex w-full cursor-pointer items-start justify-between gap-3 rounded-2xl border p-3 text-left transition-colors"
+                  :style="
+                    activeChannel.protocol === opt.id
+                      ? {
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--text-primary)'
+                        }
+                      : {
+                          background: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.5)',
+                          borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)',
+                          color: 'var(--text-primary)'
+                        }
+                  "
+                  @click="selectProtocol(opt.id)"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[13px] font-semibold">{{ isEn ? opt.labelEn : opt.labelZh }}</span>
+                      <span
+                        class="rounded-md px-1.5 py-0.5 font-mono text-[10px]"
+                        :style="{
+                          background: activeChannel.protocol === opt.id ? 'var(--accent)' : 'rgba(148, 163, 184, 0.18)',
+                          color: activeChannel.protocol === opt.id ? 'var(--accent-fg)' : 'var(--text-secondary)'
+                        }"
+                      >
+                        {{ isEn ? opt.badgeEn : opt.badgeZh }}
+                      </span>
+                    </div>
+                    <p class="mt-1 text-[11px] leading-relaxed" style="color: var(--text-muted)">
+                      {{ isEn ? opt.hintEn : opt.hintZh }}
+                    </p>
+                  </div>
+                  <Check
+                    v-if="activeChannel.protocol === opt.id"
+                    class="mt-0.5 h-4 w-4 shrink-0"
+                    style="color: var(--accent)"
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- ==================== SECONDARY MODAL 2: ADD API KEY WITH REMARK ==================== -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="addKeyModalOpen"
+          data-testid="ai-add-key-modal"
+          class="fixed inset-0 z-[130] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="addKeyModalOpen = false"
+        >
+          <div
+            data-water-glass-modal="true"
+            class="relative flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
+            :style="liquidModalShellStyle()"
+          >
+            <ModalWaterGlass :source-el="null" :is-dark="isDark" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[1]" :style="liquidVeilStyle()" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]" :style="liquidRimStyle()" />
+
+            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
+              <div class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5" :style="modalDividerStyle()">
+                <div class="flex min-w-0 items-center gap-2">
+                  <KeyRound class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+                  <h3 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+                    {{ isEn ? `Add API Key · ${activeChannel.name}` : `添加 API Key · ${activeChannel.name}` }}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  :aria-label="isEn ? 'Close' : '关闭'"
+                  class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
+                  @click="addKeyModalOpen = false"
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+
+              <div class="flex flex-col gap-3 p-4">
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-[11.5px] font-medium" style="color: var(--text-secondary)">
+                    {{ isEn ? 'Key Remark (Optional)' : '密钥备注（选填）' }}
+                  </label>
+                  <input
+                    v-model="apiKeyLabelInput"
+                    data-testid="ai-apikey-label-input"
+                    type="text"
+                    :placeholder="isEn ? 'e.g. Primary / Backup / Work' : '例如：主用 Key / 备用额度 / 个人账号'"
+                    class="h-9 rounded-xl border px-3 text-[12.5px] outline-none transition-colors focus:border-[var(--accent)]"
+                    :style="{
+                      background: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.62)',
+                      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.12)',
+                      color: 'var(--text-primary)'
+                    }"
+                  />
+                </div>
+
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-[11.5px] font-medium" style="color: var(--text-secondary)">
+                    {{ isEn ? 'API Key Secret' : 'API Key 密钥' }}
+                  </label>
+                  <div class="relative flex items-center">
+                    <input
+                      v-model="apiKeyInput"
+                      data-testid="ai-apikey-input"
+                      :type="showSecretInModal ? 'text' : 'password'"
+                      autocomplete="off"
+                      :placeholder="isEn ? 'Paste your API Key (sk-...)' : '粘贴你的 API Key（仅本机存储，不随备份导出）'"
+                      class="h-9 w-full rounded-xl border pl-3 pr-9 font-mono text-[12px] outline-none transition-colors focus:border-[var(--accent)]"
+                      :style="{
+                        background: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.62)',
+                        borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.12)',
+                        color: 'var(--text-primary)'
+                      }"
+                      @keydown.enter.prevent="handleAddApiKey"
+                    />
+                    <button
+                      type="button"
+                      class="absolute right-2.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      :aria-label="showSecretInModal ? 'Hide key' : 'Show key'"
+                      @click="showSecretInModal = !showSecretInModal"
+                    >
+                      <EyeOff v-if="showSecretInModal" class="h-3.5 w-3.5" />
+                      <Eye v-else class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p class="text-[10.5px] leading-relaxed" style="color: var(--text-muted)">
+                    {{ isEn ? 'Stored locally only and excluded from JSON backups. Remember to tap Save Config after adding.' : '密钥仅保存在本机并自动排除在备份导出外；添加后请点击卡片底部的「保存配置」持久落盘。' }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3" :style="modalDividerStyle()">
+                <button
+                  type="button"
+                  class="cb-glass-action-btn rounded-xl px-3.5 py-1.5 text-xs font-medium"
+                  @click="addKeyModalOpen = false"
+                >
+                  {{ isEn ? 'Cancel' : '取消' }}
+                </button>
+                <button
+                  type="button"
+                  data-testid="ai-add-key-btn"
+                  class="cb-btn-primary inline-flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs font-semibold shadow-lg"
+                  @click="handleAddApiKey"
+                >
+                  <Plus class="h-3.5 w-3.5" />
+                  <span>{{ isEn ? 'Confirm Add' : '确认添加' }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- ==================== SECONDARY MODAL 3: GATEWAY MODELS PICKER ==================== -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="modelsModalOpen"
+          data-testid="ai-models-modal"
+          class="fixed inset-0 z-[130] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="modelsModalOpen = false"
+        >
+          <div
+            data-water-glass-modal="true"
+            class="relative flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
+            :style="liquidModalShellStyle()"
+          >
+            <ModalWaterGlass :source-el="null" :is-dark="isDark" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[1]" :style="liquidVeilStyle()" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]" :style="liquidRimStyle()" />
+
+            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
+              <div class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5" :style="modalDividerStyle()">
+                <div class="flex min-w-0 items-center gap-2">
+                  <RefreshCw class="h-4 w-4 shrink-0" :class="fetchingModels ? 'animate-spin' : ''" style="color: var(--accent)" />
+                  <h3 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+                    {{ isEn ? `Gateway Models · ${activeChannel.name}` : `网关模型列表 · ${activeChannel.name}` }}
+                  </h3>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium disabled:opacity-50"
+                    :disabled="fetchingModels"
+                    @click="handleFetchModels"
+                  >
+                    <RefreshCw class="h-3 w-3" :class="fetchingModels ? 'animate-spin' : ''" />
+                    <span>{{ isEn ? 'Refresh' : '刷新' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    :aria-label="isEn ? 'Close' : '关闭'"
+                    class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
+                    @click="modelsModalOpen = false"
+                  >
+                    <X class="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex min-h-0 flex-1 flex-col gap-2.5 p-4">
+                <!-- Search Filter -->
+                <div v-if="fetchedModels.length > 0" class="relative flex shrink-0 items-center">
+                  <Search class="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <input
+                    v-model="modelFilter"
+                    type="text"
+                    :placeholder="isEn ? `Filter ${fetchedModels.length} models...` : `筛选 ${fetchedModels.length} 个可用模型...`"
+                    class="h-9 w-full rounded-xl border pl-8 pr-3 text-[12px] outline-none transition-colors focus:border-[var(--accent)]"
+                    :style="{
+                      background: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.62)',
+                      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.12)',
+                      color: 'var(--text-primary)'
+                    }"
+                  />
+                </div>
+
+                <!-- Loading State -->
+                <div
+                  v-if="fetchingModels && fetchedModels.length === 0"
+                  class="flex flex-col items-center justify-center gap-2 py-10 text-center"
+                >
+                  <RefreshCw class="h-5 w-5 animate-spin" style="color: var(--accent)" />
+                  <span class="text-xs font-medium" style="color: var(--text-secondary)">
+                    {{ isEn ? 'Fetching available models from gateway...' : '正在连接网关拉取可用模型列表...' }}
+                  </span>
+                </div>
+
+                <!-- Error State -->
+                <div
+                  v-else-if="fetchModelsError"
+                  class="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-500 flex flex-col gap-2"
+                >
+                  <div class="flex items-start gap-2">
+                    <XCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                    <span class="leading-relaxed break-all">{{ fetchModelsError }}</span>
+                  </div>
+                  <div class="flex justify-end">
+                    <button
+                      type="button"
+                      class="rounded-lg border border-rose-500/40 px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-500/15"
+                      @click="handleFetchModels"
+                    >
+                      {{ isEn ? 'Retry' : '重新拉取' }}
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Model List -->
+                <div
+                  v-if="fetchedModels.length > 0"
+                  role="listbox"
+                  data-testid="ai-fetched-models-select"
+                  class="cb-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border p-1.5 flex flex-col gap-1"
+                  :style="{
+                    background: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(255, 255, 255, 0.45)',
+                    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.08)'
+                  }"
+                >
+                  <button
+                    v-for="m in filteredFetchedModels"
+                    :key="m.id"
+                    type="button"
+                    role="option"
+                    :aria-selected="activeChannel.model === m.id"
+                    class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left font-mono text-[12px] transition-colors"
+                    :style="
+                      activeChannel.model === m.id
+                        ? { background: 'var(--accent-soft)', color: 'var(--accent)', fontWeight: 600 }
+                        : { color: 'var(--text-primary)' }
+                    "
+                    @click="pickFetchedModel(m.id)"
+                  >
+                    <span class="truncate">{{ m.label ? `${m.id} (${m.label})` : m.id }}</span>
+                    <Check v-if="activeChannel.model === m.id" class="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                  <div v-if="filteredFetchedModels.length === 0" class="py-6 text-center text-xs" style="color: var(--text-muted)">
+                    {{ isEn ? 'No matching models' : '未找到匹配的模型' }}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

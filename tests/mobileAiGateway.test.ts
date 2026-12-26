@@ -6,7 +6,8 @@ import {
   fetchLocalAiModels,
   getLocalAiConfig,
   resetLocalAiGatewayForTests,
-  saveLocalAiConfig
+  saveLocalAiConfig,
+  testLocalAiConnection
 } from '@/utils/mobileAiGateway'
 import { platformBridge } from '@/utils/platformBridge'
 
@@ -145,20 +146,77 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     expect(missingKeyRes.error).not.toContain('仅支持在桌面客户端中运行')
   })
 
-  it('AiModelConfigCard supports adding multiple remarked keys and adding a second provider channel', async () => {
+  it('testLocalAiConnection succeeds when reasoning models return reasoning_content or hidden reasoning tokens with empty content', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-r1',
+            choices: [
+              {
+                message: { role: 'assistant', content: '', reasoning_content: '用户让我回复 OK' },
+                finish_reason: 'length'
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-o3',
+            choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'length' }],
+            usage: { completion_tokens: 96, completion_tokens_details: { reasoning_tokens: 96 } }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+    const r1Res = await testLocalAiConnection({
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-reasoner',
+      apiKey: 'sk-test-reasoner-1234'
+    })
+    expect(r1Res.ok).toBe(true)
+    expect(r1Res.replyPreview).toContain('OK')
+
+    const o3Res = await testLocalAiConnection({
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'o3-mini',
+      apiKey: 'sk-test-o3-1234'
+    })
+    expect(o3Res.ok).toBe(true)
+    expect(o3Res.replyPreview).toContain('OK')
+  })
+
+  it('AiModelConfigCard supports secondary modals for protocol, adding multiple remarked keys, and multiple provider channels', async () => {
     setActivePinia(createPinia())
-    const wrapper = mount(AiModelConfigCard)
+    const wrapper = mount(AiModelConfigCard, { attachTo: document.body })
     await flushPromises()
 
-    // Add 2 keys with remarks to DeepSeek channel
-    await wrapper.find('[data-testid="ai-apikey-label-input"]').setValue('主用 Key')
-    await wrapper.find('[data-testid="ai-apikey-input"]').setValue('sk-ds-first-12345678')
-    await wrapper.find('[data-testid="ai-add-key-btn"]').trigger('click')
+    async function addKeyViaModal(remark: string, secret: string) {
+      await wrapper.find('[data-testid="ai-open-add-key-btn"]').trigger('click')
+      await flushPromises()
+      const labelEl = document.body.querySelector<HTMLInputElement>('[data-testid="ai-apikey-label-input"]')
+      const keyEl = document.body.querySelector<HTMLInputElement>('[data-testid="ai-apikey-input"]')
+      const confirmBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="ai-add-key-btn"]')
+      expect(labelEl).not.toBeNull()
+      expect(keyEl).not.toBeNull()
+      labelEl!.value = remark
+      labelEl!.dispatchEvent(new Event('input'))
+      keyEl!.value = secret
+      keyEl!.dispatchEvent(new Event('input'))
+      await flushPromises()
+      confirmBtn!.click()
+      await flushPromises()
+    }
 
-    await wrapper.find('[data-testid="ai-apikey-label-input"]').setValue('备用 Key')
-    await wrapper.find('[data-testid="ai-apikey-input"]').setValue('sk-ds-second-87654321')
-    await wrapper.find('[data-testid="ai-add-key-btn"]').trigger('click')
-
+    // Add 2 keys with remarks to DeepSeek channel via secondary modal
+    await addKeyViaModal('主用 Key', 'sk-ds-first-12345678')
+    await addKeyViaModal('备用 Key', 'sk-ds-second-87654321')
     expect(wrapper.findAll('[data-testid^="ai-key-item-"]').length).toBe(2)
 
     // Add a second channel without losing DeepSeek channel
@@ -168,8 +226,7 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     await wrapper.find('[data-testid="ai-channel-name-input"]').setValue('OpenRouter')
     await wrapper.find('[data-testid="ai-baseurl-input"]').setValue('https://openrouter.ai/api/v1')
     await wrapper.find('[data-testid="ai-model-input"]').setValue('openai/o4-mini')
-    await wrapper.find('[data-testid="ai-apikey-label-input"]').setValue('OR 账号')
-    await wrapper.find('[data-testid="ai-apikey-input"]').setValue('sk-or-v1-abcdefgh1234')
+    await addKeyViaModal('OR 账号', 'sk-or-v1-abcdefgh1234')
     await wrapper.find('[data-testid="ai-save-config-btn"]').trigger('click')
     await flushPromises()
 
