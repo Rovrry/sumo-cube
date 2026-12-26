@@ -186,12 +186,12 @@ async function copyUninstallCmd() {
       </p>
 
       <div
-        class="mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2"
+        class="mt-3 flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2"
         :style="subBoxStyle"
       >
         <code
           data-testid="uninstall-command"
-          class="overflow-x-auto whitespace-nowrap font-mono text-xs cb-selectable"
+          class="cb-code-scroll min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-0.5 font-mono text-xs cb-selectable"
           :style="primaryTextStyle"
         >{{ activeUninstallCmd }}</code>
         <button

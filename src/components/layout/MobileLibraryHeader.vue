@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, Info, Search, X } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
+import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
@@ -25,6 +26,65 @@ const { isNarrowPhone } = useViewportLayout()
 
 const glassDisabled = computed(() => false)
 const lastCfopModuleId = ref<number | null>(null)
+const isDark = computed(() => settings.themeMode === 'dark')
+
+const menuModalCardRef = ref<HTMLElement | null>(null)
+const menuWaterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
+const menuSheenX = ref(50)
+const menuSheenY = ref(20)
+
+function updateMenuSheen(clientX: number, clientY: number) {
+  const el = menuModalCardRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  menuSheenX.value = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100))
+  menuSheenY.value = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100))
+}
+
+function handleMenuPointerDown(event: PointerEvent) {
+  updateMenuSheen(event.clientX, event.clientY)
+  menuWaterGlassRef.value?.handleTrail(event.clientX, event.clientY, true, false)
+}
+
+function handleMenuPointerMove(event: PointerEvent) {
+  updateMenuSheen(event.clientX, event.clientY)
+  const isDown = event.buttons > 0 || event.pointerType !== 'mouse'
+  menuWaterGlassRef.value?.handleTrail(event.clientX, event.clientY, isDown, event.pointerType === 'mouse' && !isDown)
+}
+
+function handleMenuPointerEnd() {
+  menuWaterGlassRef.value?.resetTrail()
+}
+
+function handleMenuTouchMove(event: TouchEvent) {
+  const t = event.touches[0]
+  if (!t) return
+  updateMenuSheen(t.clientX, t.clientY)
+  menuWaterGlassRef.value?.handleTrail(t.clientX, t.clientY, true, false)
+}
+
+function tileGlassStyle(active: boolean, activeExtra: Record<string, string | number> = {}) {
+  if (active) {
+    return {
+      background: 'transparent',
+      borderColor: isDark.value ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.14)',
+      boxShadow: isDark.value
+        ? 'inset 0 1px 0 rgba(255, 255, 255, 0.22)'
+        : 'inset 0 1px 0 rgba(255, 255, 255, 0.92)',
+      color: 'var(--accent)',
+      ...activeExtra
+    }
+  }
+  return {
+    background: isDark.value ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.48)',
+    borderColor: isDark.value ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)',
+    boxShadow: isDark.value
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+    color: 'var(--text-primary)'
+  }
+}
 
 interface MobileMethodEntry {
   key: string
@@ -314,13 +374,65 @@ onBeforeUnmount(() => {
           @click.self="ui.closeMobileLibraryPicker()"
         >
           <div
-            class="cb-glass-modal flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-[24px] border shadow-2xl"
-            style="background: var(--bg-surface); border-color: var(--border-subtle)"
+            ref="menuModalCardRef"
+            data-water-glass-modal="true"
+            class="cb-menu-liquid-modal relative flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
+            :style="{
+              '--cb-sheen-x': `${menuSheenX}%`,
+              '--cb-sheen-y': `${menuSheenY}%`,
+              isolation: 'isolate',
+              transform: 'translateZ(0)',
+              background: isDark ? '#12151f' : '#f4f7fc',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
+            }"
+            @pointerdown.capture="handleMenuPointerDown"
+            @pointermove.capture="handleMenuPointerMove"
+            @pointerup.capture="handleMenuPointerEnd"
+            @pointercancel.capture="handleMenuPointerEnd"
+            @pointerleave="handleMenuPointerEnd"
+            @touchmove.capture.passive="handleMenuTouchMove"
+            @touchend.capture="handleMenuPointerEnd"
           >
+            <!-- Layer 0: Live Shallow-Water Optical Liquid Glass Backdrop -->
+            <ModalWaterGlass
+              ref="menuWaterGlassRef"
+              :source-el="null"
+              :is-dark="isDark"
+            />
+
+            <!-- Layer 1: Translucent Crystal Veil -->
+            <div
+              aria-hidden="true"
+              data-modal-bg-layer="true"
+              class="pointer-events-none absolute inset-0 z-[1]"
+              :style="{
+                background: isDark
+                  ? 'linear-gradient(165deg, rgba(22, 26, 36, 0.56) 0%, rgba(14, 17, 25, 0.72) 100%)'
+                  : 'linear-gradient(165deg, rgba(255, 255, 255, 0.66) 0%, rgba(242, 246, 252, 0.78) 100%)'
+              }"
+            />
+
+            <!-- Layer 2: Specular Edge Bevel & Pointer-Tracking Sheen -->
+            <div
+              aria-hidden="true"
+              data-modal-bg-layer="true"
+              class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]"
+              :style="{
+                background: isDark
+                  ? 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 20%), rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 42%, transparent 72%)'
+                  : 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 20%), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 44%, transparent 72%)',
+                boxShadow: isDark
+                  ? 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
+                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.06)'
+              }"
+            />
+
+            <!-- Layer 3: Foreground Interactive Liquid-Glass Content -->
+            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
             <!-- Popup Header -->
             <div
               class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
-              style="border-color: var(--border-subtle)"
+              :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
             >
               <div class="flex min-w-0 items-center gap-2">
                 <span
@@ -335,8 +447,7 @@ onBeforeUnmount(() => {
                 type="button"
                 data-testid="mobile-library-menu-close"
                 :aria-label="isEn ? 'Close' : '关闭'"
-                class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                class="cb-glass-action-btn flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full"
                 @click="ui.closeMobileLibraryPicker()"
               >
                 <X class="h-4 w-4" />
@@ -372,11 +483,7 @@ onBeforeUnmount(() => {
                     :aria-checked="modeStore.currentMode === mode"
                     :data-testid="`mobile-cube-mode-${mode}`"
                     class="relative flex h-11 cursor-pointer select-none items-center justify-center gap-1.5 rounded-xl border px-2 transition-colors"
-                    :style="
-                      modeStore.currentMode === mode
-                        ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 700 }
-                        : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
-                    "
+                    :style="tileGlassStyle(modeStore.currentMode === mode, { fontWeight: 700 })"
                     @click="switchMode(mode)"
                   >
                     <span
@@ -394,7 +501,7 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- Section 2: Algorithm Systems (+ CFOP F2L / OLL / PLL) -->
-              <div class="border-t pt-3.5" style="border-color: var(--border-subtle)">
+              <div class="border-t pt-3.5" :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.08)' }">
                 <div class="mb-2 text-[11px] font-semibold" style="color: var(--text-muted)">
                   {{ isEn ? 'Algorithm Systems' : '公式体系' }}
                 </div>
@@ -423,11 +530,7 @@ onBeforeUnmount(() => {
                     :aria-checked="activeMethodKey === entry.key"
                     :data-testid="entry.isCfopGroup ? 'mobile-method-cfop' : `mobile-method-${entry.modules[0]?.id ?? entry.key}`"
                     class="relative flex min-h-[40px] cursor-pointer select-none items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left transition-colors"
-                    :style="
-                      activeMethodKey === entry.key
-                        ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)' }
-                        : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
-                    "
+                    :style="tileGlassStyle(activeMethodKey === entry.key)"
                     @click="selectMethodEntry(entry)"
                   >
                     <span
@@ -475,11 +578,7 @@ onBeforeUnmount(() => {
                     :aria-checked="library.selectedModuleId === mod.id"
                     :data-testid="`mobile-cfop-stage-${mod.name.toLowerCase()}`"
                     class="relative flex h-10 cursor-pointer select-none items-center justify-center gap-1.5 rounded-xl border px-2 transition-colors"
-                    :style="
-                      library.selectedModuleId === mod.id
-                        ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 700 }
-                        : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
-                    "
+                    :style="tileGlassStyle(library.selectedModuleId === mod.id, { fontWeight: 700 })"
                     @click="selectModule(mod.id!)"
                   >
                     <span
@@ -498,7 +597,7 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- Section 3: State Sets / Sub-groups -->
-              <div v-if="activeModuleSets.length > 0" class="border-t pt-3.5" style="border-color: var(--border-subtle)">
+              <div v-if="activeModuleSets.length > 0" class="border-t pt-3.5" :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.08)' }">
                 <div class="mb-2 text-[11px] font-semibold" style="color: var(--text-muted)">
                   {{ isEn ? 'Case Groups' : '状态分组' }}
                 </div>
@@ -527,11 +626,7 @@ onBeforeUnmount(() => {
                     :aria-checked="library.selectedSetId === s.id"
                     :data-testid="`mobile-set-${s.id}`"
                     class="relative flex min-h-[38px] cursor-pointer select-none items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left transition-colors"
-                    :style="
-                      library.selectedSetId === s.id
-                        ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 600 }
-                        : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }
-                    "
+                    :style="tileGlassStyle(library.selectedSetId === s.id, { fontWeight: 600 })"
                     @click="selectSet(s.id!)"
                   >
                     <span
@@ -550,15 +645,19 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Compact Done Footer -->
-            <div class="flex shrink-0 items-center justify-end border-t px-4 py-2.5" style="border-color: var(--border-subtle)">
+            <div
+              class="flex shrink-0 items-center justify-end border-t px-4 py-2.5"
+              :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
+            >
               <button
                 type="button"
                 data-testid="mobile-library-menu-done"
-                class="cb-btn-primary rounded-lg px-4 py-1.5 text-xs font-semibold"
+                class="cb-btn-primary rounded-xl px-4 py-1.5 text-xs font-semibold shadow-lg"
                 @click="ui.closeMobileLibraryPicker()"
               >
                 {{ isEn ? 'Done' : '完成' }}
               </button>
+            </div>
             </div>
           </div>
         </div>

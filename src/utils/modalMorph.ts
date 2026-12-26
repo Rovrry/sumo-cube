@@ -132,7 +132,11 @@ function getContentChildren(card: HTMLElement): HTMLElement[] {
   const out: HTMLElement[] = []
   for (let i = 0; i < card.children.length; i++) {
     const child = card.children[i]
-    if (child instanceof HTMLElement && child.tagName !== 'CANVAS') {
+    if (
+      child instanceof HTMLElement &&
+      child.tagName !== 'CANVAS' &&
+      !child.hasAttribute('data-modal-bg-layer')
+    ) {
       out.push(child)
     }
   }

@@ -1262,6 +1262,72 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   transform: translate3d(0, -2px, 0);
 }
 
+/* Sleek Global Translucent Hairline Scrollbars (eliminates chunky grey/white arrow bars on Linux Chromium) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 5px;
+  height: 4px;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.26);
+  transition: background-color 160ms ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}
+
+html[data-theme-mode='dark'] * {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+html[data-theme-mode='dark'] *::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme-mode='dark'] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.cb-code-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.cb-code-scroll::-webkit-scrollbar {
+  height: 3px;
+}
+
+.cb-code-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cb-code-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.cb-code-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.36);
+}
+
 .cb-scroll {
   scrollbar-width: none;
   -ms-overflow-style: none;
