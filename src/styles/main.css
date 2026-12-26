@@ -799,13 +799,9 @@ html[data-theme-mode='light'] .cb-reel-pill--crystal {
     0 8px 18px -6px rgba(0, 0, 0, 0.4);
 }
 
-/* Timer Analytics Dashboard Heatmap (Cosmic Indigo -> Violet -> Orchid Rose -> Solar Gold) & Consistency Timeline Cells */
+/* Timer Analytics Dashboard Heatmap (Cosmic Indigo -> Violet -> Orchid Rose -> Solar Gold) */
 .cb-heat-lv-0 {
   background-color: rgba(139, 92, 246, 0.11);
-}
-
-.cb-timeline-empty {
-  background-color: rgba(255, 255, 255, 0.055);
 }
 
 .cb-heat-lv-1 {
@@ -830,10 +826,6 @@ html[data-theme-mode='light'] .cb-reel-pill--crystal {
 
 html[data-theme-mode='light'] .cb-heat-lv-0 {
   background-color: rgba(99, 102, 241, 0.085);
-}
-
-html[data-theme-mode='light'] .cb-timeline-empty {
-  background-color: rgba(15, 23, 42, 0.065);
 }
 
 html[data-theme-mode='light'] .cb-heat-lv-1 {

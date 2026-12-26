@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { Activity, Calendar, ChevronDown, ChevronRight, Clock, Film, Gauge, History, Trash2, Trophy, X } from 'lucide-vue-next'
-import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
+import { Activity, Calendar, ChevronDown, ChevronRight, Film, Gauge, History, Trash2, Trophy, X } from 'lucide-vue-next'
+import { MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { computeTimerStats, formatChineseDateHeader, formatSolveDateTime, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
@@ -346,42 +346,6 @@ const heatmapData = computed(() => {
 
   const ticks = [dayKeys[0], dayKeys[7], dayKeys[14], dayKeys[21], dayKeys[HEATMAP_COLS - 1]].map((k) => k.slice(5))
   return { rows, ticks }
-})
-
-// Row 3: Mode Consistency / Health Timeline (28 recent blocks per mode, green/amber/red status bars)
-const TIMELINE_SLOTS = 28
-
-const modeTimelines = computed(() => {
-  return ALL_MODES.map((mode) => {
-    const modeSolves = sourceSolves.value.filter((s) => {
-      if (s.cubeMode !== mode) return false
-      if (rangeCutoffMs.value > 0 && new Date(s.createdAt).getTime() < rangeCutoffMs.value) return false
-      return true
-    })
-    const recent = [...modeSolves.slice(0, TIMELINE_SLOTS)].reverse()
-    const padCount = Math.max(0, TIMELINE_SLOTS - recent.length)
-    const slots: Array<{ key: string; status: 'empty' | 'ok' | '+2' | 'DNF'; title: string }> = []
-    for (let i = 0; i < padCount; i++) {
-      slots.push({ key: `${mode}-e-${i}`, status: 'empty', title: isEn.value ? 'No record' : '暂无记录' })
-    }
-    for (let i = 0; i < recent.length; i++) {
-      const s = recent[i]
-      slots.push({
-        key: `${mode}-s-${s.id ?? i}`,
-        status: s.penalty,
-        title: `${formatTimerMs(s.timeMs, s.penalty)} (${s.penalty.toUpperCase()}) · ${getLocalDateKey(s.createdAt)}`
-      })
-    }
-    const valid = modeSolves.filter((s) => s.penalty !== 'DNF').length
-    const rate = modeSolves.length === 0 ? 100 : Math.round((valid / modeSolves.length) * 100)
-    return {
-      mode,
-      label: isEn.value ? MODE_SHORT_LABELS[mode] : MODE_LABELS[mode],
-      count: modeSolves.length,
-      rate,
-      slots
-    }
-  })
 })
 
 // Helper for crisp SVG Donut ring segments
@@ -848,45 +812,7 @@ const historyScopeLabel = computed(() => {
       @update:metric="heatmapMetric = $event"
     />
 
-    <!-- Row 3: Mode Consistency / Health Timeline -->
-    <section data-testid="stats-timeline-card" class="cb-glass-panel rounded-2xl p-4">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <Clock class="h-4 w-4 text-emerald-400" />
-          <h3 class="text-sm font-semibold" style="color: var(--text-primary)">
-            {{ isEn ? 'Solve Consistency Timeline' : '各阶数有效率时间线' }}
-          </h3>
-        </div>
-        <span class="font-mono text-xs font-medium tabular-nums" style="color: var(--text-secondary)">
-          {{ penaltyCounts.validRate }}% {{ isEn ? 'Valid' : '有效' }}
-        </span>
-      </div>
-
-      <div class="space-y-2.5">
-        <div v-for="tl in modeTimelines" :key="tl.mode" class="grid grid-cols-[76px_minmax(0,1fr)_44px] items-center gap-3">
-          <span class="truncate text-xs font-medium" style="color: var(--text-secondary)">{{ tl.label }}</span>
-          <div class="grid gap-1" :style="{ gridTemplateColumns: `repeat(${TIMELINE_SLOTS}, minmax(0, 1fr))` }">
-            <div
-              v-for="slot in tl.slots"
-              :key="slot.key"
-              :title="slot.title"
-              class="h-4 rounded-[3px] transition-opacity hover:opacity-85"
-              :class="{
-                'cb-timeline-empty': slot.status === 'empty',
-                'bg-emerald-500/80': slot.status === 'ok',
-                'bg-amber-500/85': slot.status === '+2',
-                'bg-rose-500/85': slot.status === 'DNF'
-              }"
-            />
-          </div>
-          <span class="text-right font-mono text-xs font-semibold tabular-nums" style="color: var(--text-secondary)">
-            {{ tl.rate }}%
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Row 4: Dual SVG Donut Distribution Cards -->
+    <!-- Row 3: Dual SVG Donut Distribution Cards -->
     <section class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
       <!-- Left Donut: Speed Bracket Distribution -->
       <div class="cb-glass-panel rounded-2xl p-4">
