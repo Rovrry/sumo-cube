@@ -27,6 +27,7 @@ import {
 import AiAnalysisReportModal from '@/components/ai/AiAnalysisReportModal.vue'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import InteractiveGridBackdrop from '@/components/common/InteractiveGridBackdrop.vue'
 import Cube2DNet from '@/components/smartcube/Cube2DNet.vue'
 import {
   applyMoveToCubies,
@@ -596,6 +597,8 @@ onUnmounted(() => {
             <button
               type="button"
               data-testid="connect-ble-cube-btn"
+              data-fx-spark="boom:accent"
+              data-fx-magnetic="4"
               class="cb-btn-primary h-8 px-3.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5"
               @click="handleConnectBluetoothCube"
             >
@@ -792,14 +795,19 @@ onUnmounted(() => {
 
             <!-- Interactive 3D Canvas Stage (Spacious Hero Focal Point) -->
             <div
-              class="relative touch-none bg-[var(--bg-canvas)] select-none"
+              class="relative overflow-hidden touch-none bg-[var(--bg-canvas)] select-none"
               :class="isNarrowPhone ? 'h-[240px]' : 'h-[340px] sm:h-[425px] lg:h-[465px]'"
               style="touch-action: none; overscroll-behavior: contain"
             >
+              <InteractiveGridBackdrop
+                variant="compass"
+                :active="smartStore.connectionStatus === 'scanning' || smartStore.connectionStatus === 'connecting' || smartStore.isConnected"
+                :disabled="!settingStore.microFxEnabled"
+              />
               <canvas
                 ref="canvasRef"
                 data-testid="smartcube-3d-canvas"
-                class="w-full h-full block touch-none cursor-grab active:cursor-grabbing"
+                class="relative z-10 w-full h-full block touch-none cursor-grab active:cursor-grabbing"
                 style="touch-action: none"
                 @pointerdown="handlePointerDown"
                 @pointermove="handlePointerMove"
@@ -1086,6 +1094,8 @@ onUnmounted(() => {
               <button
                 type="button"
                 data-testid="run-ai-analysis-btn"
+                data-fx-spark="boom:accent"
+                data-fx-magnetic="4"
                 class="mt-0.5 w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
                 @click="smartStore.aiAnalyzing ? (smartStore.aiModalOpen = true) : handleRunAiAnalysis(false)"
               >

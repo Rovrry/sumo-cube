@@ -532,6 +532,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           role="radio"
           :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-card"
+          data-fx-glow=""
           class="cb-surface cb-card-interactive group relative cursor-pointer select-none rounded-2xl border"
           :class="isPhoneCompactGrid ? 'p-2.5' : isNarrowPhone ? 'p-3' : cardStylePreset.pad"
           :data-selected="
@@ -664,6 +665,7 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
           role="radio"
           :aria-checked="!multiSelect && library.selectedStateId === st.id"
           data-testid="state-list-row"
+          data-fx-glow=""
           class="cb-surface cb-card-interactive relative flex cursor-pointer select-none items-center gap-3.5 rounded-2xl border px-3.5 py-3 transition-all"
           :data-selected="
             (multiSelect && selectedIds.includes(st.id!)) || (!multiSelect && library.selectedStateId === st.id)

@@ -577,6 +577,9 @@ const historyScopeLabel = computed(() => {
       <button
         type="button"
         data-testid="timer-history-open-btn"
+        data-fx-spark="accent"
+        data-fx-magnetic="3.5"
+        data-fx-glow=""
         class="cb-glass-panel cb-glass-panel-interactive flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2 text-left transition-transform active:scale-[0.985] sm:w-auto sm:min-w-[228px]"
         @click="ui.openTimerHistory()"
       >
@@ -631,7 +634,7 @@ const historyScopeLabel = computed(() => {
 
     <section v-else class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
       <!-- KPI 1: Total Solves -->
-      <div class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
+      <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
         <div class="flex items-start justify-between gap-2">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-muted)">
@@ -672,7 +675,7 @@ const historyScopeLabel = computed(() => {
       </div>
 
       <!-- KPI 2: Best Single & Ao5 -->
-      <div class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
+      <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
         <div class="flex items-start justify-between gap-2">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-muted)">
@@ -708,7 +711,7 @@ const historyScopeLabel = computed(() => {
       </div>
 
       <!-- KPI 3: Global Mean & Consistency -->
-      <div class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
+      <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive flex flex-col justify-between rounded-2xl p-4">
         <div class="flex items-start justify-between gap-2">
           <div>
             <div class="text-xs font-medium" style="color: var(--text-muted)">

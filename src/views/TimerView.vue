@@ -903,6 +903,8 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 data-testid="timer-new-scramble-btn"
+                data-fx-spark="accent"
+                data-fx-magnetic="3.5"
                 class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
                 @click="refreshScramble"
               >
@@ -1055,6 +1057,7 @@ onBeforeUnmount(() => {
                 role="radio"
                 :aria-checked="latestSolve.penalty === '+2'"
                 data-testid="timer-penalty-plus2"
+                data-fx-spark="amber"
                 class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
                 :style="latestSolve.penalty === '+2' ? { color: '#D97706', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="setSolvePenalty(latestSolve, latestSolve.penalty === '+2' ? 'ok' : '+2')"
@@ -1072,6 +1075,7 @@ onBeforeUnmount(() => {
                 role="radio"
                 :aria-checked="latestSolve.penalty === 'DNF'"
                 data-testid="timer-penalty-dnf"
+                data-fx-spark="rose"
                 class="relative cursor-pointer select-none rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors"
                 :style="latestSolve.penalty === 'DNF' ? { color: '#DC2626', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="setSolvePenalty(latestSolve, latestSolve.penalty === 'DNF' ? 'ok' : 'DNF')"
@@ -1170,7 +1174,7 @@ onBeforeUnmount(() => {
       <aside v-if="activeTimerTab === 'timer'" class="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:gap-4">
         <!-- 2x2 Liquid Glass Stats Grid (with Odometer Rolling Digits) -->
         <section class="grid grid-cols-2 gap-2.5">
-          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
+          <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="flex items-center gap-1 text-[11px]" style="color: var(--text-muted)">
               <Trophy class="h-3.5 w-3.5 text-amber-500" />{{ t('timer.best') }}
             </div>
@@ -1178,19 +1182,19 @@ onBeforeUnmount(() => {
               <OdometerNumber :value="formatTimerMs(stats.best)" />
             </div>
           </div>
-          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
+          <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.mean') }} ({{ stats.count }})</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               <OdometerNumber :value="formatTimerMs(stats.mean)" />
             </div>
           </div>
-          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
+          <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao5') }} {{ formatTimerMs(stats.bestAo5) }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--accent)">
               <OdometerNumber :value="formatTimerMs(stats.ao5)" />
             </div>
           </div>
-          <div class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
+          <div data-fx-glow="" class="cb-glass-panel cb-glass-panel-interactive rounded-xl p-3.5">
             <div class="text-[11px]" style="color: var(--text-muted)">{{ t('timer.ao12') }}</div>
             <div class="mt-1 font-mono text-xl font-bold tabular-nums" style="color: var(--text-primary)">
               <OdometerNumber :value="formatTimerMs(stats.ao12)" />
