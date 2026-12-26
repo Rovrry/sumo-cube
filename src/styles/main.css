@@ -1096,30 +1096,30 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
 }
 
 /* Staggered Content Materialization: Shell unfurls first (0-145ms), content glides in smoothly; on close content vanishes first (0-100ms) leaving a clean blank pill contracting */
-.cb-modal-enter-active > div > :not(canvas),
-.cb-about-modal-enter-active > div > :not(canvas) {
+.cb-modal-enter-active > div > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-enter-active > div > :not(canvas):not([data-modal-bg-layer]) {
   will-change: transform, opacity;
   transition:
     opacity 240ms ease-out 145ms,
     transform 330ms cubic-bezier(0.2, 1, 0.34, 1) 135ms;
 }
 
-.cb-modal-leave-active > div > :not(canvas),
-.cb-about-modal-leave-active > div > :not(canvas) {
+.cb-modal-leave-active > div > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-leave-active > div > :not(canvas):not([data-modal-bg-layer]) {
   will-change: transform, opacity;
   transition:
     opacity 95ms ease-out,
     transform 105ms ease-out;
 }
 
-.cb-modal-enter-from > div > :not(canvas),
-.cb-about-modal-enter-from > div > :not(canvas) {
+.cb-modal-enter-from > div > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-enter-from > div > :not(canvas):not([data-modal-bg-layer]) {
   opacity: 0;
   transform: translate3d(0, 10px, 0) scale(0.975);
 }
 
-.cb-modal-leave-to > div > :not(canvas),
-.cb-about-modal-leave-to > div > :not(canvas) {
+.cb-modal-leave-to > div > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-leave-to > div > :not(canvas):not([data-modal-bg-layer]) {
   opacity: 0;
   transform: scale(0.975);
 }
@@ -1215,10 +1215,10 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   .cb-modal-leave-active > div,
   .cb-about-modal-enter-active > div,
   .cb-about-modal-leave-active > div,
-  .cb-modal-enter-active > div > :not(canvas),
-  .cb-modal-leave-active > div > :not(canvas),
-  .cb-about-modal-enter-active > div > :not(canvas),
-  .cb-about-modal-leave-active > div > :not(canvas),
+  .cb-modal-enter-active > div > :not(canvas):not([data-modal-bg-layer]),
+  .cb-modal-leave-active > div > :not(canvas):not([data-modal-bg-layer]),
+  .cb-about-modal-enter-active > div > :not(canvas):not([data-modal-bg-layer]),
+  .cb-about-modal-leave-active > div > :not(canvas):not([data-modal-bg-layer]),
   .cb-popover-enter-active,
   .cb-popover-leave-active,
   .cb-popover-enter-active > *,

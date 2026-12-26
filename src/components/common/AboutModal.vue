@@ -142,6 +142,7 @@ onBeforeUnmount(() => {
           <!-- Subtle Soft Vertical Readability Veil (Contours Shine Through the Entire Modal) -->
           <div
             aria-hidden="true"
+            data-modal-bg-layer="true"
             class="pointer-events-none absolute inset-0 z-[1]"
             style="background: linear-gradient(180deg, rgba(10, 9, 16, 0.04) 0%, rgba(10, 9, 16, 0.22) 34%, rgba(10, 9, 16, 0.38) 100%)"
           />
@@ -149,6 +150,7 @@ onBeforeUnmount(() => {
           <!-- Subtle Top-Edge Specular Rim Highlight -->
           <div
             aria-hidden="true"
+            data-modal-bg-layer="true"
             class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-px"
             style="background: linear-gradient(90deg, transparent 8%, rgba(255, 255, 255, 0.26) 50%, transparent 92%)"
           />
@@ -173,7 +175,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-col items-center text-center">
               <div
                 class="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border shadow-xl"
-                style="background: rgba(255, 255, 255, 0.94); border-color: rgba(255, 255, 255, 0.34); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(255, 255, 255, 0.06)"
+                style="background: #10131c; border-color: rgba(255, 255, 255, 0.26); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(255, 255, 255, 0.06)"
               >
                 <img :src="appIconUrl" :alt="info.appName" class="h-full w-full object-cover" />
               </div>
@@ -203,6 +205,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .cb-about-modal-card {
+  isolation: isolate;
+  transform: translateZ(0);
   background: #0c0b10;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:

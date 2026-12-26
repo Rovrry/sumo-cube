@@ -219,7 +219,9 @@ function compileShader(ctx: WebGLRenderingContext, type: number, src: string): W
 
 function initWebGL(canvas: HTMLCanvasElement): boolean {
   const opts: WebGLContextAttributes = {
-    alpha: false,
+    alpha: true,
+    premultipliedAlpha: true,
+    preserveDrawingBuffer: true,
     antialias: false,
     depth: false,
     powerPreference: 'low-power'
@@ -228,6 +230,9 @@ function initWebGL(canvas: HTMLCanvasElement): boolean {
   const isGl2 = Boolean(gl2)
   const ctx: WebGLRenderingContext | null = gl2 ?? (canvas.getContext('webgl', opts) as WebGLRenderingContext | null)
   if (!ctx) return false
+
+  ctx.clearColor(0.047, 0.043, 0.063, 1.0)
+  ctx.clear(ctx.COLOR_BUFFER_BIT)
 
   const vs = compileShader(ctx, ctx.VERTEX_SHADER, isGl2 ? VERT_300 : VERT_100)
   const fs = compileShader(ctx, ctx.FRAGMENT_SHADER, isGl2 ? FRAG_300 : FRAG_100)
@@ -405,6 +410,6 @@ onBeforeUnmount(() => {
     data-testid="topo-contour-canvas"
     aria-hidden="true"
     class="pointer-events-none absolute inset-0 h-full w-full"
-    style="background: #0c0b10"
+    style="background: #0c0b10; transform: translateZ(0)"
   />
 </template>

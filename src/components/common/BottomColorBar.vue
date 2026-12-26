@@ -184,7 +184,9 @@ onBeforeUnmount(() => {
             :style="{
               '--cb-sheen-x': `${sheenX}%`,
               '--cb-sheen-y': `${sheenY}%`,
-              background: 'transparent',
+              isolation: 'isolate',
+              transform: 'translateZ(0)',
+              background: isDark ? '#12151f' : '#f4f7fc',
               borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
             }"
             @pointerdown.capture="handleModalPointerDown"
@@ -205,6 +207,7 @@ onBeforeUnmount(() => {
             <!-- Layer 1: Translucent Crystal Veil -->
             <div
               aria-hidden="true"
+              data-modal-bg-layer="true"
               class="pointer-events-none absolute inset-0 z-[1]"
               :style="{
                 background: isDark
@@ -216,6 +219,7 @@ onBeforeUnmount(() => {
             <!-- Layer 2: Specular Edge Bevel & Pointer-Tracking Sheen -->
             <div
               aria-hidden="true"
+              data-modal-bg-layer="true"
               class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]"
               :style="{
                 background: isDark

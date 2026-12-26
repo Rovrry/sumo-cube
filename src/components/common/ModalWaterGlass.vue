@@ -513,13 +513,18 @@ function initWebGL(): boolean {
   const canvas = canvasRef.value
   if (!canvas) return false
   const context = canvas.getContext('webgl2', {
-    alpha: false,
+    alpha: true,
+    premultipliedAlpha: true,
+    preserveDrawingBuffer: true,
     antialias: false,
     depth: false,
     stencil: false,
     powerPreference: 'high-performance'
   })
   if (!context) return false
+
+  context.clearColor(0, 0, 0, 0)
+  context.clear(context.COLOR_BUFFER_BIT)
 
   const vs = compileShader(context, context.VERTEX_SHADER, VERT_SRC)
   const fs = compileShader(context, context.FRAGMENT_SHADER, FRAG_SRC)
@@ -716,5 +721,6 @@ defineExpose({ handleTrail, resetTrail, triggerRipple })
     aria-hidden="true"
     data-testid="modal-water-glass-canvas"
     class="pointer-events-none absolute inset-0 z-0 h-full w-full"
+    style="transform: translateZ(0)"
   />
 </template>
