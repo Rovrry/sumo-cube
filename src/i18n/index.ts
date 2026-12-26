@@ -79,13 +79,13 @@ const MESSAGES = {
     'timer.replayExport': '回放 / 导出视频',
 
     // Smart Cube
-    'smart.title': 'CubeBridge 智能魔方',
+    'smart.title': '智能魔方',
     'smart.connectBle': '连接蓝牙魔方',
     'smart.macKey': 'MAC 密钥',
     'smart.virtualCube': '虚拟魔方',
     'smart.guide': '连接教程',
     'smart.disconnect': '断开',
-    'smart.disconnected': '未连接硬件',
+    'smart.disconnected': '未连接魔方',
     'smart.scanning': '正在扫描蓝牙智能魔方...',
     'smart.connecting': '正在建立 GATT 连接...',
     'smart.stageTitle': '实时魔方体态（3D + 陀螺仪）',
@@ -194,7 +194,7 @@ const MESSAGES = {
     'timer.replayExport': 'Replay / Export Video',
 
     // Smart Cube
-    'smart.title': 'CubeBridge Smart Cube',
+    'smart.title': 'Smart Cube',
     'smart.connectBle': 'Connect BLE Cube',
     'smart.macKey': 'MAC Key',
     'smart.virtualCube': 'Virtual Cube',

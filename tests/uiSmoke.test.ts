@@ -303,7 +303,7 @@ describe('UI component smoke tests', () => {
     const smartWrapper = mount(SmartCubeView, {
       global: { plugins: [pinia, smartRouter], stubs: { teleport: true } }
     })
-    expect(smartWrapper.text()).toContain('CubeBridge 智能魔方')
+    expect(smartWrapper.text()).toContain('智能魔方')
     expect(smartWrapper.text()).toContain('GAN Gen2')
     expect(smartWrapper.text()).toContain('魔域 MHC')
     expect(smartWrapper.text()).toContain('奇艺 QYSC')

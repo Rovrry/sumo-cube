@@ -769,7 +769,7 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-slider-card {
+:global(html[data-theme-mode='light'] .cb-lg-slider-card) {
   background: linear-gradient(
     158deg,
     rgba(255, 255, 255, 0.72) 0%,
@@ -784,7 +784,7 @@ onBeforeUnmount(() => {
     0 10px 24px -14px rgba(15, 23, 42, 0.18);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-slider-card.is-card-active {
+:global(html[data-theme-mode='light'] .cb-lg-slider-card.is-card-active) {
   border-color: color-mix(in srgb, var(--accent) 48%, rgba(15, 23, 42, 0.14));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
@@ -825,7 +825,7 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-slider-groove {
+:global(html[data-theme-mode='light'] .cb-lg-slider-groove) {
   background: rgba(15, 23, 42, 0.14);
   box-shadow: inset 0 1px 1.5px rgba(15, 23, 42, 0.08);
 }
@@ -851,13 +851,13 @@ onBeforeUnmount(() => {
     0 0 0 1px rgba(255, 255, 255, 0.42);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-slider-thumb {
+:global(html[data-theme-mode='light'] .cb-lg-slider-thumb) {
   box-shadow:
     0 2px 7px rgba(15, 23, 42, 0.16),
     0 0 0 0.5px rgba(15, 23, 42, 0.07);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-slider-thumb.is-glass-active {
+:global(html[data-theme-mode='light'] .cb-lg-slider-thumb.is-glass-active) {
   box-shadow:
     0 12px 24px -6px rgba(15, 23, 42, 0.22),
     0 3px 8px -2px rgba(15, 23, 42, 0.1),
@@ -885,7 +885,7 @@ onBeforeUnmount(() => {
     inset -1.5px 0 3px rgba(255, 255, 255, 0.24);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-thumb-glass {
+:global(html[data-theme-mode='light'] .cb-lg-thumb-glass) {
   background: radial-gradient(
     130% 110% at 50% 15%,
     rgba(255, 255, 255, 0.96) 0%,
@@ -903,7 +903,7 @@ onBeforeUnmount(() => {
   fill: rgba(148, 163, 184, 0.3);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-inner-gray {
+:global(html[data-theme-mode='light'] .cb-lg-inner-gray) {
   fill: rgba(15, 23, 42, 0.15);
 }
 
@@ -911,7 +911,7 @@ onBeforeUnmount(() => {
   fill: rgba(148, 163, 184, 0.45);
 }
 
-:global(html[data-theme-mode='light']) .cb-lg-inner-right-meniscus {
+:global(html[data-theme-mode='light'] .cb-lg-inner-right-meniscus) {
   fill: rgba(15, 23, 42, 0.16);
 }
 </style>

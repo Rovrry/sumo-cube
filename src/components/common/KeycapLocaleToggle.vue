@@ -206,31 +206,31 @@ onBeforeUnmount(() => {
 }
 
 .cb-kt--sm {
-  --kt-w: 46px;
-  --kt-h: 24px;
-  --kt-pad: 2px;
-  --kt-cap-w: 21px;
-  --kt-cap-h: 20px;
+  --kt-w: 48px;
+  --kt-h: 26px;
+  --kt-pad: 2.5px;
+  --kt-cap-w: 22px;
+  --kt-cap-h: 21px;
   --kt-travel: 21px;
   --kt-jump: -10px;
-  --kt-font: 9.5px;
-  --kt-radius: 9px;
-  --kt-cap-radius: 7px;
+  --kt-font: 10px;
+  --kt-radius: 10px;
+  --kt-cap-radius: 7.5px;
   width: var(--kt-w);
   height: var(--kt-h);
 }
 
 .cb-kt--md {
-  --kt-w: 56px;
-  --kt-h: 28px;
+  --kt-w: 58px;
+  --kt-h: 30px;
   --kt-pad: 2.5px;
-  --kt-cap-w: 26px;
-  --kt-cap-h: 23px;
-  --kt-travel: 25px;
+  --kt-cap-w: 27px;
+  --kt-cap-h: 25px;
+  --kt-travel: 26px;
   --kt-jump: -13px;
-  --kt-font: 10.5px;
-  --kt-radius: 11px;
-  --kt-cap-radius: 8.5px;
+  --kt-font: 11px;
+  --kt-radius: 12px;
+  --kt-cap-radius: 9px;
   width: var(--kt-w);
   height: var(--kt-h);
 }
@@ -250,25 +250,26 @@ onBeforeUnmount(() => {
   height: var(--kt-h);
 }
 
-/* Soft-Molded Pill Track Base (Dark default + Light alabaster sculptural pill) */
+/* Soft-Molded Pill Track Base (Dark obsidian well + Light alabaster ceramic pill) */
 .cb-keycap-track {
   border-radius: var(--kt-radius);
   overflow: visible;
-  background: linear-gradient(180deg, #272b34 0%, #1d2028 74%, #14171e 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, #1f232d 0%, #161922 72%, #10121a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.14),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.48),
-    0 5px 12px -4px rgba(0, 0, 0, 0.52);
+    inset 0 1.5px 2.5px rgba(0, 0, 0, 0.52),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.08),
+    0 4px 12px -4px rgba(0, 0, 0, 0.56);
+  transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
-:global(html[data-theme-mode='light']) .cb-keycap-track {
-  background: linear-gradient(180deg, #fbfbfc 0%, #eef0f4 72%, #dcdfe6 100%);
-  border: 1px solid rgba(15, 23, 42, 0.1);
+:global(html[data-theme-mode='light'] .cb-keycap-toggle .cb-keycap-track) {
+  background: linear-gradient(180deg, #f3f5f9 0%, #e7ebf2 70%, #d8dee9 100%);
+  border: 1px solid rgba(15, 23, 42, 0.12);
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.96),
-    inset 0 -3px 5px rgba(15, 23, 42, 0.12),
-    0 6px 14px -4px rgba(15, 23, 42, 0.22);
+    inset 0 2px 3px rgba(15, 23, 42, 0.09),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.94),
+    0 4px 12px -4px rgba(15, 23, 42, 0.18);
 }
 
 .cb-keycap-slot-label {
@@ -277,12 +278,12 @@ onBeforeUnmount(() => {
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
-  color: rgba(226, 232, 240, 0.72);
-  transition: opacity 160ms ease;
+  color: rgba(226, 232, 240, 0.68);
+  transition: color 200ms ease, opacity 160ms ease;
 }
 
-:global(html[data-theme-mode='light']) .cb-keycap-slot-label {
-  color: #262930;
+:global(html[data-theme-mode='light'] .cb-keycap-toggle .cb-keycap-slot-label) {
+  color: #475569;
 }
 
 /* 3D Perspective Stage holding the leaping Keycap */
@@ -360,25 +361,26 @@ onBeforeUnmount(() => {
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
-  /* Dark mode: Ceramic ivory sculptural keycap with dark ink */
-  color: #181b22;
-  background: linear-gradient(175deg, #f8fafc 0%, #e5e9f0 64%, #cfd5e0 100%);
-  border: 1px solid rgba(255, 255, 255, 0.82);
+  /* Dark mode: Ceramic ivory sculptural keycap with crisp obsidian ink */
+  color: #14171f;
+  background: linear-gradient(175deg, #ffffff 0%, #eef2f7 62%, #d7dfec 100%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96),
-    inset 0 -3px 3px rgba(15, 23, 42, 0.22),
-    0 3px 8px -2px rgba(0, 0, 0, 0.45);
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
+    inset 0 -2.5px 3px rgba(15, 23, 42, 0.2),
+    0 3px 8px -2px rgba(0, 0, 0, 0.48);
+  transition: background 220ms ease, color 200ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
-:global(html[data-theme-mode='light']) .cb-keycap-face {
-  /* Light mode: Iconic matte charcoal keycap with crisp white glyph (exact video match!) */
+:global(html[data-theme-mode='light'] .cb-keycap-toggle .cb-keycap-face) {
+  /* Light mode: Iconic matte charcoal 3D keycap with luminous white glyph */
   color: #ffffff;
-  background: linear-gradient(175deg, #3c4049 0%, #262930 62%, #191b20 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(175deg, #3f4552 0%, #262a34 62%, #171a21 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.24),
-    inset 0 -3px 4px rgba(0, 0, 0, 0.55),
-    0 4px 10px -2px rgba(15, 23, 42, 0.42);
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.26),
+    inset 0 -2.5px 4px rgba(0, 0, 0, 0.58),
+    0 4px 10px -2px rgba(15, 23, 42, 0.36);
 }
 
 .cb-keycap-face--front {

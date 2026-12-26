@@ -594,7 +594,7 @@ onBeforeUnmount(() => {
     0 24px 56px -14px rgba(0, 0, 0, 0.72);
 }
 
-:global(html[data-theme-mode='light']) .cb-neu-cal {
+:global(html[data-theme-mode='light'] .cb-neu-cal) {
   --neu-bg: linear-gradient(155deg, #f5f7fa 0%, #eaedf2 100%);
   --neu-ink: #222731;
   --neu-muted: #98a1b0;

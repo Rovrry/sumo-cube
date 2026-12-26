@@ -851,7 +851,7 @@ onBeforeUnmount(() => {
   stroke: rgba(245, 244, 255, 0.95);
 }
 
-:global(html:not(.dark)) .cb-anime-hue-stage {
+:global(html:not(.dark) .cb-anime-hue-stage) {
   background: radial-gradient(ellipse 92% 84% at 50% 42%, #2e2948 0%, #231f3a 62%, #1b182e 100%);
 }
 </style>
