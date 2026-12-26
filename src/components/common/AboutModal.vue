@@ -210,31 +210,4 @@ onBeforeUnmount(() => {
     0 10px 28px -8px rgba(0, 0, 0, 0.52),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-
-.cb-about-modal-enter-active,
-.cb-about-modal-leave-active {
-  transition: opacity 230ms ease;
-}
-
-.cb-about-modal-enter-active .cb-about-modal-card,
-.cb-about-modal-leave-active .cb-about-modal-card {
-  transition:
-    transform 360ms cubic-bezier(0.22, 1.12, 0.36, 1),
-    opacity 220ms ease;
-}
-
-.cb-about-modal-enter-from,
-.cb-about-modal-leave-to {
-  opacity: 0;
-}
-
-.cb-about-modal-enter-from .cb-about-modal-card {
-  opacity: 0;
-  transform: translate3d(0, 24px, 0) scale(0.9);
-}
-
-.cb-about-modal-leave-to .cb-about-modal-card {
-  opacity: 0;
-  transform: translate3d(0, 12px, 0) scale(0.95);
-}
 </style>

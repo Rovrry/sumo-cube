@@ -1033,38 +1033,215 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   background-color: var(--accent);
 }
 
-/* Crisp GPU-Accelerated Vue Transitions */
-.cb-modal-enter-active {
-  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+/* Crisp GPU-Accelerated Vue Transitions — Unified Pill-to-Card Organic Morph for ALL Secondary Modals */
+.cb-modal-enter-active,
+.cb-about-modal-enter-active {
+  transition: opacity 380ms cubic-bezier(0.12, 0.92, 0.24, 1);
 }
 
-.cb-modal-leave-active {
-  transition: opacity 110ms ease-in;
-}
-
-.cb-modal-enter-active > div {
-  will-change: transform, opacity;
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
-}
-
-.cb-modal-leave-active > div {
-  will-change: transform, opacity;
-  transition: transform 110ms ease-in, opacity 100ms ease-in;
+.cb-modal-leave-active,
+.cb-about-modal-leave-active {
+  transition: opacity 230ms ease-in 80ms;
 }
 
 .cb-modal-enter-from,
-.cb-modal-leave-to {
+.cb-modal-leave-to,
+.cb-about-modal-enter-from,
+.cb-about-modal-leave-to {
   opacity: 0;
 }
 
-.cb-modal-enter-from > div {
-  transform: translate3d(0, 8px, 0) scale(0.965);
+.cb-modal-enter-active > div,
+.cb-about-modal-enter-active > div {
+  will-change: transform, opacity, border-radius;
+  overflow: hidden;
+  animation: cb-pill-modal-in 380ms cubic-bezier(0.22, 1.08, 0.36, 1) both;
+}
+
+.cb-modal-leave-active > div,
+.cb-about-modal-leave-active > div {
+  will-change: transform, opacity, border-radius;
+  overflow: hidden;
+  animation: cb-pill-modal-out 310ms cubic-bezier(0.42, 0, 0.22, 1) both;
+}
+
+/* Staggered Content Materialization: Shell expands first, content reveals smoothly; on close content vanishes first leaving a clean contracting pill */
+.cb-modal-enter-active > div > :not(canvas),
+.cb-about-modal-enter-active > div > :not(canvas) {
+  animation: cb-pill-content-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cb-modal-leave-active > div > :not(canvas),
+.cb-about-modal-leave-active > div > :not(canvas) {
+  animation: cb-pill-content-out 110ms ease-in both;
+}
+
+@keyframes cb-pill-modal-in {
+  0% {
+    opacity: 0;
+    border-radius: 999px;
+    transform: translate3d(var(--cb-modal-dx, 0px), var(--cb-modal-dy, 0px), 0) scale(0.24, 0.24);
+  }
+  22% {
+    opacity: 1;
+    border-radius: 56px;
+    transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.44), calc(var(--cb-modal-dy, 0px) * 0.44), 0) scale(0.56, 0.46);
+  }
+  74% {
+    opacity: 1;
+    border-radius: 24px;
+    transform: translate3d(0, 0, 0) scale(1.022, 1.016);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes cb-pill-modal-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  26% {
+    opacity: 1;
+    border-radius: 34px;
+    transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.14), calc(var(--cb-modal-dy, 0px) * 0.14), 0) scale(0.92, 0.86);
+  }
+  74% {
+    opacity: 0.92;
+    border-radius: 84px;
+    transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.72), calc(var(--cb-modal-dy, 0px) * 0.72), 0) scale(0.36, 0.34);
+  }
+  100% {
+    opacity: 0;
+    border-radius: 999px;
+    transform: translate3d(var(--cb-modal-dx, 0px), var(--cb-modal-dy, 0px), 0) scale(0.18, 0.18);
+  }
+}
+
+@keyframes cb-pill-content-in {
+  0%,
+  42% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cb-pill-content-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+/* Floating Popover Pill-to-Card Morph (Pet Popover) */
+.cb-popover-enter-active {
+  will-change: transform, opacity, border-radius;
+  overflow: hidden;
+  transform-origin: bottom center;
+  animation: cb-popover-in 340ms cubic-bezier(0.22, 1.1, 0.36, 1) both;
+}
+
+.cb-popover-leave-active {
+  will-change: transform, opacity, border-radius;
+  overflow: hidden;
+  transform-origin: bottom center;
+  animation: cb-popover-out 260ms cubic-bezier(0.42, 0, 0.22, 1) both;
+}
+
+.cb-popover-enter-active > * {
+  animation: cb-pill-content-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cb-popover-leave-active > * {
+  animation: cb-pill-content-out 95ms ease-in both;
+}
+
+@keyframes cb-popover-in {
+  0% {
+    opacity: 0;
+    border-radius: 999px;
+    transform: translate3d(0, 12px, 0) scale(0.26, 0.26);
+  }
+  28% {
+    opacity: 1;
+    border-radius: 44px;
+    transform: translate3d(0, 4px, 0) scale(0.62, 0.52);
+  }
+  76% {
+    opacity: 1;
+    border-radius: 18px;
+    transform: translate3d(0, 0, 0) scale(1.024, 1.018);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes cb-popover-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  30% {
+    opacity: 1;
+    border-radius: 28px;
+    transform: translate3d(0, 3px, 0) scale(0.9, 0.84);
+  }
+  100% {
+    opacity: 0;
+    border-radius: 999px;
+    transform: translate3d(0, 12px, 0) scale(0.22, 0.22);
+  }
+}
+
+/* Mobile Slide-Over Sidebar Drawer Transition */
+.cb-drawer-enter-active,
+.cb-drawer-leave-active {
+  transition: opacity 220ms ease;
+}
+
+.cb-drawer-enter-active > div,
+.cb-drawer-leave-active > div {
+  will-change: transform;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cb-drawer-enter-from,
+.cb-drawer-leave-to {
   opacity: 0;
 }
 
-.cb-modal-leave-to > div {
-  transform: translate3d(0, 4px, 0) scale(0.985);
-  opacity: 0;
+.cb-drawer-enter-from > div,
+.cb-drawer-leave-to > div {
+  transform: translate3d(-100%, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cb-modal-enter-active > div,
+  .cb-modal-leave-active > div,
+  .cb-about-modal-enter-active > div,
+  .cb-about-modal-leave-active > div,
+  .cb-modal-enter-active > div > :not(canvas),
+  .cb-modal-leave-active > div > :not(canvas),
+  .cb-about-modal-enter-active > div > :not(canvas),
+  .cb-about-modal-leave-active > div > :not(canvas),
+  .cb-popover-enter-active,
+  .cb-popover-leave-active,
+  .cb-popover-enter-active > *,
+  .cb-popover-leave-active > * {
+    animation: none !important;
+  }
 }
 
 .cb-toast-enter-active {

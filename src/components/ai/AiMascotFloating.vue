@@ -773,7 +773,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Speech Bubble, Size Control & 14-Mood Expression Theater Popover -->
-    <Transition name="cb-modal">
+    <Transition name="cb-popover">
       <div
         v-if="mascot.bubbleText || mascot.menuOpen"
         data-testid="mascot-popover"
