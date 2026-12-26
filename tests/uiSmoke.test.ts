@@ -908,7 +908,7 @@ describe('UI component smoke tests', () => {
     try {
       await pad.trigger('pointerdown', { button: 0, pointerId: 1, clientX: 200, clientY: 200 })
       expect(pad.attributes('data-state')).toBe('ready')
-      expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="timer-hold-progress"]').exists()).toBe(false)
       await pad.trigger('pointercancel')
       expect(pad.attributes('data-state')).toBe('idle')
 

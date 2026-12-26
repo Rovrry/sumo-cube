@@ -31,7 +31,6 @@ import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import GlassLens from '@/components/common/GlassLens.vue'
 import OdometerNumber from '@/components/common/OdometerNumber.vue'
-import TimerChargeCapsule from '@/components/timer/TimerChargeCapsule.vue'
 import TimerStatsDashboard from '@/components/timer/TimerStatsDashboard.vue'
 import TimerWaterTankCanvas from '@/components/timer/TimerWaterTankCanvas.vue'
 import { useUiStore } from '@/stores/uiStore'
@@ -863,21 +862,42 @@ onBeforeUnmount(() => {
             {{ displayText }}
           </div>
 
-          <!-- Organic Elastic Press-and-Release Timer Capsule (Synced across Android & Linux Desktop) -->
-          <TimerChargeCapsule
-            :state="timerState"
-            :is-dark="settings.themeMode === 'dark'"
-            :is-en="isEn"
-            :hint-text="
-              isAndroidTouchMode
-                ? isEn
-                  ? 'Hold to ready, release to start'
-                  : '按住准备，松手开始计时'
-                : isEn
-                  ? `Hold ${triggerKeyLabel} / pad, release to start`
-                  : `按住「${triggerKeyLabel}」或此处，松手起表`
-            "
-          />
+          <!-- Minimal Unobstructed Status Hint over Swimming Pool -->
+          <div
+            class="relative z-10 mt-2.5 select-none text-xs font-medium tracking-wide"
+            :style="{
+              color:
+                timerState === 'ready'
+                  ? settings.themeMode === 'dark'
+                    ? '#6EE7B7'
+                    : '#065F46'
+                  : settings.themeMode === 'dark'
+                    ? 'rgba(226, 244, 255, 0.82)'
+                    : 'rgba(10, 25, 41, 0.72)',
+              textShadow:
+                settings.themeMode === 'dark'
+                  ? '0 1px 6px rgba(4, 24, 38, 0.65)'
+                  : '0 1px 6px rgba(255, 255, 255, 0.6)'
+            }"
+          >
+            <template v-if="timerState === 'ready'">
+              {{ isEn ? 'Release to start timing' : '松手立即开始计时' }}
+            </template>
+            <template v-else-if="timerState === 'running'">
+              {{ isEn ? 'Tap anywhere to stop' : '轻触任意位置停表' }}
+            </template>
+            <template v-else>
+              {{
+                isAndroidTouchMode
+                  ? isEn
+                    ? 'Hold to ready, release to start'
+                    : '按住准备，松手开始计时'
+                  : isEn
+                    ? `Hold ${triggerKeyLabel} / pad, release to start`
+                    : `按住「${triggerKeyLabel}」或此处，松手起表`
+              }}
+            </template>
+          </div>
 
           <!-- Latest Solve Quick Penalty Bar (Liquid Glass Segmented Pill) -->
           <div
