@@ -39,58 +39,6 @@ interface WaterDroplet {
   maxLife: number
 }
 
-interface PoolToy {
-  kind: 'lifebuoy' | 'duck' | 'ball'
-  homeX: number
-  homeY: number
-  x: number
-  y: number
-  vx: number
-  vy: number
-  angle: number
-  vAngle: number
-  radiusFrac: number
-}
-
-const toys: PoolToy[] = [
-  {
-    kind: 'lifebuoy',
-    homeX: 0.13,
-    homeY: 0.5,
-    x: 0.13,
-    y: 0.5,
-    vx: 0,
-    vy: 0,
-    angle: -0.25,
-    vAngle: 0,
-    radiusFrac: 0.115
-  },
-  {
-    kind: 'duck',
-    homeX: 0.84,
-    homeY: 0.29,
-    x: 0.84,
-    y: 0.29,
-    vx: 0,
-    vy: 0,
-    angle: -2.4,
-    vAngle: 0,
-    radiusFrac: 0.088
-  },
-  {
-    kind: 'ball',
-    homeX: 0.87,
-    homeY: 0.72,
-    x: 0.87,
-    y: 0.72,
-    vx: 0,
-    vy: 0,
-    angle: 0.45,
-    vAngle: 0,
-    radiusFrac: 0.082
-  }
-]
-
 let droplets: WaterDroplet[] = []
 let rafId = 0
 let lastTs = 0
@@ -299,18 +247,6 @@ function syncCanvasSize(canvas: HTMLCanvasElement) {
   }
 }
 
-function sampleWaveGrad(nx: number, ny: number): { h: number; gx: number; gy: number } {
-  const gxPos = clamp(nx * (GW - 1), 1, GW - 2)
-  const gyPos = clamp(ny * (GH - 1), 1, GH - 2)
-  const ix = Math.floor(gxPos)
-  const iy = Math.floor(gyPos)
-  const idx = iy * GW + ix
-  const h = hCur[idx]
-  const gx = (hCur[idx + 1] - hCur[idx - 1]) * 0.5
-  const gy = (hCur[idx + GW] - hCur[idx - GW]) * 0.5
-  return { h, gx, gy }
-}
-
 function stepWaveSubstep() {
   const damping = props.timerState === 'ready' ? 0.978 : 0.971
   for (let y = 1; y < GH - 1; y++) {
@@ -370,32 +306,6 @@ function stepSimulation(dt: number) {
     stepWaveSubstep()
     waveAccum -= stepDt
     guard++
-  }
-
-  // Update 3 floating pool toys with real wave-gradient buoyancy physics
-  for (const toy of toys) {
-    const { gx, gy } = sampleWaveGrad(toy.x, toy.y)
-    // Wave slope pushes toys away from ripples & gently rotates them
-    const wavePush = 0.24
-    toy.vx += gx * wavePush * dt * 60
-    toy.vy += gy * wavePush * dt * 60
-    toy.vAngle += (gx * 1.4 - gy * 1.1) * dt * 2.4
-
-    // Soft spring restoration back toward cozy resting corner
-    const bobX = Math.sin(simTime * 0.9 + toy.homeX * 12) * 0.008
-    const bobY = Math.cos(simTime * 0.75 + toy.homeY * 14) * 0.012
-    toy.vx += (toy.homeX + bobX - toy.x) * 1.9 * dt
-    toy.vy += (toy.homeY + bobY - toy.y) * 1.9 * dt
-
-    // Water drag
-    const drag = Math.pow(0.88, dt * 60)
-    toy.vx *= drag
-    toy.vy *= drag
-    toy.vAngle *= Math.pow(0.92, dt * 60)
-
-    toy.x = clamp(toy.x + toy.vx * dt, 0.07, 0.93)
-    toy.y = clamp(toy.y + toy.vy * dt, 0.14, 0.86)
-    toy.angle += toy.vAngle * dt + Math.sin(simTime * 0.7 + toy.homeX * 9) * 0.08 * dt
   }
 
   // Update splash water droplets
@@ -523,175 +433,6 @@ function renderRefractedPoolBuffer() {
   waterBufCtx.putImageData(waterImgData, 0, 0)
 }
 
-function drawLifebuoy(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, angle: number, lift: number) {
-  const s = 1 + lift * 0.045
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(s, s)
-
-  // Soft refracted floor shadow
-  ctx.save()
-  ctx.translate(5, 8)
-  ctx.strokeStyle = 'rgba(7, 56, 86, 0.24)'
-  ctx.lineWidth = r * 0.56
-  ctx.beginPath()
-  ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.restore()
-
-  ctx.rotate(angle)
-  const ringR = r * 0.72
-  const tubeW = r * 0.54
-  const segCount = 8
-  for (let i = 0; i < segCount; i++) {
-    const a0 = (i / segCount) * Math.PI * 2
-    const a1 = ((i + 1) / segCount) * Math.PI * 2
-    ctx.beginPath()
-    ctx.strokeStyle = i % 2 === 0 ? '#F2553E' : '#F8FAFC'
-    ctx.lineWidth = tubeW
-    ctx.arc(0, 0, ringR, a0, a1 + 0.02)
-    ctx.stroke()
-  }
-
-  // Subtle 3D shading inner/outer rims + specular sun highlight
-  const outerGrad = ctx.createRadialGradient(-r * 0.22, -r * 0.24, r * 0.2, 0, 0, r * 1.05)
-  outerGrad.addColorStop(0, 'rgba(255,255,255,0.28)')
-  outerGrad.addColorStop(0.65, 'rgba(255,255,255,0)')
-  outerGrad.addColorStop(1, 'rgba(15,23,42,0.24)')
-  ctx.beginPath()
-  ctx.strokeStyle = outerGrad
-  ctx.lineWidth = tubeW
-  ctx.arc(0, 0, ringR, 0, Math.PI * 2)
-  ctx.stroke()
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)'
-  ctx.lineWidth = Math.max(1.2, r * 0.08)
-  ctx.beginPath()
-  ctx.arc(0, 0, ringR + tubeW * 0.14, -Math.PI * 0.85, -Math.PI * 0.28)
-  ctx.stroke()
-
-  ctx.restore()
-}
-
-function drawRubberDuck(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, angle: number, lift: number) {
-  const s = 1 + lift * 0.05
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(s, s)
-
-  // Underwater floor shadow
-  ctx.save()
-  ctx.translate(4, 7)
-  ctx.rotate(angle)
-  ctx.fillStyle = 'rgba(7, 56, 86, 0.24)'
-  ctx.beginPath()
-  ctx.ellipse(0, 0, r * 1.15, r * 0.82, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-
-  ctx.rotate(angle)
-
-  // Orange beak protruding forward (+x)
-  ctx.fillStyle = '#FB8500'
-  ctx.beginPath()
-  ctx.ellipse(r * 1.08, 0, r * 0.42, r * 0.28, 0, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Plump golden rubber body
-  const bodyGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.25, r * 0.1, 0, 0, r * 1.2)
-  bodyGrad.addColorStop(0, '#FFF176')
-  bodyGrad.addColorStop(0.55, '#FFD43B')
-  bodyGrad.addColorStop(1, '#EAB308')
-  ctx.fillStyle = bodyGrad
-  ctx.beginPath()
-  ctx.ellipse(-r * 0.12, 0, r * 1.02, r * 0.78, 0, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Little tucked side wings
-  ctx.fillStyle = 'rgba(234, 179, 8, 0.52)'
-  ctx.beginPath()
-  ctx.ellipse(-r * 0.2, -r * 0.62, r * 0.5, r * 0.2, 0.2, 0, Math.PI * 2)
-  ctx.ellipse(-r * 0.2, r * 0.62, r * 0.5, r * 0.2, -0.2, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Tail tuft
-  ctx.fillStyle = '#FACC15'
-  ctx.beginPath()
-  ctx.moveTo(-r * 0.95, -r * 0.26)
-  ctx.lineTo(-r * 1.28, 0)
-  ctx.lineTo(-r * 0.95, r * 0.26)
-  ctx.closePath()
-  ctx.fill()
-
-  // Round head
-  const headGrad = ctx.createRadialGradient(r * 0.35, -r * 0.15, r * 0.08, r * 0.48, 0, r * 0.62)
-  headGrad.addColorStop(0, '#FFF59D')
-  headGrad.addColorStop(0.6, '#FFD43B')
-  headGrad.addColorStop(1, '#EAB308')
-  ctx.fillStyle = headGrad
-  ctx.beginPath()
-  ctx.arc(r * 0.52, 0, r * 0.56, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Tiny glossy dark eyes
-  ctx.fillStyle = '#1E293B'
-  ctx.beginPath()
-  ctx.arc(r * 0.76, -r * 0.22, Math.max(1.3, r * 0.1), 0, Math.PI * 2)
-  ctx.arc(r * 0.76, r * 0.22, Math.max(1.3, r * 0.1), 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.restore()
-}
-
-function drawBeachBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, angle: number, lift: number) {
-  const s = 1 + lift * 0.045
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(s, s)
-
-  // Underwater shadow
-  ctx.fillStyle = 'rgba(7, 56, 86, 0.25)'
-  ctx.beginPath()
-  ctx.arc(4, 7, r * 0.96, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Clip to ball circle
-  ctx.save()
-  ctx.beginPath()
-  ctx.arc(0, 0, r, 0, Math.PI * 2)
-  ctx.clip()
-
-  ctx.rotate(angle)
-  const colors = ['#3B82F6', '#FFFFFF', '#FACC15', '#FFFFFF', '#EF4444', '#FFFFFF']
-  for (let i = 0; i < 6; i++) {
-    const a0 = (i / 6) * Math.PI * 2
-    const a1 = ((i + 1) / 6) * Math.PI * 2
-    ctx.fillStyle = colors[i]
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.arc(0, 0, r * 1.1, a0, a1)
-    ctx.closePath()
-    ctx.fill()
-  }
-
-  // Center white cap
-  ctx.fillStyle = '#F8FAFC'
-  ctx.beginPath()
-  ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Spherical shading & glossy sun reflection
-  const shade = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.1, 0, 0, r * 1.05)
-  shade.addColorStop(0, 'rgba(255,255,255,0.45)')
-  shade.addColorStop(0.55, 'rgba(255,255,255,0)')
-  shade.addColorStop(1, 'rgba(15,23,42,0.32)')
-  ctx.fillStyle = shade
-  ctx.fillRect(-r, -r, r * 2, r * 2)
-  ctx.restore()
-
-  ctx.restore()
-}
-
 function renderFrame() {
   const canvas = canvasRef.value
   if (!canvas) return
@@ -706,22 +447,6 @@ function renderFrame() {
 
   if (waterBufCanvas) {
     ctx.drawImage(waterBufCanvas, 0, 0, cssW, cssH)
-  }
-
-  // Draw the 3 razor-sharp floating pool toys on top of the refracted water
-  const minDim = Math.min(cssW, cssH)
-  for (const toy of toys) {
-    const px = toy.x * cssW
-    const py = toy.y * cssH
-    const r = clamp(minDim * toy.radiusFrac, 15, 34)
-    const { h } = sampleWaveGrad(toy.x, toy.y)
-    if (toy.kind === 'lifebuoy') {
-      drawLifebuoy(ctx, px, py, r, toy.angle, h)
-    } else if (toy.kind === 'duck') {
-      drawRubberDuck(ctx, px, py, r, toy.angle, h)
-    } else {
-      drawBeachBall(ctx, px, py, r, toy.angle, h)
-    }
   }
 
   // Draw glistening splash water droplets
