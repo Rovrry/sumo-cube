@@ -1124,6 +1124,75 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
   transform: scale(0.975);
 }
 
+/* WebGL-backed modals (TopographicContourCanvas / ModalWaterGlass): avoid Android Skia clip-path mask pass over WebGL textures (prevents white flash on contraction) */
+.cb-modal-enter-active > div[data-topo-about-modal='true'],
+.cb-about-modal-enter-active > div[data-topo-about-modal='true'],
+.cb-modal-enter-active > div[data-water-glass-modal='true'],
+.cb-about-modal-enter-active > div[data-water-glass-modal='true'] {
+  will-change: transform, opacity;
+  clip-path: none !important;
+  transition:
+    transform 360ms cubic-bezier(0.16, 1.08, 0.28, 1),
+    opacity 180ms ease-out;
+}
+
+.cb-modal-leave-active > div[data-topo-about-modal='true'],
+.cb-about-modal-leave-active > div[data-topo-about-modal='true'],
+.cb-modal-leave-active > div[data-water-glass-modal='true'],
+.cb-about-modal-leave-active > div[data-water-glass-modal='true'] {
+  will-change: transform, opacity;
+  clip-path: none !important;
+  transition:
+    transform 240ms cubic-bezier(0.32, 0.02, 0.2, 1),
+    opacity 200ms ease-in;
+}
+
+.cb-modal-enter-from > div[data-topo-about-modal='true'],
+.cb-about-modal-enter-from > div[data-topo-about-modal='true'],
+.cb-modal-enter-from > div[data-water-glass-modal='true'],
+.cb-about-modal-enter-from > div[data-water-glass-modal='true'] {
+  opacity: 0;
+  clip-path: none !important;
+  transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.28), calc(var(--cb-modal-dy, 0px) * 0.28), 0) scale(0.86);
+}
+
+.cb-modal-enter-to > div[data-topo-about-modal='true'],
+.cb-modal-leave-from > div[data-topo-about-modal='true'],
+.cb-about-modal-enter-to > div[data-topo-about-modal='true'],
+.cb-about-modal-leave-from > div[data-topo-about-modal='true'],
+.cb-modal-enter-to > div[data-water-glass-modal='true'],
+.cb-modal-leave-from > div[data-water-glass-modal='true'],
+.cb-about-modal-enter-to > div[data-water-glass-modal='true'],
+.cb-about-modal-leave-from > div[data-water-glass-modal='true'] {
+  opacity: 1;
+  clip-path: none !important;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.cb-modal-leave-to > div[data-topo-about-modal='true'],
+.cb-about-modal-leave-to > div[data-topo-about-modal='true'],
+.cb-modal-leave-to > div[data-water-glass-modal='true'],
+.cb-about-modal-leave-to > div[data-water-glass-modal='true'] {
+  opacity: 0;
+  clip-path: none !important;
+  transform: translate3d(calc(var(--cb-modal-dx, 0px) * 0.24), calc(var(--cb-modal-dy, 0px) * 0.24), 0) scale(0.86);
+}
+
+.cb-modal-leave-active > div[data-topo-about-modal='true'] > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-leave-active > div[data-topo-about-modal='true'] > :not(canvas):not([data-modal-bg-layer]),
+.cb-modal-leave-active > div[data-water-glass-modal='true'] > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-leave-active > div[data-water-glass-modal='true'] > :not(canvas):not([data-modal-bg-layer]) {
+  transition: none;
+}
+
+.cb-modal-leave-to > div[data-topo-about-modal='true'] > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-leave-to > div[data-topo-about-modal='true'] > :not(canvas):not([data-modal-bg-layer]),
+.cb-modal-leave-to > div[data-water-glass-modal='true'] > :not(canvas):not([data-modal-bg-layer]),
+.cb-about-modal-leave-to > div[data-water-glass-modal='true'] > :not(canvas):not([data-modal-bg-layer]) {
+  opacity: 1;
+  transform: none;
+}
+
 /* Floating Popover Pill-to-Card Morph (Pet Popover) */
 .cb-popover-enter-active {
   will-change: transform, clip-path, opacity;
