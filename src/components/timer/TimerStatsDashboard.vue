@@ -5,7 +5,7 @@ import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { computeTimerStats, formatChineseDateHeader, formatSolveDateTime, formatTimerMs, getLocalDateKey } from '@/core/cubeTimer'
 import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
-import GlassDateReel from '@/components/common/GlassDateReel.vue'
+import GlassDateReel, { type DateSolveDaySummary } from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
 import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
 import StardustHeatmapCard, { type HeatmapMatrixCell } from '@/components/timer/StardustHeatmapCard.vue'
@@ -83,10 +83,25 @@ const modeScopedSolves = computed(() =>
   sourceSolves.value.filter((s) => modeFilter.value === 'all' || s.cubeMode === modeFilter.value)
 )
 
+const solveStatsByDate = computed<Record<string, DateSolveDaySummary>>(() => {
+  const map: Record<string, DateSolveDaySummary> = {}
+  for (const s of modeScopedSolves.value) {
+    const key = getLocalDateKey(s.createdAt)
+    const entry = map[key] ?? { count: 0, bestMs: null }
+    entry.count++
+    if (s.penalty !== 'DNF') {
+      const eff = s.timeMs + (s.penalty === '+2' ? 2000 : 0)
+      if (entry.bestMs === null || eff < entry.bestMs) {
+        entry.bestMs = eff
+      }
+    }
+    map[key] = entry
+  }
+  return map
+})
+
 const calendarDateKey = computed(() => getLocalDateKey(calendarDate.value))
-const solvesCountOnCalendarDate = computed(
-  () => modeScopedSolves.value.filter((s) => getLocalDateKey(s.createdAt) === calendarDateKey.value).length
-)
+const solvesCountOnCalendarDate = computed(() => solveStatsByDate.value[calendarDateKey.value]?.count ?? 0)
 
 const dateButtonLabel = computed(() => {
   const target = selectedDateFilter.value === 'all' ? new Date() : calendarDate.value
@@ -627,7 +642,7 @@ const historyScopeLabel = computed(() => {
             :style="{
               color: ui.datePickerOpen || selectedDateFilter !== 'all' ? 'var(--text-primary)' : 'var(--text-secondary)'
             }"
-            :title="isEn ? 'Click to open 3D Liquid Glass Date Reel' : '点击打开 3D 液态玻璃日期滚轮'"
+            :title="isEn ? 'Open Calendar Picker' : '点击打开周/月滑行日历选择日期'"
             @click="ui.datePickerOpen ? ui.closeDatePicker() : ui.openDatePicker()"
           >
             <span
@@ -1000,6 +1015,7 @@ const historyScopeLabel = computed(() => {
             :active-filter="selectedDateFilter"
             :solve-count-on-date="solvesCountOnCalendarDate"
             :total-solves="modeScopedSolves.length"
+            :solve-stats-by-date="solveStatsByDate"
             :glass-enabled="glassEnabled"
             @update:model-value="handleCalendarDateUpdate"
             @select-date-filter="handleCalendarDateFilter"

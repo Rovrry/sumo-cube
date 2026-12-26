@@ -804,32 +804,28 @@ describe('UI component smoke tests', () => {
     expect(statsDateBtn.exists()).toBe(true)
     expect(statsDateBtn.text()).toMatch(/\d{4}年\d{2}月\d{2}日/)
 
-    // Clicking date pill inside Analytics opens the 3-column (Year/Month/Day) 3D Liquid Glass Date Reel modal
+    // Clicking date pill inside Analytics opens the Neumorphic Week/Month Sliding Calendar modal
     await statsDateBtn.trigger('click')
     await flushPromises()
-    const dateReel = document.body.querySelector('[data-testid="glass-date-reel"]')
-    expect(dateReel).not.toBeNull()
-    expect(dateReel?.querySelector('[data-testid="date-reel-col-year"]')).not.toBeNull()
-    expect(dateReel?.querySelector('[data-testid="date-reel-col-month"]')).not.toBeNull()
-    expect(dateReel?.querySelector('[data-testid="date-reel-col-day"]')).not.toBeNull()
-    expect(dateReel?.querySelector('[data-testid="date-reel-col-hour"]')).toBeNull()
+    const cal = document.body.querySelector('[data-testid="glass-date-reel"]')
+    expect(cal).not.toBeNull()
+    expect(cal?.querySelector('[data-testid="calendar-hero-day"]')).not.toBeNull()
+    expect(cal?.querySelectorAll('[data-testid="calendar-day-btn"]').length).toBe(7)
 
-    // Click a neighbor day slot and verify moving mouse afterward with no button pressed does NOT spin the wheel
-    const dayCol = dateReel?.querySelector<HTMLElement>('[data-testid="date-reel-col-day"]')
-    const dayBtns = dayCol?.querySelectorAll<HTMLButtonElement>('button') ?? []
-    expect(dayBtns.length).toBeGreaterThan(0)
-    dayCol?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 200 }))
-    window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientY: 200 }))
-    dayBtns[0]?.click()
+    // Switch Week -> Month view expands the recessed well to full month grid
+    cal?.querySelector<HTMLButtonElement>('[data-testid="calendar-mode-month"]')?.click()
     await flushPromises()
-    const summaryAfterClick = dateReel?.querySelector('[data-testid="date-reel-summary"]')?.textContent ?? ''
-    window.dispatchEvent(new MouseEvent('pointermove', { clientY: 500, buttons: 0 }))
+    const monthDayBtns = cal?.querySelectorAll<HTMLButtonElement>('[data-testid="calendar-day-btn"]') ?? []
+    expect(monthDayBtns.length).toBeGreaterThanOrEqual(28)
+    monthDayBtns[0]?.click()
     await flushPromises()
-    expect(dateReel?.querySelector('[data-testid="date-reel-summary"]')?.textContent ?? '').toBe(summaryAfterClick)
 
-    expect(dateReel?.querySelector('[data-testid="date-reel-preset-today"]')).toBeNull()
-    expect(dateReel?.querySelector('[data-testid="date-reel-preset-yesterday"]')).toBeNull()
-    const confirmBtn = dateReel?.querySelector<HTMLButtonElement>('[data-testid="date-reel-preset-confirm"]')
+    // Switch back Month -> Week view
+    cal?.querySelector<HTMLButtonElement>('[data-testid="calendar-mode-week"]')?.click()
+    await flushPromises()
+    expect(cal?.querySelectorAll('[data-testid="calendar-day-btn"]').length).toBe(7)
+
+    const confirmBtn = cal?.querySelector<HTMLButtonElement>('[data-testid="date-reel-preset-confirm"]')
     expect(confirmBtn).not.toBeNull()
     confirmBtn?.click()
     await flushPromises()
