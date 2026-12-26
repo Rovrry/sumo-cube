@@ -1084,7 +1084,7 @@ html:not([data-glass-style='classic']) [data-glass-host] .cb-card-interactive[da
 .cb-about-modal-enter-to > div,
 .cb-about-modal-leave-from > div {
   opacity: 1;
-  clip-path: inset(0% 0% 0% 0% round 22px);
+  clip-path: inset(0% 0% 0% 0% round var(--cb-modal-end-radius, 22px));
   transform: translate3d(0, 0, 0) scale(1);
 }
 
