@@ -117,11 +117,8 @@ const displayText = computed(() => {
 })
 
 const displayColor = computed(() => {
-  if (timerState.value === 'ready') return settings.themeMode === 'dark' ? '#34D399' : '#065F46'
-  if (timerState.value === 'running') {
-    return settings.themeMode === 'dark' || timerWaterFillRatio.value >= 0.48 ? '#FFFFFF' : '#16131B'
-  }
-  return settings.themeMode === 'dark' || timerWaterFillRatio.value >= 0.52 ? '#FFFFFF' : '#18131A'
+  if (timerState.value === 'ready') return settings.themeMode === 'dark' ? '#34D399' : '#047857'
+  return settings.themeMode === 'dark' ? '#FFFFFF' : '#0A1929'
 })
 
 async function loadSolves() {
@@ -856,11 +853,11 @@ onBeforeUnmount(() => {
               justLaunched && timerState === 'running' ? 'cb-timer-launch-pop' : ''
             ]"
             :style="{
-              color: pbFlashActive && timerState === 'idle' ? '#FEF08A' : displayColor,
+              color: pbFlashActive && timerState === 'idle' ? (settings.themeMode === 'dark' ? '#FEF08A' : '#B45309') : displayColor,
               textShadow:
-                settings.themeMode === 'dark' || timerWaterFillRatio >= 0.48
-                  ? '0 3px 16px rgba(6, 36, 46, 0.45)'
-                  : '0 2px 12px rgba(255, 255, 255, 0.24)'
+                settings.themeMode === 'dark'
+                  ? '0 4px 18px rgba(4, 24, 38, 0.62)'
+                  : '0 2px 14px rgba(255, 255, 255, 0.55)'
             }"
           >
             {{ displayText }}
@@ -889,7 +886,14 @@ onBeforeUnmount(() => {
             @pointerdown.stop
             @pointerup.stop
           >
-            <span class="font-mono text-[11px] tabular-nums" style="color: var(--text-muted)">
+            <span
+              class="rounded-md px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums"
+              :style="
+                settings.themeMode === 'dark'
+                  ? { background: 'rgba(6, 22, 34, 0.48)', color: 'rgba(226, 244, 255, 0.92)' }
+                  : { background: 'rgba(255, 255, 255, 0.62)', color: '#0F172A' }
+              "
+            >
               {{ formatSolveDateTime(latestSolve.createdAt).fullStr }}
             </span>
             <span style="color: var(--border-strong)">·</span>
