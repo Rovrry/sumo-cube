@@ -20,7 +20,6 @@ import {
   type PhaseRating
 } from '@/core/aiSolveAnalyzer'
 import { useI18n } from '@/i18n'
-import { modalMorphHooks } from '@/utils/modalMorph'
 
 const props = defineProps<{
   open: boolean
@@ -115,7 +114,7 @@ async function copyMarkdownReport() {
 
 <template>
   <Teleport to="body">
-    <Transition :css="false" v-bind="modalMorphHooks">
+    <Transition name="cb-modal">
       <div
         v-if="open && report"
         data-testid="ai-report-modal"

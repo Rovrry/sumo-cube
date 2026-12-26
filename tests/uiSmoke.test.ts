@@ -1455,24 +1455,15 @@ describe('UI component smoke tests', () => {
       })
       await flushPromises()
       expect(wsMobileWrapper.find('[data-testid="mobile-library-header"]').exists()).toBe(true)
-      // All 3 pickers (cube mode, algorithm systems, case groups) are collapsed behind compact buttons opening secondary modals
-      expect(wsMobileWrapper.find('[data-testid="mobile-mode-picker-btn"]').exists()).toBe(true)
-      expect(wsMobileWrapper.find('[data-testid="mobile-method-picker-btn"]').exists()).toBe(true)
-      expect(wsMobileWrapper.find('[data-testid="mobile-set-picker-btn"]').exists()).toBe(true)
-      expect(wsMobileWrapper.find('[data-testid="mobile-methods-strip"]').exists()).toBe(false)
+      // Single-row compact header collapses cube mode, algorithm systems, and case groups behind ONE morphing menu pill
+      expect(wsMobileWrapper.find('[data-testid="mobile-library-menu-btn"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-library-menu-modal"]').exists()).toBe(false)
 
-      // Open Cube Mode modal
-      await wsMobileWrapper.find('[data-testid="mobile-mode-picker-btn"]').trigger('click')
+      // Open unified menu popup -> contains cube modes, merged CFOP system, CFOP F2L/OLL/PLL stages, and case groups
+      await wsMobileWrapper.find('[data-testid="mobile-library-menu-btn"]').trigger('click')
       await flushPromises()
-      expect(wsMobileWrapper.find('[data-testid="mobile-mode-modal"]').exists()).toBe(true)
-      await wsMobileWrapper.find('[data-testid="mobile-mode-modal-close"]').trigger('click')
-      await flushPromises()
-      expect(wsMobileWrapper.find('[data-testid="mobile-mode-modal"]').exists()).toBe(false)
-
-      // Open Algorithm Systems modal -> merges F2L, OLL, PLL into one CFOP pill with F2L/OLL/PLL stage picker inside
-      await wsMobileWrapper.find('[data-testid="mobile-method-picker-btn"]').trigger('click')
-      await flushPromises()
-      expect(wsMobileWrapper.find('[data-testid="mobile-method-modal"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-library-menu-modal"]').exists()).toBe(true)
+      expect(wsMobileWrapper.find('[data-testid="mobile-cube-mode-3x3"]').exists()).toBe(true)
       const methodsStripText = wsMobileWrapper.find('[data-testid="mobile-methods-strip"]').text()
       expect(methodsStripText).toContain('CFOP')
       expect(methodsStripText).not.toContain('F2L')
@@ -1486,16 +1477,12 @@ describe('UI component smoke tests', () => {
       expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-pll"]').exists()).toBe(true)
       await wsMobileWrapper.find('[data-testid="mobile-cfop-stage-pll"]').trigger('click')
       await flushPromises()
-      expect(wsMobileWrapper.find('[data-testid="mobile-method-modal"]').exists()).toBe(false)
-      expect(wsMobileWrapper.find('[data-testid="mobile-method-picker-btn"]').text()).toContain('CFOP · PLL')
-
-      // Open Case Groups modal -> select set closes modal
-      await wsMobileWrapper.find('[data-testid="mobile-set-picker-btn"]').trigger('click')
+      expect(wsMobileWrapper.find('[data-testid="mobile-cfop-stage-pll"]').attributes('aria-checked')).toBe('true')
+      expect(wsMobileWrapper.find('[data-testid="mobile-sets-strip"]').exists()).toBe(true)
+      await wsMobileWrapper.find('[data-testid="mobile-library-menu-close"]').trigger('click')
       await flushPromises()
-      expect(wsMobileWrapper.find('[data-testid="mobile-set-modal"]').exists()).toBe(true)
-      await wsMobileWrapper.find('[data-testid="mobile-set-modal-close"]').trigger('click')
-      await flushPromises()
-      expect(wsMobileWrapper.find('[data-testid="mobile-set-modal"]').exists()).toBe(false)
+      expect(wsMobileWrapper.find('[data-testid="mobile-library-menu-modal"]').exists()).toBe(false)
+      expect(wsMobileWrapper.find('[data-testid="mobile-library-menu-btn"]').text()).toContain('3×3 · CFOP · PLL')
       wsMobileWrapper.unmount()
 
       const touchCubeWrapper = mount(Cube3DPlayer, {

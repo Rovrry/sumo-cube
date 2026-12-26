@@ -11,7 +11,6 @@ import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
 import StardustHeatmapCard, { type HeatmapMatrixCell } from '@/components/timer/StardustHeatmapCard.vue'
 import StatsFloppyDeck from '@/components/timer/StatsFloppyDeck.vue'
 import { useViewportLayout } from '@/utils/mobileEnv'
-import { modalMorphHooks } from '@/utils/modalMorph'
 import type { CubeMode, SolvePenalty, SolveRecord } from '@/types/domain'
 
 type TimeRangeKey = '24h' | '7d' | '30d' | 'all'
@@ -1000,7 +999,7 @@ const historyScopeLabel = computed(() => {
 
     <!-- Spiral Desk Flip Calendar Secondary Modal -->
     <Teleport to="body">
-      <Transition :css="false" v-bind="modalMorphHooks">
+      <Transition name="cb-about-modal">
         <div
           v-if="ui.datePickerOpen"
           data-testid="stats-date-picker-modal"
@@ -1028,7 +1027,7 @@ const historyScopeLabel = computed(() => {
 
     <!-- Solve History Secondary Modal -->
     <Teleport to="body">
-      <Transition :css="false" v-bind="modalMorphHooks">
+      <Transition name="cb-about-modal">
         <div
           v-if="ui.timerHistoryOpen"
           data-testid="timer-history-modal"

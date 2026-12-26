@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useUiStore } from '@/stores/uiStore'
-import { modalMorphHooks } from '@/utils/modalMorph'
 import { AlertTriangle } from 'lucide-vue-next'
 
 const ui = useUiStore()
@@ -8,7 +7,7 @@ const ui = useUiStore()
 
 <template>
   <Teleport to="body">
-    <Transition :css="false" v-bind="modalMorphHooks">
+    <Transition name="cb-modal">
       <div
         v-if="ui.confirmState.visible"
         data-testid="confirm-dialog-backdrop"

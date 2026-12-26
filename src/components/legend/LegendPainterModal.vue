@@ -6,7 +6,6 @@ import { sanitizeSvg } from '@/core/svgSanitizer'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 import { useSettingStore } from '@/stores/settingStore'
 import { processUploadedImage } from '@/utils/imageHandler'
-import { modalMorphHooks } from '@/utils/modalMorph'
 
 const props = defineProps<{
   open: boolean
@@ -144,7 +143,7 @@ function handleSave() {
 
 <template>
   <Teleport to="body">
-    <Transition :css="false" v-bind="modalMorphHooks">
+    <Transition name="cb-modal">
       <div
         v-if="open"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"

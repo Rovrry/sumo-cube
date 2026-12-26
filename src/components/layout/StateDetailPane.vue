@@ -8,7 +8,6 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { useViewportLayout } from '@/utils/mobileEnv'
-import { modalMorphHooks } from '@/utils/modalMorph'
 import type { FormulaRecord, GraphicScale, GripHand, StateRecord } from '@/types/domain'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import LegendPainterModal from '@/components/legend/LegendPainterModal.vue'
@@ -778,7 +777,7 @@ async function dropFormula(targetId: number) {
 
     <!-- Edit State Meta Modal -->
     <Teleport to="body">
-      <Transition :css="false" v-bind="modalMorphHooks">
+      <Transition name="cb-modal">
         <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showEditMeta = false">
           <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
             <h3 class="text-base font-semibold">编辑状态信息</h3>

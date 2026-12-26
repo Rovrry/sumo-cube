@@ -7,7 +7,6 @@ import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { useViewportLayout } from '@/utils/mobileEnv'
-import { modalMorphHooks } from '@/utils/modalMorph'
 import type { WcaColorId } from '@/types/domain'
 
 const props = withDefaults(
@@ -131,7 +130,7 @@ onBeforeUnmount(() => {
 
     <!-- Compact Mode Secondary Modal (Unified Pill-to-Card Morph Animation) -->
     <Teleport v-if="useModalTrigger" to="body">
-      <Transition :css="false" v-bind="modalMorphHooks">
+      <Transition name="cb-about-modal">
         <div
           v-if="ui.bottomColorOpen"
           data-testid="bottom-color-modal"
