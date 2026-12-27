@@ -4,8 +4,8 @@ import { ChevronDown, Download, Info, Languages, Palette, RefreshCw, RotateCcw, 
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import GravityFontSlider from '@/components/common/GravityFontSlider.vue'
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
-import LiquidGlassSlider from '@/components/common/LiquidGlassSlider.vue'
 import LiquidHueSlider from '@/components/common/LiquidHueSlider.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
@@ -184,6 +184,46 @@ const FORMULA_FONT_PRESETS = [
   { label: '清晰', labelEn: 'Clear', size: 23 },
   { label: '超大', labelEn: 'XL', size: 28 }
 ]
+
+const uiFontTiers = computed(() =>
+  isEn.value
+    ? [
+        { maxRatio: 0.12, label: 'Thin', weight: 200 },
+        { maxRatio: 0.32, label: 'Light', weight: 300 },
+        { maxRatio: 0.54, label: 'Regular', weight: 400 },
+        { maxRatio: 0.78, label: 'Medium', weight: 600 },
+        { maxRatio: 0.96, label: 'Bold', weight: 800 },
+        { maxRatio: 1.01, label: 'Too big', weight: 900 }
+      ]
+    : [
+        { maxRatio: 0.12, label: '极细', weight: 200 },
+        { maxRatio: 0.32, label: '偏小', weight: 300 },
+        { maxRatio: 0.54, label: '标准', weight: 400 },
+        { maxRatio: 0.78, label: '舒适', weight: 600 },
+        { maxRatio: 0.96, label: '大号', weight: 800 },
+        { maxRatio: 1.01, label: '超大', weight: 900 }
+      ]
+)
+
+const formulaFontTiers = computed(() =>
+  isEn.value
+    ? [
+        { maxRatio: 0.14, label: 'Thin', weight: 200 },
+        { maxRatio: 0.34, label: 'Light', weight: 300 },
+        { maxRatio: 0.55, label: 'Regular', weight: 400 },
+        { maxRatio: 0.78, label: 'Bold', weight: 700 },
+        { maxRatio: 0.96, label: 'Black', weight: 900 },
+        { maxRatio: 1.01, label: 'Too big', weight: 900 }
+      ]
+    : [
+        { maxRatio: 0.14, label: '紧凑', weight: 200 },
+        { maxRatio: 0.34, label: '轻盈', weight: 300 },
+        { maxRatio: 0.55, label: '标准', weight: 400 },
+        { maxRatio: 0.78, label: '清晰', weight: 700 },
+        { maxRatio: 0.96, label: '醒目', weight: 900 },
+        { maxRatio: 1.01, label: '超重', weight: 900 }
+      ]
+)
 
 function modeDisplayLabel(mode: CubeMode): string {
   return isEn.value ? MODE_SHORT_LABELS[mode] : MODE_LABELS[mode]
@@ -691,20 +731,20 @@ async function handleResetLetterIcon(letter: string) {
           </button>
         </div>
 
-        <div class="mt-4 grid gap-4 md:grid-cols-2">
-          <!-- Global UI Font Size (Unified Liquid Glass Slider — applies globally on release so layout never jumps mid-drag) -->
-          <LiquidGlassSlider
+        <div class="mt-4 grid items-start gap-4 md:grid-cols-2">
+          <!-- Global UI Font Size (Gravity Elastic Typography Card — applies globally on release so layout never jumps mid-drag) -->
+          <GravityFontSlider
             test-id="font-ui-slider"
             value-test-id="font-ui-value"
             :model-value="draftUiFontSize"
             :min="MIN_UI_FONT_SIZE"
             :max="MAX_UI_FONT_SIZE"
             :step="1"
-            :label="t('settings.uiFontSize')"
+            :label="isEn ? 'UI Size' : '全局字号'"
             unit="px"
             :decimals="0"
-            :readout-suffix="` (${Math.round((draftUiFontSize / 16) * 100)}%)`"
-            icon-variant="font"
+            :readout-suffix="` · ${Math.round((draftUiFontSize / 16) * 100)}%`"
+            :tiers="uiFontTiers"
             :presets="UI_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
             preset-test-id-prefix="font-ui-preset-"
             :compact="isNarrowPhone"
@@ -712,18 +752,18 @@ async function handleResetLetterIcon(letter: string) {
             @commit="settings.setUiFontSize($event)"
           />
 
-          <!-- Formula Font Size (Unified Liquid Glass Slider — applies globally on release, live preview updates immediately) -->
-          <LiquidGlassSlider
+          <!-- Formula Font Size (Gravity Elastic Typography Card — applies globally on release, live preview updates immediately) -->
+          <GravityFontSlider
             test-id="font-formula-slider"
             value-test-id="font-formula-value"
             :model-value="draftFormulaFontSize"
             :min="MIN_FORMULA_FONT_SIZE"
             :max="MAX_FORMULA_FONT_SIZE"
             :step="1"
-            :label="t('settings.formulaFontSize')"
+            :label="isEn ? 'Formula' : '公式字号'"
             unit="px"
             :decimals="0"
-            icon-variant="font"
+            :tiers="formulaFontTiers"
             :presets="FORMULA_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
             preset-test-id-prefix="font-formula-preset-"
             :compact="isNarrowPhone"

@@ -692,15 +692,15 @@ describe('UI component smoke tests', () => {
     expect(settingsStore.formulaFontSize).toBe(28)
     expect(document.documentElement.style.getPropertyValue('--cb-formula-font-size')).toBe('28px')
 
-    // Scroll-safe touch guard: vertical swipe over font LiquidGlassSlider must NOT mutate font size
-    const uiTrack = uiSliderCard.find('[data-testid="liquid-glass-slider-track"]')
+    // Scroll-safe touch guard: vertical swipe over GravityFontSlider must NOT mutate font size
+    const uiTrack = uiSliderCard.find('[data-testid="gravity-font-slider-track"]')
     vi.spyOn(uiTrack.element, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       top: 0,
       right: 240,
-      bottom: 40,
+      bottom: 84,
       width: 240,
-      height: 40,
+      height: 84,
       x: 0,
       y: 0,
       toJSON: () => ({})
@@ -711,11 +711,18 @@ describe('UI component smoke tests', () => {
     await flushPromises()
     expect(settingsStore.uiFontSize).toBe(18)
 
+    // Overload pouch physics: reaching max font size activates overloaded drop-off state, dragging back restores track
+    await settingsWrapper.find('button[data-testid="font-ui-preset-20"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.uiFontSize).toBe(20)
+    expect(uiSliderCard.attributes('data-overloaded')).toBe('true')
+
     // Deferred commit: dragging UI font slider updates readout live WITHOUT mutating root fontSize mid-drag; commits cleanly on release
     await uiTrack.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 40, clientY: 20, pointerId: 4 })
     await flushPromises()
-    expect(settingsStore.uiFontSize).toBe(18)
-    expect(document.documentElement.style.fontSize).toBe('18px')
+    expect(uiSliderCard.attributes('data-overloaded')).toBe('false')
+    expect(settingsStore.uiFontSize).toBe(20)
+    expect(document.documentElement.style.fontSize).toBe('20px')
     window.dispatchEvent(Object.assign(new MouseEvent('pointerup', { clientX: 40, clientY: 20 }), { pointerType: 'mouse', pointerId: 4 }))
     await flushPromises()
     expect(settingsStore.uiFontSize).toBeLessThan(18)
