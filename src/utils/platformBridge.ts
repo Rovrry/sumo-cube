@@ -10,7 +10,8 @@ import {
   persistAndroidKeystoreSecrets,
   runLocalAiCompletion,
   saveLocalAiConfig,
-  testLocalAiConnection
+  testLocalAiConnection,
+  transcribeAndroidAudioFile
 } from '@/utils/mobileAiGateway'
 import { isAndroidNative, isCapacitorNative } from '@/utils/mobileEnv'
 import type {
@@ -327,9 +328,10 @@ export const platformBridge: CubebaseElectronAPI = {
     if (!SpeechCtor) {
       return {
         ok: false,
+        noSystemEngine: true,
         error: locale.startsWith('en')
-          ? 'Speech recognition is unavailable in this desktop runtime. Please type your message or use Android native voice input.'
-          : '当前桌面运行环境未内置语音识别引擎，请直接键盘输入（或在安卓端使用系统语音输入）。'
+          ? 'System speech recognition is unavailable in this runtime.'
+          : '当前运行环境未内置系统语音识别引擎。'
       }
     }
 
@@ -372,6 +374,71 @@ export const platformBridge: CubebaseElectronAPI = {
         finish({ ok: false, error: `无法启动语音识别：${err instanceof Error ? err.message : String(err)}` })
       }
     })
+  },
+
+  async stopVoiceInput(): Promise<void> {
+    if (isAndroidNative()) {
+      await NativeAiBridge.stopVoiceRecognition().catch(() => {})
+    }
+  },
+
+  async startVoiceRecording(): Promise<{ ok: boolean; error?: string }> {
+    if (!isAndroidNative()) {
+      return { ok: false, error: '当前桌面环境请直接使用键盘输入。' }
+    }
+    try {
+      const res = await NativeAiBridge.startAudioRecording()
+      return { ok: Boolean(res?.recording) }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  async stopVoiceRecordingAndTranscribe(options?: { locale?: string }): Promise<AiVoiceRecognitionResult> {
+    if (!isAndroidNative()) {
+      return { ok: false, error: '当前环境不支持原生录音转写。' }
+    }
+    try {
+      const rec = await NativeAiBridge.stopAudioRecording()
+      if (!rec?.ok || !rec.filePath) {
+        return { ok: false, error: rec?.error || '录音失败，请重试。' }
+      }
+      return await transcribeAndroidAudioFile(rec.filePath, options?.locale || 'zh-CN')
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  async cancelVoiceRecording(): Promise<void> {
+    if (isAndroidNative()) {
+      await NativeAiBridge.cancelAudioRecording().catch(() => {})
+    }
+  },
+
+  onVoicePartial(listener: (text: string) => void) {
+    if (!isAndroidNative()) return () => {}
+    let active = true
+    const p = NativeAiBridge.addListener('aiVoicePartial', (ev) => {
+      if (!active) return
+      if (typeof ev?.text === 'string') listener(ev.text)
+    })
+    return () => {
+      active = false
+      void p.then((h) => h.remove()).catch(() => {})
+    }
+  },
+
+  onVoiceRms(listener: (rms: number) => void) {
+    if (!isAndroidNative()) return () => {}
+    let active = true
+    const p = NativeAiBridge.addListener('aiVoiceRms', (ev) => {
+      if (!active) return
+      if (typeof ev?.rms === 'number') listener(ev.rms)
+    })
+    return () => {
+      active = false
+      void p.then((h) => h.remove()).catch(() => {})
+    }
   },
 
   async startPhoneGyroBridge(): Promise<PhoneGyroBridgeInfo> {

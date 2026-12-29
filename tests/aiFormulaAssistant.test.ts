@@ -6,7 +6,13 @@ import { applySingleFormulaProposal, parseAiAssistantReply } from '@/core/aiForm
 import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
-import { resetLocalAiGatewayForTests, saveLocalAiConfig } from '@/utils/mobileAiGateway'
+import {
+  inferSttModelForBaseUrl,
+  resetLocalAiGatewayForTests,
+  resolveVoiceSttTarget,
+  saveLocalAiConfig,
+  saveVoiceSttConfig
+} from '@/utils/mobileAiGateway'
 import { platformBridge } from '@/utils/platformBridge'
 
 describe('AI Formula Assistant & SmartCube Android Completions', () => {
@@ -199,5 +205,44 @@ describe('AI Formula Assistant & SmartCube Android Completions', () => {
     expect(smartStore.aiError).toContain('复原步骤为空')
     expect(llmSpy).not.toHaveBeenCalled()
     llmSpy.mockRestore()
+  })
+
+  it('infers cloud STT support accurately and resolves custom SenseVoice/Whisper STT endpoints', async () => {
+    expect(inferSttModelForBaseUrl('https://api.deepseek.com/v1').supported).toBe(false)
+    expect(inferSttModelForBaseUrl('https://api.siliconflow.cn/v1')).toEqual({
+      supported: true,
+      model: 'FunAudioLLM/SenseVoiceSmall'
+    })
+    expect(inferSttModelForBaseUrl('https://api.groq.com/openai/v1')).toEqual({
+      supported: true,
+      model: 'whisper-large-v3-turbo'
+    })
+
+    // DeepSeek-only auto mode reports not-ready instead of blindly 404ing
+    saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      thinkingDepth: 'off',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      apiKey: 'sk-deepseek-only-key'
+    })
+    const autoTarget = await resolveVoiceSttTarget()
+    expect(autoTarget.ready).toBe(false)
+
+    // Saving a custom SiliconFlow SenseVoice STT config immediately unlocks in-app audio transcription
+    await saveVoiceSttConfig({
+      mode: 'custom',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      model: 'FunAudioLLM/SenseVoiceSmall',
+      apiKey: 'sk-sf-voice-test'
+    })
+    const customTarget = await resolveVoiceSttTarget()
+    expect(customTarget.ready).toBe(true)
+    expect(customTarget.endpoint).toBe('https://api.siliconflow.cn/v1/audio/transcriptions')
+    expect(customTarget.model).toBe('FunAudioLLM/SenseVoiceSmall')
   })
 })

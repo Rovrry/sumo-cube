@@ -38,7 +38,59 @@ const ui = useUiStore()
 const draftInput = ref('')
 const lastInputWasVoice = ref(false)
 const scrollAreaRef = ref<HTMLDivElement | null>(null)
+const inputTextareaRef = ref<HTMLTextAreaElement | null>(null)
 const waterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
+
+// Inline Voice STT Setup form state
+const sttFormMode = ref<'auto' | 'custom'>(assistant.sttConfig.mode)
+const sttFormBaseUrl = ref(assistant.sttConfig.baseUrl)
+const sttFormModel = ref(assistant.sttConfig.model)
+const sttFormApiKey = ref('')
+
+function syncSttFormFromStore() {
+  sttFormMode.value = assistant.sttConfig.mode
+  sttFormBaseUrl.value = assistant.sttConfig.baseUrl
+  sttFormModel.value = assistant.sttConfig.model
+  sttFormApiKey.value = ''
+}
+
+function applySttPreset(preset: 'auto' | 'siliconflow' | 'groq') {
+  if (preset === 'auto') {
+    sttFormMode.value = 'auto'
+    return
+  }
+  sttFormMode.value = 'custom'
+  if (preset === 'siliconflow') {
+    sttFormBaseUrl.value = 'https://api.siliconflow.cn/v1'
+    sttFormModel.value = 'FunAudioLLM/SenseVoiceSmall'
+  } else if (preset === 'groq') {
+    sttFormBaseUrl.value = 'https://api.groq.com/openai/v1'
+    sttFormModel.value = 'whisper-large-v3-turbo'
+  }
+}
+
+async function handleSaveSttConfig() {
+  await assistant.updateSttConfig({
+    mode: sttFormMode.value,
+    baseUrl: sttFormBaseUrl.value,
+    model: sttFormModel.value,
+    apiKey: sttFormApiKey.value.trim() || undefined
+  })
+  sttFormApiKey.value = ''
+  assistant.showSttSetup = false
+  ui.notify(
+    isEn.value ? 'Voice STT settings saved — tap Mic to record!' : '语音转文字配置已保存，点击麦克风即可应用内录音识别',
+    'success',
+    2400
+  )
+}
+
+function focusKeyboardForImeVoice() {
+  assistant.showSttSetup = false
+  void nextTick(() => {
+    inputTextareaRef.value?.focus()
+  })
+}
 
 const starterPrompts = [
   {
@@ -80,9 +132,21 @@ watch(
 watch(
   () => assistant.modalOpen,
   (open) => {
-    if (open && !smartStore.aiConfigLoaded) {
-      void smartStore.loadAiConfig()
+    if (open) {
+      if (!smartStore.aiConfigLoaded) {
+        void smartStore.loadAiConfig()
+      }
+      void assistant.refreshSttConfig().then(() => syncSttFormFromStore())
+    } else if (assistant.voiceMode !== 'idle') {
+      void assistant.cancelVoice()
     }
+  }
+)
+
+watch(
+  () => assistant.showSttSetup,
+  (open) => {
+    if (open) syncSttFormFromStore()
   }
 )
 
@@ -120,12 +184,28 @@ function handleStarterClick(promptText: string) {
 }
 
 async function handleVoiceClick() {
-  if (assistant.voiceListening || assistant.busy) return
+  if (assistant.busy || assistant.voiceMode === 'transcribing') return
   const transcript = await assistant.captureVoiceInput()
   if (transcript) {
     draftInput.value = draftInput.value.trim() ? `${draftInput.value.trim()} ${transcript}` : transcript
     lastInputWasVoice.value = true
     ui.notify(isEn.value ? 'Voice recognized — tap Send or edit text' : '语音识别完成，可直接发送或微调', 'info', 2000)
+    return
+  }
+  // If ROM had no system speech service & only text-only gateway, focus input so keyboard voice button is 1 tap away!
+  if (assistant.voiceHint && assistant.voiceMode === 'idle') {
+    void nextTick(() => {
+      inputTextareaRef.value?.focus()
+    })
+  }
+}
+
+async function handleFinishVoiceRecording() {
+  const transcript = await assistant.finishVoiceRecording()
+  if (transcript) {
+    draftInput.value = draftInput.value.trim() ? `${draftInput.value.trim()} ${transcript}` : transcript
+    lastInputWasVoice.value = true
+    ui.notify(isEn.value ? 'Voice transcribed!' : '语音转文字完成，可直接发送', 'success', 2000)
   }
 }
 
@@ -267,6 +347,21 @@ function onSurfacePointerLeave() {
               >
                 <Plus class="h-3 w-3" />
                 <span>{{ isEn ? (assistant.autoAddFormulas ? 'Auto-Add: ON' : 'Auto-Add: OFF') : assistant.autoAddFormulas ? '自由加公式：开' : '自由加公式：关' }}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="ai-assistant-stt-toggle"
+                :title="isEn ? 'Voice STT Engine Settings' : '语音识别引擎设置'"
+                class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                :style="
+                  assistant.showSttSetup
+                    ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent)' }
+                    : { borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }
+                "
+                @click="assistant.showSttSetup = !assistant.showSttSetup"
+              >
+                <Mic class="h-3.5 w-3.5" />
               </button>
 
               <button
@@ -514,6 +609,132 @@ function onSurfacePointerLeave() {
             >
               {{ assistant.error || assistant.voiceError }}
             </div>
+
+            <!-- Friendly Voice Hint Banner (Domestic ROM without Google Voice) -->
+            <div
+              v-if="assistant.voiceHint"
+              data-testid="ai-assistant-voice-hint"
+              class="rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-sky-700 dark:text-sky-300"
+            >
+              <div>{{ assistant.voiceHint }}</div>
+              <button
+                type="button"
+                class="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11px] font-semibold hover:bg-sky-500/30"
+                @click="focusKeyboardForImeVoice"
+              >
+                {{ isEn ? 'Use Phone Keyboard Voice Key' : '直接唤起手机输入法语音键' }}
+              </button>
+            </div>
+
+            <!-- Inline Voice STT Engine Config Card (For ROMs without System Speech Recognition) -->
+            <div
+              v-if="assistant.showSttSetup"
+              data-testid="ai-assistant-stt-panel"
+              class="space-y-2.5 rounded-2xl border p-3.5 text-xs"
+              style="background: var(--bg-surface); border-color: var(--border-subtle)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 font-semibold" style="color: var(--text-primary)">
+                  <Mic class="h-3.5 w-3.5" style="color: var(--accent)" />
+                  <span>{{ isEn ? 'In-App Voice STT Engine (No Google Voice Required)' : '应用内语音转文字引擎（免系统语音服务）' }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="cursor-pointer text-[11px] hover:underline"
+                  style="color: var(--text-muted)"
+                  @click="assistant.showSttSetup = false"
+                >
+                  {{ isEn ? 'Close' : '收起' }}
+                </button>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  class="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+                  :style="
+                    sttFormMode === 'custom' && sttFormBaseUrl.includes('siliconflow')
+                      ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent)' }
+                      : { borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }
+                  "
+                  @click="applySttPreset('siliconflow')"
+                >
+                  {{ isEn ? 'SiliconFlow SenseVoice (Free)' : '硅基流动 SenseVoice（免费）' }}
+                </button>
+                <button
+                  type="button"
+                  class="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+                  :style="
+                    sttFormMode === 'custom' && sttFormBaseUrl.includes('groq')
+                      ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent)' }
+                      : { borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }
+                  "
+                  @click="applySttPreset('groq')"
+                >
+                  Groq Whisper
+                </button>
+                <button
+                  type="button"
+                  class="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+                  :style="
+                    sttFormMode === 'auto'
+                      ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent)' }
+                      : { borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }
+                  "
+                  @click="applySttPreset('auto')"
+                >
+                  {{ isEn ? 'Auto (Active Gateway)' : '自动复用当前网关' }}
+                </button>
+              </div>
+
+              <div v-if="sttFormMode === 'custom'" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  v-model="sttFormBaseUrl"
+                  type="text"
+                  placeholder="Base URL (如 https://api.siliconflow.cn/v1)"
+                  class="cb-selectable h-8 rounded-lg border px-2.5 font-mono text-[11.5px] focus:border-[var(--accent)] focus:outline-none"
+                  style="background: var(--bg-canvas); border-color: var(--border-subtle); color: var(--text-primary)"
+                />
+                <input
+                  v-model="sttFormModel"
+                  type="text"
+                  placeholder="STT Model (如 FunAudioLLM/SenseVoiceSmall)"
+                  class="cb-selectable h-8 rounded-lg border px-2.5 font-mono text-[11.5px] focus:border-[var(--accent)] focus:outline-none"
+                  style="background: var(--bg-canvas); border-color: var(--border-subtle); color: var(--text-primary)"
+                />
+                <input
+                  v-model="sttFormApiKey"
+                  type="password"
+                  :placeholder="
+                    assistant.sttConfig.hasApiKey
+                      ? `已保存 (${assistant.sttConfig.maskedApiKey})，留空保持不变`
+                      : '填入语音接口 API Key'
+                  "
+                  class="cb-selectable h-8 rounded-lg border px-2.5 font-mono text-[11.5px] focus:border-[var(--accent)] focus:outline-none sm:col-span-2"
+                  style="background: var(--bg-canvas); border-color: var(--border-subtle); color: var(--text-primary)"
+                />
+              </div>
+
+              <div class="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  class="h-7 cursor-pointer rounded-lg border px-2.5 text-[11px]"
+                  style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                  @click="focusKeyboardForImeVoice"
+                >
+                  {{ isEn ? 'Use Keyboard Mic' : '用输入法语音' }}
+                </button>
+                <button
+                  type="button"
+                  data-testid="ai-assistant-stt-save-btn"
+                  class="h-7 cursor-pointer rounded-lg px-3 text-[11px] font-semibold hover:opacity-90"
+                  style="background: var(--accent); color: var(--accent-fg)"
+                  @click="handleSaveSttConfig"
+                >
+                  {{ isEn ? 'Save STT Config' : '保存语音配置' }}
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- Dual Text + Voice Composer Footer -->
@@ -521,13 +742,67 @@ function onSurfacePointerLeave() {
             class="relative z-10 shrink-0 border-t px-3.5 py-3"
             style="border-color: var(--border-subtle); background: color-mix(in srgb, var(--bg-surface) 88%, transparent)"
           >
+            <!-- Live Voice Listening / Recording Waveform Bar -->
+            <div
+              v-if="assistant.voiceMode !== 'idle'"
+              data-testid="ai-assistant-voice-bar"
+              class="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs"
+            >
+              <div class="flex min-w-0 items-center gap-2.5">
+                <div class="flex h-4 items-end gap-0.5">
+                  <span
+                    v-for="bar in 5"
+                    :key="bar"
+                    class="w-1 rounded-full bg-rose-500 transition-all duration-75"
+                    :style="{
+                      height: `${Math.round(4 + Math.max(0.15, assistant.voiceRms) * (8 + (bar % 3) * 4))}px`
+                    }"
+                  />
+                </div>
+                <span class="truncate font-medium text-rose-600 dark:text-rose-300">
+                  <template v-if="assistant.voiceMode === 'transcribing'">
+                    {{ isEn ? 'Transcribing audio...' : '正在识别语音内容...' }}
+                  </template>
+                  <template v-else-if="assistant.voicePartialText">
+                    {{ assistant.voicePartialText }}
+                  </template>
+                  <template v-else-if="assistant.voiceMode === 'recording'">
+                    {{ isEn ? 'Recording... tap Done when finished' : '正在录音，说完点击右侧「完成识别」' }}
+                  </template>
+                  <template v-else>
+                    {{ isEn ? 'Listening... speak now' : '正在聆听语音，请说话...' }}
+                  </template>
+                </span>
+              </div>
+
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  v-if="assistant.voiceMode === 'recording'"
+                  type="button"
+                  data-testid="ai-assistant-voice-finish-btn"
+                  class="cursor-pointer rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                  @click="handleFinishVoiceRecording"
+                >
+                  {{ isEn ? 'Done' : '完成识别' }}
+                </button>
+                <button
+                  v-if="assistant.voiceMode !== 'transcribing'"
+                  type="button"
+                  class="cursor-pointer rounded-lg border border-rose-500/35 px-2 py-1 text-[11px] text-rose-600 dark:text-rose-300"
+                  @click="assistant.cancelVoice()"
+                >
+                  {{ isEn ? 'Cancel' : '取消' }}
+                </button>
+              </div>
+            </div>
+
             <div class="flex items-end gap-2">
               <button
                 type="button"
                 data-testid="ai-assistant-voice-btn"
-                :title="isEn ? 'Voice input' : '语音输入'"
+                :title="assistant.voiceMode === 'recording' ? (isEn ? 'Stop & transcribe' : '停止录音并识别') : isEn ? 'Voice input' : '语音输入'"
                 :aria-label="isEn ? 'Voice input' : '语音输入'"
-                :disabled="assistant.busy"
+                :disabled="assistant.busy || assistant.voiceMode === 'transcribing'"
                 class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-all active:scale-95 disabled:opacity-50"
                 :class="assistant.voiceListening ? 'animate-pulse border-rose-500 bg-rose-500 text-white' : ''"
                 :style="
@@ -546,6 +821,7 @@ function onSurfacePointerLeave() {
               </button>
 
               <textarea
+                ref="inputTextareaRef"
                 v-model="draftInput"
                 data-testid="ai-assistant-input"
                 rows="1"
