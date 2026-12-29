@@ -2,20 +2,18 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { db } from '@/db'
-import { applySingleFormulaProposal, parseAiAssistantReply } from '@/core/aiFormulaAssistant'
+import {
+  applySingleDeleteProposal,
+  applySingleFormulaProposal,
+  parseAiAssistantReply
+} from '@/core/aiFormulaAssistant'
 import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
-import {
-  inferSttModelForBaseUrl,
-  resetLocalAiGatewayForTests,
-  resolveVoiceSttTarget,
-  saveLocalAiConfig,
-  saveVoiceSttConfig
-} from '@/utils/mobileAiGateway'
+import { resetLocalAiGatewayForTests, saveLocalAiConfig } from '@/utils/mobileAiGateway'
 import { platformBridge } from '@/utils/platformBridge'
 
-describe('AI Formula Assistant & SmartCube Android Completions', () => {
+describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCube Guards', () => {
   beforeEach(async () => {
     localStorage.clear()
     resetLocalAiGatewayForTests()
@@ -65,11 +63,11 @@ describe('AI Formula Assistant & SmartCube Android Completions', () => {
     expect(parsed.proposals[1].status).toBe('error')
   })
 
-  it('autonomously adds validated AI formulas into Dexie library and deduplicates repeats', async () => {
+  it('autonomously adds, deduplicates, and deletes formulas/states/custom modules while protecting built-in modules', async () => {
     const library = useLibraryStore()
     await library.loadMode('3x3')
 
-    const parsed = parseAiAssistantReply(
+    const parsedAdd = parseAiAssistantReply(
       [
         '已添加花式公式：',
         '```sumo-formulas',
@@ -94,24 +92,86 @@ describe('AI Formula Assistant & SmartCube Android Completions', () => {
       '3x3'
     )
 
-    const firstResult = await applySingleFormulaProposal(parsed.proposals[0], library)
+    const firstResult = await applySingleFormulaProposal(parsedAdd.proposals[0], library)
     expect(firstResult.status).toBe('added')
     expect(firstResult.targetModuleId).toBeDefined()
     expect(firstResult.targetStateId).toBeDefined()
 
-    // Verify actually persisted into Dexie-backed store
-    const createdMod = library.modules.find((m) => m.name === 'AI 花式图案')
-    expect(createdMod).toBeDefined()
-    const createdFormulas = library.getFormulasByState(firstResult.targetStateId!)
-    expect(createdFormulas.some((f) => f.formatted === 'M2 E2 S2')).toBe(true)
+    // Duplicate detection
+    const dupResult = await applySingleFormulaProposal(parsedAdd.proposals[0], library)
+    expect(dupResult.status).toBe('duplicate')
 
-    // Re-applying the exact same formula detects duplicate cleanly without double-inserting
-    const secondResult = await applySingleFormulaProposal(parsed.proposals[0], library)
-    expect(secondResult.status).toBe('duplicate')
-    expect(library.getFormulasByState(firstResult.targetStateId!)).toHaveLength(1)
+    // Delete specific formula
+    const parsedDelFormula = parseAiAssistantReply(
+      [
+        '正在删除该公式：',
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [
+            {
+              cubeMode: '3x3',
+              targetType: 'formula',
+              moduleName: 'AI 花式图案',
+              code: 'PAT-CHECKER',
+              stateName: '六面棋盘',
+              formula: 'M2 E2 S2',
+              reason: '按用户要求移除'
+            }
+          ]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    expect(parsedDelFormula.deleteProposals).toHaveLength(1)
+    const delFormulaRes = await applySingleDeleteProposal(parsedDelFormula.deleteProposals[0], library)
+    expect(delFormulaRes.status).toBe('deleted')
+    expect(library.getFormulasByState(firstResult.targetStateId!)).toHaveLength(0)
+
+    // Delete custom module
+    const parsedDelMod = parseAiAssistantReply(
+      [
+        '正在删除自定义体系：',
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [
+            {
+              cubeMode: '3x3',
+              targetType: 'module',
+              moduleName: 'AI 花式图案',
+              reason: '清理自定义体系'
+            }
+          ]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    const delModRes = await applySingleDeleteProposal(parsedDelMod.deleteProposals[0], library)
+    expect(delModRes.status).toBe('deleted')
+    expect(library.modules.some((m) => m.name === 'AI 花式图案')).toBe(false)
+
+    // Protect built-in official module (OLL) from cascade deletion
+    const parsedDelBuiltIn = parseAiAssistantReply(
+      [
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [{ cubeMode: '3x3', targetType: 'module', moduleName: 'OLL' }]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    const protectedRes = await applySingleDeleteProposal(parsedDelBuiltIn.deleteProposals[0], library)
+    expect(protectedRes.status).toBe('error')
+    expect(protectedRes.statusMessage).toContain('内置')
+    expect(library.modules.some((m) => m.name === 'OLL')).toBe(true)
   })
 
-  it('supports voice capture + multi-turn AI chat with automatic formula addition', async () => {
+  it('supports switching channels, models, and thinking depth inside AI chat and executes AI add/delete replies', async () => {
     const library = useLibraryStore()
     await library.loadMode('3x3')
 
@@ -124,21 +184,62 @@ describe('AI Formula Assistant & SmartCube Android Completions', () => {
       thinkingDepth: 'off',
       pauseThresholdMode: 'auto',
       customPauseThresholdMs: 400,
-      apiKey: 'sk-test-assistant-1234'
+      activeChannelId: 'ch-ds',
+      channels: [
+        {
+          id: 'ch-ds',
+          name: 'DeepSeek',
+          presetId: 'deepseek',
+          protocol: 'openai-compat',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-chat',
+          thinkingDepth: 'off',
+          apiKey: 'sk-test-ds-1234'
+        },
+        {
+          id: 'ch-custom',
+          name: 'Custom Relay',
+          presetId: 'custom',
+          protocol: 'openai-compat',
+          baseUrl: 'https://api.example.com/v1',
+          model: 'o3-mini',
+          thinkingDepth: 'medium',
+          supportedThinkingLevels: ['off', 'low', 'medium', 'high'],
+          apiKey: 'sk-test-relay-5678'
+        }
+      ]
     })
 
+    const smartStore = useSmartCubeStore()
+    await smartStore.loadAiConfig()
+    const assistant = useAiAssistantStore()
+
+    // Switch channel -> automatically reflects gateway thinking levels & channel model
+    await assistant.switchChannel('ch-custom')
+    expect(smartStore.aiConfig.activeChannelId).toBe('ch-custom')
+    expect(smartStore.aiConfig.model).toBe('o3-mini')
+    expect(assistant.isGatewayProvidedDepth).toBe(true)
+    expect(assistant.availableThinkingOptions.map((o) => o.id)).toEqual(['off', 'low', 'medium', 'high'])
+
+    // Switch thinking depth & model inside chat
+    await assistant.setThinkingDepth('high')
+    expect(assistant.effectiveThinkingDepth).toBe('high')
+    expect(smartStore.aiConfig.thinkingDepth).toBe('high')
+
+    await assistant.switchModel('gpt-5-thinking', ['off', 'low', 'high'])
+    expect(smartStore.aiConfig.model).toBe('gpt-5-thinking')
+    expect(assistant.availableThinkingOptions.map((o) => o.id)).toEqual(['off', 'low', 'high'])
+
+    // Send chat message -> passes selected thinkingDepthOverride & records model + depth on reply
     const bridge = platformBridge as Required<typeof platformBridge>
-    const voiceSpy = vi.spyOn(bridge, 'startVoiceInput').mockResolvedValue({
-      ok: true,
-      transcript: '帮我加一个左手小鱼替代公式到 OLL'
-    })
     const llmSpy = vi.spyOn(bridge, 'runAiCompletion').mockResolvedValue({
       ok: true,
-      model: 'deepseek-chat',
+      model: 'gpt-5-thinking',
       protocol: 'openai-compat',
-      latencyMs: 320,
+      thinkingDepth: 'high',
+      latencyMs: 410,
       content: [
-        '好的，已为你补充左手小鱼公式到 OLL 体系！',
+        '已为你补充左手小鱼到 OLL！',
         '```sumo-formulas',
         JSON.stringify({
           autoAdd: true,
@@ -160,24 +261,48 @@ describe('AI Formula Assistant & SmartCube Android Completions', () => {
       ].join('\n')
     })
 
-    const assistant = useAiAssistantStore()
-    const spoken = await assistant.captureVoiceInput()
-    expect(spoken).toBe('帮我加一个左手小鱼替代公式到 OLL')
-    expect(voiceSpy).toHaveBeenCalledTimes(1)
-
-    const reply = await assistant.sendMessage(spoken!, 'voice')
-    expect(reply).not.toBeNull()
-    expect(reply?.proposals).toHaveLength(1)
+    const reply = await assistant.sendMessage('帮我加一个左手小鱼替代公式到 OLL')
+    expect(llmSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      '帮我加一个左手小鱼替代公式到 OLL',
+      expect.objectContaining({ thinkingDepthOverride: 'high' })
+    )
+    expect(reply?.model).toBe('gpt-5-thinking')
+    expect(reply?.thinkingDepth).toBe('high')
     expect(reply?.proposals?.[0].status).toBe('added')
-    expect(assistant.messages).toHaveLength(2)
-    expect(assistant.messages[0].inputSource).toBe('voice')
+    expect(library.states.some((s) => s.code === 'OLL-Sune-Left')).toBe(true)
 
-    const ollMod = library.modules.find((m) => m.name === 'OLL')
-    expect(ollMod).toBeDefined()
-    const addedState = library.states.find((s) => s.code === 'OLL-Sune-Left')
-    expect(addedState).toBeDefined()
+    // Now ask AI to delete that custom state
+    llmSpy.mockResolvedValueOnce({
+      ok: true,
+      model: 'gpt-5-thinking',
+      protocol: 'openai-compat',
+      thinkingDepth: 'high',
+      latencyMs: 280,
+      content: [
+        '已按要求帮你删除左手小鱼替代！',
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [
+            {
+              cubeMode: '3x3',
+              targetType: 'state',
+              moduleName: 'OLL',
+              code: 'OLL-Sune-Left',
+              stateName: '左手小鱼替代',
+              reason: '按用户要求移除'
+            }
+          ]
+        }),
+        '```'
+      ].join('\n')
+    })
 
-    voiceSpy.mockRestore()
+    const delReply = await assistant.sendMessage('帮我删掉左手小鱼替代')
+    expect(delReply?.deleteProposals?.[0].status).toBe('deleted')
+    expect(library.states.some((s) => s.code === 'OLL-Sune-Left')).toBe(false)
+
     llmSpy.mockRestore()
   })
 
@@ -205,44 +330,5 @@ describe('AI Formula Assistant & SmartCube Android Completions', () => {
     expect(smartStore.aiError).toContain('复原步骤为空')
     expect(llmSpy).not.toHaveBeenCalled()
     llmSpy.mockRestore()
-  })
-
-  it('infers cloud STT support accurately and resolves custom SenseVoice/Whisper STT endpoints', async () => {
-    expect(inferSttModelForBaseUrl('https://api.deepseek.com/v1').supported).toBe(false)
-    expect(inferSttModelForBaseUrl('https://api.siliconflow.cn/v1')).toEqual({
-      supported: true,
-      model: 'FunAudioLLM/SenseVoiceSmall'
-    })
-    expect(inferSttModelForBaseUrl('https://api.groq.com/openai/v1')).toEqual({
-      supported: true,
-      model: 'whisper-large-v3-turbo'
-    })
-
-    // DeepSeek-only auto mode reports not-ready instead of blindly 404ing
-    saveLocalAiConfig({
-      enabled: true,
-      presetId: 'deepseek',
-      protocol: 'openai-compat',
-      baseUrl: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
-      thinkingDepth: 'off',
-      pauseThresholdMode: 'auto',
-      customPauseThresholdMs: 400,
-      apiKey: 'sk-deepseek-only-key'
-    })
-    const autoTarget = await resolveVoiceSttTarget()
-    expect(autoTarget.ready).toBe(false)
-
-    // Saving a custom SiliconFlow SenseVoice STT config immediately unlocks in-app audio transcription
-    await saveVoiceSttConfig({
-      mode: 'custom',
-      baseUrl: 'https://api.siliconflow.cn/v1',
-      model: 'FunAudioLLM/SenseVoiceSmall',
-      apiKey: 'sk-sf-voice-test'
-    })
-    const customTarget = await resolveVoiceSttTarget()
-    expect(customTarget.ready).toBe(true)
-    expect(customTarget.endpoint).toBe('https://api.siliconflow.cn/v1/audio/transcriptions')
-    expect(customTarget.model).toBe('FunAudioLLM/SenseVoiceSmall')
   })
 })

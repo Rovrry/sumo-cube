@@ -42,40 +42,9 @@ export interface NativeAiBridgePluginInterface {
     stream?: boolean
   }): Promise<{ status: number; ok: boolean; text: string; streamed: boolean; cancelled?: boolean }>
   cancelRequest(options: { requestId?: string }): Promise<void>
-  startVoiceRecognition(options: {
-    locale?: string
-    prompt?: string
-  }): Promise<{
-    ok: boolean
-    transcript?: string
-    cancelled?: boolean
-    noSystemEngine?: boolean
-    mode?: 'system' | 'cloud-stt'
-    error?: string
-  }>
-  stopVoiceRecognition(): Promise<void>
-  startAudioRecording(): Promise<{ recording: boolean }>
-  stopAudioRecording(): Promise<{ ok: boolean; filePath?: string; durationMs?: number; error?: string }>
-  cancelAudioRecording(): Promise<void>
-  transcribeAudio(options: {
-    filePath: string
-    url: string
-    headers?: Record<string, string>
-    model?: string
-    language?: string
-    timeoutMs?: number
-  }): Promise<{ ok: boolean; status?: number; transcript?: string; mode?: 'cloud-stt'; error?: string }>
   addListener(
     eventName: 'aiStreamLine',
     listenerFunc: (data: { requestId: string; line: string }) => void
-  ): Promise<PluginListenerHandle>
-  addListener(
-    eventName: 'aiVoicePartial',
-    listenerFunc: (data: { text?: string; ready?: boolean }) => void
-  ): Promise<PluginListenerHandle>
-  addListener(
-    eventName: 'aiVoiceRms',
-    listenerFunc: (data: { rms: number }) => void
   ): Promise<PluginListenerHandle>
 }
 

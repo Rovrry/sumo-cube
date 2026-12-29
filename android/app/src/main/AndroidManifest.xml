@@ -6,9 +6,8 @@
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
 
-    <!-- Network & Voice Recognition -->
+    <!-- Network -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- BLE Permissions: Android <= 11 (API <= 30) -->
     <uses-permission
@@ -29,16 +28,6 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-
-    <!-- Allow querying system speech recognition services on Android 11+ -->
-    <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-        <intent>
-            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
-        </intent>
-    </queries>
 
     <application
         android:allowBackup="false"

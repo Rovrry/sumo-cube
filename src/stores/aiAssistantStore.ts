@@ -1,24 +1,27 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
+  applySingleDeleteProposal,
   applySingleFormulaProposal,
   buildAiAssistantSystemPrompt,
+  buildLibraryCustomSummary,
   parseAiAssistantReply,
+  type AiDeleteProposal,
   type AiFormulaProposal
 } from '@/core/aiFormulaAssistant'
+import { resolveThinkingDepthOptions } from '@/core/aiSolveAnalyzer'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
-import {
-  getVoiceSttConfig,
-  hydrateAndroidVoiceSttSecret,
-  resolveVoiceSttTarget,
-  saveVoiceSttConfig
-} from '@/utils/mobileAiGateway'
-import { isAndroidNative } from '@/utils/mobileEnv'
 import { platformBridge } from '@/utils/platformBridge'
-import type { AiChatTurn, AiVoiceSttConfig, AiVoiceSttSavePayload } from '@/types/domain'
+import type {
+  AiChannelSavePayload,
+  AiChatTurn,
+  AiFetchedModelItem,
+  AiGatewaySavePayload,
+  AiThinkingDepth
+} from '@/types/domain'
 
 export interface AiAssistantMessage {
   id: string
@@ -26,17 +29,18 @@ export interface AiAssistantMessage {
   content: string
   reasoning?: string
   proposals?: AiFormulaProposal[]
+  deleteProposals?: AiDeleteProposal[]
   createdAt: string
   model?: string
+  thinkingDepth?: AiThinkingDepth
   latencyMs?: number
-  inputSource?: 'text' | 'voice'
 }
 
-const AUTO_ADD_KEY = 'sumo-ai-assistant-autoadd'
+const AUTO_MANAGE_KEY = 'sumo-ai-assistant-autoadd'
 
-function readAutoAddPref(): boolean {
+function readAutoManagePref(): boolean {
   if (typeof localStorage === 'undefined') return true
-  const raw = localStorage.getItem(AUTO_ADD_KEY)
+  const raw = localStorage.getItem(AUTO_MANAGE_KEY)
   return raw === null ? true : raw !== 'false'
 }
 
@@ -53,54 +57,45 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const streamingText = ref('')
   const streamingReasoning = ref('')
   const error = ref('')
-  const autoAddFormulas = ref<boolean>(readAutoAddPref())
+  const autoAddFormulas = ref<boolean>(readAutoManagePref())
 
-  const voiceListening = ref(false)
-  const voiceMode = ref<'idle' | 'system' | 'recording' | 'transcribing'>('idle')
-  const voicePartialText = ref('')
-  const voiceRms = ref(0)
-  const voiceError = ref('')
-  const voiceHint = ref('')
-  const sttConfig = ref<AiVoiceSttConfig>(getVoiceSttConfig())
-  const showSttSetup = ref(false)
+  // Live gateway model picker cache for in-chat channel/model switching
+  const fetchedModelsByChannel = ref<Record<string, AiFetchedModelItem[]>>({})
+  const fetchingModels = ref(false)
+  const fetchModelsError = ref('')
 
   let activeRequestId: string | null = null
-  let removeVoicePartialListener: (() => void) | null = null
-  let removeVoiceRmsListener: (() => void) | null = null
-
-  function detachVoiceListeners() {
-    removeVoicePartialListener?.()
-    removeVoicePartialListener = null
-    removeVoiceRmsListener?.()
-    removeVoiceRmsListener = null
-  }
-
-  function attachVoiceListeners() {
-    detachVoiceListeners()
-    removeVoicePartialListener =
-      platformBridge.onVoicePartial?.((text) => {
-        voicePartialText.value = text
-      }) ?? null
-    removeVoiceRmsListener =
-      platformBridge.onVoiceRms?.((rms) => {
-        voiceRms.value = Math.max(0, Math.min(1, rms))
-      }) ?? null
-  }
-
-  async function refreshSttConfig() {
-    await hydrateAndroidVoiceSttSecret()
-    sttConfig.value = getVoiceSttConfig()
-  }
-
-  async function updateSttConfig(payload: AiVoiceSttSavePayload): Promise<AiVoiceSttConfig> {
-    const saved = await saveVoiceSttConfig(payload)
-    sttConfig.value = saved
-    voiceError.value = ''
-    voiceHint.value = ''
-    return saved
-  }
 
   const hasHistory = computed(() => messages.value.length > 0)
+
+  const activeChannel = computed(() => {
+    const smartStore = useSmartCubeStore()
+    const list = smartStore.aiConfig.channels ?? []
+    return list.find((c) => c.id === smartStore.aiConfig.activeChannelId) ?? list[0] ?? null
+  })
+
+  const activeChannelModels = computed<AiFetchedModelItem[]>(() => {
+    const chId = activeChannel.value?.id ?? '__default__'
+    return fetchedModelsByChannel.value[chId] ?? []
+  })
+
+  const availableThinkingOptions = computed(() => {
+    const smartStore = useSmartCubeStore()
+    return resolveThinkingDepthOptions(smartStore.aiConfig.supportedThinkingLevels)
+  })
+
+  const isGatewayProvidedDepth = computed(() => {
+    const smartStore = useSmartCubeStore()
+    const levels = smartStore.aiConfig.supportedThinkingLevels
+    return Array.isArray(levels) && levels.length > 0
+  })
+
+  const effectiveThinkingDepth = computed<AiThinkingDepth>(() => {
+    const smartStore = useSmartCubeStore()
+    const cur = smartStore.aiConfig.thinkingDepth ?? 'off'
+    const opts = availableThinkingOptions.value
+    return opts.some((o) => o.id === cur) ? cur : opts[0]?.id ?? 'off'
+  })
 
   function openModal() {
     modalOpen.value = true
@@ -113,7 +108,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   function setAutoAddFormulas(enabled: boolean) {
     autoAddFormulas.value = enabled
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AUTO_ADD_KEY, enabled ? 'true' : 'false')
+      localStorage.setItem(AUTO_MANAGE_KEY, enabled ? 'true' : 'false')
     }
   }
 
@@ -123,7 +118,138 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     }
     messages.value = []
     error.value = ''
-    voiceError.value = ''
+  }
+
+  function buildFullSavePayload(patch: {
+    activeChannelId?: string
+    model?: string
+    thinkingDepth?: AiThinkingDepth
+    supportedThinkingLevels?: AiThinkingDepth[]
+  }): AiGatewaySavePayload {
+    const smartStore = useSmartCubeStore()
+    const cfg = smartStore.aiConfig
+    const existingChannels = cfg.channels && cfg.channels.length > 0 ? cfg.channels : []
+    const targetChannelId = patch.activeChannelId ?? cfg.activeChannelId ?? existingChannels[0]?.id ?? 'ch-default'
+
+    const channelsPayload: AiChannelSavePayload[] = existingChannels.map((ch) => {
+      const isTarget = ch.id === targetChannelId
+      const nextSupported =
+        isTarget && patch.supportedThinkingLevels !== undefined
+          ? patch.supportedThinkingLevels
+          : ch.supportedThinkingLevels
+      const allowedOpts = resolveThinkingDepthOptions(nextSupported)
+      let nextDepth = isTarget && patch.thinkingDepth ? patch.thinkingDepth : ch.thinkingDepth
+      if (!allowedOpts.some((o) => o.id === nextDepth)) {
+        nextDepth = allowedOpts[0]?.id ?? 'off'
+      }
+      return {
+        id: ch.id,
+        name: ch.name,
+        presetId: ch.presetId,
+        protocol: ch.protocol,
+        baseUrl: ch.baseUrl,
+        model: isTarget && patch.model !== undefined ? patch.model.trim() : ch.model,
+        thinkingDepth: nextDepth,
+        supportedThinkingLevels: nextSupported,
+        keys: ch.keys.map((k) => ({ id: k.id, label: k.label })),
+        activeKeyId: ch.activeKeyId
+      }
+    })
+
+    const nextActive = channelsPayload.find((c) => c.id === targetChannelId) ?? channelsPayload[0]
+    return {
+      enabled: cfg.enabled,
+      presetId: nextActive?.presetId ?? cfg.presetId,
+      protocol: nextActive?.protocol ?? cfg.protocol,
+      baseUrl: nextActive?.baseUrl ?? cfg.baseUrl,
+      model: nextActive?.model ?? patch.model ?? cfg.model,
+      thinkingDepth: nextActive?.thinkingDepth ?? patch.thinkingDepth ?? cfg.thinkingDepth,
+      pauseThresholdMode: cfg.pauseThresholdMode,
+      customPauseThresholdMs: cfg.customPauseThresholdMs,
+      activeChannelId: nextActive?.id ?? targetChannelId,
+      channels: channelsPayload.length > 0 ? channelsPayload : undefined
+    }
+  }
+
+  async function setThinkingDepth(depth: AiThinkingDepth): Promise<void> {
+    const smartStore = useSmartCubeStore()
+    if (!smartStore.aiConfigLoaded) {
+      await smartStore.loadAiConfig()
+    }
+    const payload = buildFullSavePayload({ thinkingDepth: depth })
+    await smartStore.saveAiGatewayConfig(payload)
+  }
+
+  async function switchChannel(channelId: string): Promise<void> {
+    const smartStore = useSmartCubeStore()
+    if (!smartStore.aiConfigLoaded) {
+      await smartStore.loadAiConfig()
+    }
+    fetchModelsError.value = ''
+    const payload = buildFullSavePayload({ activeChannelId: channelId })
+    await smartStore.saveAiGatewayConfig(payload)
+  }
+
+  async function switchModel(modelId: string, thinkingLevels?: AiThinkingDepth[]): Promise<void> {
+    const clean = modelId.trim()
+    if (!clean) return
+    const smartStore = useSmartCubeStore()
+    if (!smartStore.aiConfigLoaded) {
+      await smartStore.loadAiConfig()
+    }
+    const cached = activeChannelModels.value.find((m) => m.id === clean)
+    const levels = thinkingLevels !== undefined ? thinkingLevels : cached?.thinkingLevels
+    const payload = buildFullSavePayload({
+      model: clean,
+      // Explicitly pass [] when model has no gateway thinking levels so previous model's subset clears cleanly
+      supportedThinkingLevels: levels && levels.length > 0 ? levels : []
+    })
+    await smartStore.saveAiGatewayConfig(payload)
+  }
+
+  async function fetchActiveChannelModels(): Promise<AiFetchedModelItem[]> {
+    const smartStore = useSmartCubeStore()
+    if (!smartStore.aiConfigLoaded) {
+      await smartStore.loadAiConfig()
+    }
+    fetchingModels.value = true
+    fetchModelsError.value = ''
+    try {
+      const ch = activeChannel.value
+      const res = await smartStore.fetchAiGatewayModels(
+        ch
+          ? {
+              channelId: ch.id,
+              protocol: ch.protocol,
+              baseUrl: ch.baseUrl,
+              model: ch.model
+            }
+          : undefined
+      )
+      if (!res.ok) {
+        fetchModelsError.value = res.error || '拉取模型列表失败'
+        return []
+      }
+      const chId = ch?.id ?? '__default__'
+      fetchedModelsByChannel.value = {
+        ...fetchedModelsByChannel.value,
+        [chId]: res.models
+      }
+      // Sync current model's gateway-advertised thinking levels if present
+      const currentMatch = res.models.find((m) => m.id === smartStore.aiConfig.model)
+      if (currentMatch) {
+        const nextLevels = currentMatch.thinkingLevels ?? []
+        const prevLevels = smartStore.aiConfig.supportedThinkingLevels ?? []
+        if (nextLevels.join(',') !== prevLevels.join(',')) {
+          await smartStore.saveAiGatewayConfig(
+            buildFullSavePayload({ supportedThinkingLevels: nextLevels })
+          )
+        }
+      }
+      return res.models
+    } finally {
+      fetchingModels.value = false
+    }
   }
 
   async function cancelActiveRequest(): Promise<void> {
@@ -140,154 +266,6 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     streamingReasoning.value = ''
   }
 
-  async function cancelVoice(): Promise<void> {
-    const mode = voiceMode.value
-    detachVoiceListeners()
-    voiceMode.value = 'idle'
-    voiceListening.value = false
-    voicePartialText.value = ''
-    voiceRms.value = 0
-    if (mode === 'recording') {
-      await platformBridge.cancelVoiceRecording?.()
-    } else if (mode === 'system') {
-      await platformBridge.stopVoiceInput?.()
-    }
-  }
-
-  async function finishVoiceRecording(): Promise<string | null> {
-    if (voiceMode.value !== 'recording') return null
-    const settings = useSettingStore()
-    detachVoiceListeners()
-    voiceRms.value = 0
-    voiceMode.value = 'transcribing'
-    voiceError.value = ''
-    try {
-      const res = await platformBridge.stopVoiceRecordingAndTranscribe?.({ locale: settings.locale })
-      if (res?.ok && res.transcript?.trim()) {
-        return res.transcript.trim()
-      }
-      if (res?.error) {
-        voiceError.value = res.error
-        if (/404|未开放|鉴权|未配置/i.test(res.error)) {
-          showSttSetup.value = true
-        }
-      }
-      return null
-    } catch (err) {
-      voiceError.value = err instanceof Error ? err.message : String(err)
-      return null
-    } finally {
-      voiceMode.value = 'idle'
-      voiceListening.value = false
-      voicePartialText.value = ''
-    }
-  }
-
-  async function startCloudSttRecording(): Promise<boolean> {
-    const settings = useSettingStore()
-    const isEn = settings.locale === 'en-US'
-    const target = await resolveVoiceSttTarget()
-    if (!target.ready) {
-      showSttSetup.value = true
-      voiceHint.value = isEn
-        ? 'No system speech service detected. Tap the input box to use your phone keyboard mic right away, or configure a Whisper / SenseVoice STT key below for 1-tap in-app voice.'
-        : '当前手机未内置系统语音服务：你可以直接点下方输入框使用手机键盘自带语音键说话，或在上方配置硅基流动（免费 SenseVoice）/ Whisper 实现应用内一键录音识别。'
-      return false
-    }
-
-    attachVoiceListeners()
-    voiceError.value = ''
-    voiceHint.value = ''
-    voicePartialText.value = ''
-    const started = await platformBridge.startVoiceRecording?.()
-    if (!started?.ok) {
-      detachVoiceListeners()
-      voiceError.value = started?.error || (isEn ? 'Failed to start microphone recording.' : '无法启动麦克风录音。')
-      return false
-    }
-    voiceMode.value = 'recording'
-    voiceListening.value = true
-    return true
-  }
-
-  async function captureVoiceInput(): Promise<string | null> {
-    // If already recording in-app audio, tapping again finishes & transcribes!
-    if (voiceMode.value === 'recording') {
-      return finishVoiceRecording()
-    }
-    if (voiceMode.value === 'system') {
-      await platformBridge.stopVoiceInput?.()
-      return null
-    }
-    if (voiceMode.value === 'transcribing' || voiceListening.value) {
-      return null
-    }
-
-    const settings = useSettingStore()
-    const isEn = settings.locale === 'en-US'
-    voiceError.value = ''
-    voiceHint.value = ''
-    voicePartialText.value = ''
-    await refreshSttConfig()
-
-    // If user explicitly configured custom cloud STT on Android, jump straight into native in-app recording!
-    if (isAndroidNative() && sttConfig.value.mode === 'custom' && sttConfig.value.hasApiKey) {
-      await startCloudSttRecording()
-      return null
-    }
-
-    voiceMode.value = 'system'
-    voiceListening.value = true
-    attachVoiceListeners()
-
-    try {
-      const res = await platformBridge.startVoiceInput?.({
-        locale: settings.locale,
-        prompt: isEn
-          ? 'Ask SuMo AI Coach or describe formulas to add...'
-          : '请说出你的魔方问题或需要 AI 添加的公式...'
-      })
-      if (!res) {
-        voiceError.value = isEn ? 'Voice input unavailable.' : '当前环境暂不支持语音输入。'
-        return null
-      }
-      if (res.ok && res.transcript?.trim()) {
-        return res.transcript.trim()
-      }
-
-      // Domestic Android ROMs without Google/system RecognitionService -> seamless Tier 3 cloud STT or keyboard mic fallback!
-      if (res.noSystemEngine) {
-        detachVoiceListeners()
-        voiceMode.value = 'idle'
-        voiceListening.value = false
-        if (isAndroidNative()) {
-          await startCloudSttRecording()
-        } else {
-          voiceHint.value = isEn
-            ? 'Speech recognition is unavailable in this desktop runtime. Please type directly.'
-            : '当前桌面运行环境未内置语音识别引擎，请直接键盘输入（或在安卓端使用应用内录音 / 键盘语音）。'
-        }
-        return null
-      }
-
-      if (!res.cancelled && res.error) {
-        voiceError.value = res.error
-      }
-      return null
-    } catch (err) {
-      voiceError.value = err instanceof Error ? err.message : String(err)
-      return null
-    } finally {
-      if (voiceMode.value === 'system') {
-        detachVoiceListeners()
-        voiceMode.value = 'idle'
-        voiceListening.value = false
-        voicePartialText.value = ''
-        voiceRms.value = 0
-      }
-    }
-  }
-
   async function addProposalToLibrary(messageId: string, proposalId: string): Promise<AiFormulaProposal | null> {
     const msg = messages.value.find((m) => m.id === messageId)
     if (!msg?.proposals) return null
@@ -302,7 +280,21 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     return updated
   }
 
-  async function sendMessage(rawText: string, inputSource: 'text' | 'voice' = 'text'): Promise<AiAssistantMessage | null> {
+  async function deleteProposalFromLibrary(messageId: string, deleteId: string): Promise<AiDeleteProposal | null> {
+    const msg = messages.value.find((m) => m.id === messageId)
+    if (!msg?.deleteProposals) return null
+    const idx = msg.deleteProposals.findIndex((p) => p.id === deleteId)
+    if (idx < 0) return null
+
+    const library = useLibraryStore()
+    const updated = await applySingleDeleteProposal(msg.deleteProposals[idx], library)
+    const nextList = [...msg.deleteProposals]
+    nextList[idx] = updated
+    msg.deleteProposals = nextList
+    return updated
+  }
+
+  async function sendMessage(rawText: string): Promise<AiAssistantMessage | null> {
     const text = rawText.trim()
     if (!text || busy.value) return null
 
@@ -316,7 +308,6 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       await smartStore.loadAiConfig()
     }
     error.value = ''
-    voiceError.value = ''
 
     if (!smartStore.isAiConfigured) {
       error.value = isEn
@@ -334,18 +325,23 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role: 'user',
       content: text,
-      createdAt: nowStamp(),
-      inputSource
+      createdAt: nowStamp()
     }
     messages.value = [...messages.value, userMsg]
 
-    // Build compact rolling multi-turn context (last 10 turns)
     const historyTurns: AiChatTurn[] = messages.value.slice(-10).map((m) => ({
       role: m.role,
       content: m.content
     }))
 
-    const systemPrompt = buildAiAssistantSystemPrompt(settings.locale, modeStore.currentMode, library.modules)
+    const customSummary = buildLibraryCustomSummary(library)
+    const systemPrompt = buildAiAssistantSystemPrompt(
+      settings.locale,
+      modeStore.currentMode,
+      library.modules,
+      customSummary
+    )
+    const depth = effectiveThinkingDepth.value
     const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     activeRequestId = requestId
     busy.value = true
@@ -361,6 +357,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     try {
       const res = await platformBridge.runAiCompletion(systemPrompt, text, {
         requestId,
+        thinkingDepthOverride: depth,
         messages: historyTurns,
         maxTokens: 1600
       })
@@ -380,8 +377,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
       const parsed = parseAiAssistantReply(res.content, modeStore.currentMode)
       let resolvedProposals = parsed.proposals
+      let resolvedDeletes = parsed.deleteProposals
 
-      // Autonomous formula addition when enabled & requested by AI
       if (resolvedProposals.length > 0 && autoAddFormulas.value && parsed.autoAddRequested) {
         const applied: AiFormulaProposal[] = []
         for (const prop of resolvedProposals) {
@@ -394,14 +391,24 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         resolvedProposals = applied
       }
 
+      if (resolvedDeletes.length > 0 && autoAddFormulas.value && parsed.autoDeleteRequested) {
+        const appliedDeletes: AiDeleteProposal[] = []
+        for (const del of resolvedDeletes) {
+          appliedDeletes.push(await applySingleDeleteProposal(del, library))
+        }
+        resolvedDeletes = appliedDeletes
+      }
+
       const assistantMsg: AiAssistantMessage = {
         id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'assistant',
         content: parsed.displayText || res.content.trim(),
         reasoning: res.reasoningContent || streamingReasoning.value.trim() || undefined,
         proposals: resolvedProposals.length > 0 ? resolvedProposals : undefined,
+        deleteProposals: resolvedDeletes.length > 0 ? resolvedDeletes : undefined,
         createdAt: nowStamp(),
         model: res.model || smartStore.aiConfig.model,
+        thinkingDepth: res.thinkingDepth ?? depth,
         latencyMs: res.latencyMs
       }
       messages.value = [...messages.value, assistantMsg]
@@ -425,26 +432,25 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     streamingReasoning,
     error,
     autoAddFormulas,
-    voiceListening,
-    voiceMode,
-    voicePartialText,
-    voiceRms,
-    voiceError,
-    voiceHint,
-    sttConfig,
-    showSttSetup,
+    activeChannel,
+    activeChannelModels,
+    fetchingModels,
+    fetchModelsError,
+    availableThinkingOptions,
+    isGatewayProvidedDepth,
+    effectiveThinkingDepth,
     hasHistory,
     openModal,
     closeModal,
     setAutoAddFormulas,
+    setThinkingDepth,
+    switchChannel,
+    switchModel,
+    fetchActiveChannelModels,
     clearHistory,
     cancelActiveRequest,
-    refreshSttConfig,
-    updateSttConfig,
-    captureVoiceInput,
-    finishVoiceRecording,
-    cancelVoice,
     addProposalToLibrary,
+    deleteProposalFromLibrary,
     sendMessage
   }
 })

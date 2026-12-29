@@ -22,10 +22,27 @@ export interface AiFormulaProposal {
   targetStateId?: number
 }
 
+export type AiDeleteTargetType = 'formula' | 'state' | 'module'
+
+export interface AiDeleteProposal {
+  id: string
+  cubeMode: CubeMode
+  targetType: AiDeleteTargetType
+  moduleName?: string
+  code?: string
+  stateName?: string
+  formula?: string
+  reason: string
+  status: 'pending' | 'deleted' | 'not_found' | 'error'
+  statusMessage?: string
+}
+
 export interface ParsedAiAssistantReply {
   displayText: string
   autoAddRequested: boolean
+  autoDeleteRequested: boolean
   proposals: AiFormulaProposal[]
+  deleteProposals: AiDeleteProposal[]
 }
 
 const VALID_MODES = new Set<CubeMode>(['2x2', '3x3', '4x4'])
@@ -47,19 +64,32 @@ function normalizeHand(raw: unknown): GripHand {
   return VALID_HANDS.has(s as GripHand) ? (s as GripHand) : 'middle'
 }
 
+function normalizeDeleteTargetType(raw: unknown, hasFormula: boolean, hasState: boolean): AiDeleteTargetType {
+  const s = String(raw || '').trim().toLowerCase()
+  if (s === 'module' || s === 'system' || s === '体系' || s === '模块') return 'module'
+  if (s === 'state' || s === 'case' || s === '状态') return 'state'
+  if (s === 'formula' || s === 'alg' || s === 'algorithm' || s === '公式') return 'formula'
+  if (hasFormula) return 'formula'
+  if (hasState) return 'state'
+  return 'module'
+}
+
 export function buildAiAssistantSystemPrompt(
   locale: AppLocale,
   activeMode: CubeMode,
-  existingModules: readonly ModuleRecord[]
+  existingModules: readonly ModuleRecord[],
+  customSummaryText?: string
 ): string {
-  const modList = existingModules.map((m) => m.name).join(', ') || 'LBL, F2L, OLL, PLL'
+  const modList = existingModules.map((m) => `${m.name}${m.type === 'custom' ? '(自定义)' : ''}`).join(', ') || 'LBL, F2L, OLL, PLL'
+  const customContext = customSummaryText?.trim() ? `\n${customSummaryText.trim()}` : ''
+
   if (locale === 'en-US') {
     return [
       'You are SuMo AI Cubing Coach & Formula Librarian inside the SuMo Rubik\'s Cube app.',
-      `Current active cube mode: ${activeMode}. Existing modules in this mode: ${modList}.`,
+      `Current active cube mode: ${activeMode}. Existing modules in this mode: ${modList}.${customContext}`,
       'Answer user questions about speedcubing, fingertricks, lookahead, CFOP/Roux/Ortega/4x4 parity, and cube patterns concisely and accurately.',
-      'IMPORTANT — Autonomous Formula Library Action:',
-      'Whenever the user asks to add, save, create, recommend-and-add, or collect formulas/algorithms/cases into their formula library, append ONE fenced JSON block at the very end of your reply with language tag `sumo-formulas`:',
+      'IMPORTANT — Autonomous Formula Library Actions:',
+      '1) To ADD formulas/cases/modules, append ONE fenced JSON block with language tag `sumo-formulas`:',
       '```sumo-formulas',
       '{',
       '  "autoAdd": true,',
@@ -78,20 +108,35 @@ export function buildAiAssistantSystemPrompt(
       '  ]',
       '}',
       '```',
-      'Notation rules: strictly use standard space-separated WCA notation valid for the target cubeMode:',
-      '- 2x2: U R F D L B with \', 2, x y z',
-      '- 3x3: U R F D L B, M E S, Rw Lw Uw Dw Fw Bw (or r l u d f b), x y z, optional grouping parentheses (R U R\' U\')',
-      '- 4x4: standard 3x3 moves + wide/slice moves Rw Lw Uw Dw Fw Bw, 2R 2L 2U 2D 2F 2B (space-separated!).',
-      'Do NOT emit `sumo-formulas` when the user is only chatting or asking a theory question without wanting formulas added.'
+      '2) To DELETE formulas, cases, or custom modules when the user asks to remove/delete them, append ONE fenced JSON block with language tag `sumo-delete`:',
+      '```sumo-delete',
+      '{',
+      '  "autoDelete": true,',
+      '  "items": [',
+      '    {',
+      '      "cubeMode": "3x3",',
+      '      "targetType": "state",',
+      '      "moduleName": "AI Patterns",',
+      '      "code": "PAT-CUBE",',
+      '      "stateName": "Cube in a Cube",',
+      '      "formula": "",',
+      '      "reason": "Delete requested custom case"',
+      '    }',
+      '  ]',
+      '}',
+      '```',
+      'targetType can be "formula" (delete one algorithm), "state" (delete a case and its algorithms), or "module" (delete a custom module; built-in modules cannot be deleted).',
+      'Notation rules for adding: strictly use space-separated WCA notation valid for the target cubeMode (2x2: U R F D L B x y z; 3x3: + M E S Rw/r etc.; 4x4: + 2R 2U etc. space-separated).',
+      'Do NOT emit `sumo-formulas` or `sumo-delete` when the user is only chatting without asking to modify the library.'
     ].join('\n')
   }
 
   return [
     '你是「素魔 SuMo」魔方应用内置的 AI 魔方教练与公式库助手。',
-    `用户当前所在阶数：${activeMode}；该阶数已有公式体系：${modList}。`,
+    `用户当前所在阶数：${activeMode}；该阶数已有公式体系：${modList}。${customContext}`,
     '请用简洁、专业、易懂的中文回答用户的魔方手法、观察、CFOP/桥式/层先/二阶/四阶特殊情况或花式图案问题。',
-    '【重要能力：自由添加公式到用户的公式库】',
-    '当用户希望添加、补充、收集、或让你推荐并写入新公式/替代手法/自定义状态/花式图案到公式库时，请在回复末尾附带唯一一个语言标记为 `sumo-formulas` 的 JSON 代码块：',
+    '【重要能力 1：自由添加公式到公式库】',
+    '当用户希望添加、补充、收集、或让你推荐并写入新公式/替代手法/自定义状态/花式图案时，请在回复末尾附带唯一一个语言标记为 `sumo-formulas` 的 JSON 代码块：',
     '```sumo-formulas',
     '{',
     '  "autoAdd": true,',
@@ -110,113 +155,202 @@ export function buildAiAssistantSystemPrompt(
     '  ]',
     '}',
     '```',
-    '公式符号规范（务必严格遵守并用空格分隔每一步，确保可直接通过校验与 3D 演示）：',
+    '【重要能力 2：删除公式库中的公式 / 状态 / 自定义体系】',
+    '当用户明确要求删除、移除、清理某条公式、某个状态或某个自定义公式体系时，请在回复末尾附带唯一一个语言标记为 `sumo-delete` 的 JSON 代码块：',
+    '```sumo-delete',
+    '{',
+    '  "autoDelete": true,',
+    '  "items": [',
+    '    {',
+    '      "cubeMode": "3x3",',
+    '      "targetType": "state",',
+    '      "moduleName": "AI 花式图案",',
+    '      "code": "PAT-CUBE",',
+    '      "stateName": "六面回字",',
+    '      "formula": "",',
+    '      "reason": "按用户要求删除该自定义状态"',
+    '    }',
+    '  ]',
+    '}',
+    '```',
+    '其中 `targetType` 可选：`"formula"`（仅删除指定公式）、`"state"`（删除该状态及其公式）、`"module"`（删除自定义公式体系；内置官方体系受保护不可删除）。',
+    '添加公式时的符号规范（每步用空格分隔，确保可通过校验与 3D 演示）：',
     '- 2x2：仅使用 U R F D L B（含 \'、2）及整体转动 x y z；',
-    '- 3x3：使用 U R F D L B、中层 M E S、双层 Rw Lw Uw Dw Fw Bw（或 r l u d f b）、x y z，可用括号如 (R U R\' U\')；',
-    '- 4x4：支持三阶符号及双层/内层 Rw Lw Uw Dw Fw Bw、2R 2L 2U 2D 2F 2B（每步之间务必加空格，避免 U2R 连写）。',
-    '如果用户只是普通聊天提问、没有表达添加公式的需求，请直接自然回复，不要附带 `sumo-formulas` 代码块。'
+    '- 3x3：使用 U R F D L B、中层 M E S、双层 Rw Lw Uw Dw Fw Bw（或 r l u d f b）、x y z；',
+    '- 4x4：支持三阶符号及 Rw Lw Uw Dw Fw Bw、2R 2L 2U 2D 2F 2B（每步之间务必加空格）。',
+    '普通聊天提问、未要求增删公式时，请直接自然回复，不要附带上述 JSON 代码块。'
   ].join('\n')
 }
 
 export function parseAiAssistantReply(rawText: string, defaultMode: CubeMode = '3x3'): ParsedAiAssistantReply {
-  const source = String(rawText || '')
-  const fenceRegex = /```(?:sumo-formulas|sumo_formulas)\s*([\s\S]*?)```/i
-  const match = source.match(fenceRegex)
+  let working = String(rawText || '')
+  let autoAddRequested = false
+  let autoDeleteRequested = false
+  const proposals: AiFormulaProposal[] = []
+  const deleteProposals: AiDeleteProposal[] = []
 
-  if (!match) {
-    return {
-      displayText: source.trim(),
-      autoAddRequested: false,
-      proposals: []
+  // 1. Parse `sumo-formulas` block (Add)
+  const addRegex = /```(?:sumo-formulas|sumo_formulas)\s*([\s\S]*?)```/i
+  const addMatch = working.match(addRegex)
+  if (addMatch) {
+    try {
+      const parsed = JSON.parse(addMatch[1].trim()) as {
+        autoAdd?: boolean
+        items?: Array<Record<string, unknown>>
+      }
+      const rawItems = Array.isArray(parsed)
+        ? (parsed as Array<Record<string, unknown>>)
+        : Array.isArray(parsed?.items)
+          ? parsed.items
+          : []
+      autoAddRequested = Array.isArray(parsed) ? true : parsed?.autoAdd !== false
+
+      for (let i = 0; i < rawItems.length; i++) {
+        const rec = rawItems[i]
+        if (!rec || typeof rec !== 'object') continue
+        const formula = String(rec.formula ?? rec.alg ?? rec.algorithm ?? rec.content ?? '').trim()
+        if (!formula) continue
+        const cubeMode = normalizeCubeMode(rec.cubeMode ?? rec.mode, defaultMode)
+        const moduleName = String(rec.moduleName ?? rec.module ?? rec.system ?? 'AI 自定义公式').trim() || 'AI 自定义公式'
+        const setName = String(rec.setName ?? rec.set ?? '').trim() || undefined
+        const stateName =
+          String(rec.stateName ?? rec.name ?? rec.title ?? rec.code ?? `AI 公式 #${i + 1}`).trim() || `AI 公式 #${i + 1}`
+        const code = String(rec.code ?? stateName).trim().slice(0, 24) || stateName.slice(0, 24)
+        const desc = String(rec.desc ?? rec.description ?? '').trim()
+        const remark = String(rec.remark ?? rec.note ?? '由 AI 助手生成').trim()
+        const hand = normalizeHand(rec.hand)
+
+        const check = validateFormula(formula, cubeMode)
+        proposals.push({
+          id: `prop-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          cubeMode,
+          moduleName,
+          setName,
+          code,
+          stateName,
+          desc,
+          formula,
+          formattedFormula: check.valid ? check.formatted : undefined,
+          hand,
+          remark,
+          valid: check.valid,
+          validationError: check.valid ? undefined : check.error ?? '公式格式校验未通过',
+          status: check.valid ? 'pending' : 'error',
+          statusMessage: check.valid ? undefined : check.error ?? '公式格式校验未通过'
+        })
+      }
+      working = working.replace(addRegex, '').trim()
+    } catch {
+      // Keep raw block visible if malformed JSON
     }
   }
 
-  const displayText = source.replace(fenceRegex, '').trim()
-  const jsonBody = match[1].trim()
+  // 2. Parse `sumo-delete` block (Delete)
+  const delRegex = /```(?:sumo-delete|sumo_delete)\s*([\s\S]*?)```/i
+  const delMatch = working.match(delRegex)
+  if (delMatch) {
+    try {
+      const parsed = JSON.parse(delMatch[1].trim()) as {
+        autoDelete?: boolean
+        items?: Array<Record<string, unknown>>
+      }
+      const rawItems = Array.isArray(parsed)
+        ? (parsed as Array<Record<string, unknown>>)
+        : Array.isArray(parsed?.items)
+          ? parsed.items
+          : []
+      autoDeleteRequested = Array.isArray(parsed) ? true : parsed?.autoDelete !== false
 
-  try {
-    const parsed = JSON.parse(jsonBody) as {
-      autoAdd?: boolean
-      items?: Array<Record<string, unknown>>
-    }
-    const rawItems = Array.isArray(parsed)
-      ? (parsed as Array<Record<string, unknown>>)
-      : Array.isArray(parsed?.items)
-        ? parsed.items
-        : []
-    const autoAddRequested = Array.isArray(parsed) ? true : parsed?.autoAdd !== false
+      for (let i = 0; i < rawItems.length; i++) {
+        const rec = rawItems[i]
+        if (!rec || typeof rec !== 'object') continue
+        const cubeMode = normalizeCubeMode(rec.cubeMode ?? rec.mode, defaultMode)
+        const moduleName = String(rec.moduleName ?? rec.module ?? rec.system ?? '').trim() || undefined
+        const stateName = String(rec.stateName ?? rec.name ?? rec.title ?? '').trim() || undefined
+        const code = String(rec.code ?? '').trim() || undefined
+        const formula = String(rec.formula ?? rec.alg ?? rec.content ?? '').trim() || undefined
+        const reason = String(rec.reason ?? rec.note ?? '按用户要求删除').trim()
+        const targetType = normalizeDeleteTargetType(
+          rec.targetType ?? rec.type,
+          Boolean(formula),
+          Boolean(stateName || code)
+        )
 
-    const proposals: AiFormulaProposal[] = []
-    for (let i = 0; i < rawItems.length; i++) {
-      const rec = rawItems[i]
-      if (!rec || typeof rec !== 'object') continue
-      const formula = String(rec.formula ?? rec.alg ?? rec.algorithm ?? rec.content ?? '').trim()
-      if (!formula) continue
-      const cubeMode = normalizeCubeMode(rec.cubeMode ?? rec.mode, defaultMode)
-      const moduleName = String(rec.moduleName ?? rec.module ?? rec.system ?? 'AI 自定义公式').trim() || 'AI 自定义公式'
-      const setName = String(rec.setName ?? rec.set ?? '').trim() || undefined
-      const stateName =
-        String(rec.stateName ?? rec.name ?? rec.title ?? rec.code ?? `AI 公式 #${i + 1}`).trim() || `AI 公式 #${i + 1}`
-      const code = String(rec.code ?? stateName).trim().slice(0, 24) || stateName.slice(0, 24)
-      const desc = String(rec.desc ?? rec.description ?? '').trim()
-      const remark = String(rec.remark ?? rec.note ?? '由 AI 助手生成').trim()
-      const hand = normalizeHand(rec.hand)
+        if (!moduleName && !stateName && !code && !formula) continue
+        deleteProposals.push({
+          id: `del-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          cubeMode,
+          targetType,
+          moduleName,
+          code,
+          stateName,
+          formula,
+          reason,
+          status: 'pending'
+        })
+      }
+      working = working.replace(delRegex, '').trim()
+    } catch {
+      // Keep raw block visible if malformed JSON
+    }
+  }
 
-      const check = validateFormula(formula, cubeMode)
-      proposals.push({
-        id: `prop-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        cubeMode,
-        moduleName,
-        setName,
-        code,
-        stateName,
-        desc,
-        formula,
-        formattedFormula: check.valid ? check.formatted : undefined,
-        hand,
-        remark,
-        valid: check.valid,
-        validationError: check.valid ? undefined : check.error ?? '公式格式校验未通过',
-        status: check.valid ? 'pending' : 'error',
-        statusMessage: check.valid ? undefined : check.error ?? '公式格式校验未通过'
-      })
+  let displayText = working.trim()
+  if (!displayText) {
+    if (proposals.length > 0 && deleteProposals.length > 0) {
+      displayText = `已整理 ${proposals.length} 条新增公式与 ${deleteProposals.length} 条删除操作：`
+    } else if (proposals.length > 0) {
+      displayText = `已为你整理 ${proposals.length} 条公式方案：`
+    } else if (deleteProposals.length > 0) {
+      displayText = `已整理 ${deleteProposals.length} 条公式库删除操作：`
     }
+  }
 
-    return {
-      displayText:
-        displayText ||
-        (proposals.length > 0 ? `已为你整理 ${proposals.length} 条公式方案：` : ''),
-      autoAddRequested,
-      proposals
-    }
-  } catch {
-    // Malformed JSON block: show clean raw text without crashing
-    return {
-      displayText: source.trim(),
-      autoAddRequested: false,
-      proposals: []
-    }
+  return {
+    displayText,
+    autoAddRequested,
+    autoDeleteRequested,
+    proposals,
+    deleteProposals
   }
 }
 
 export interface LibraryStoreAdapter {
   activeMode: CubeMode
   modules: ModuleRecord[]
+  states: Array<{ id?: number; code: string; name: string; presetKey?: string }>
+  formulas: Array<{ id?: number; stateId: number; formatted: string; content: string; remark: string }>
   loadMode: (mode: CubeMode) => Promise<void>
   getSetsByModule: (moduleId: number) => Array<{ id?: number; name: string; type: string }>
-  getStatesBySet: (setId: number) => Array<{ id?: number; code: string; name: string }>
-  getFormulasByState: (stateId: number) => Array<{ id?: number; formatted: string; content: string }>
+  getStatesBySet: (setId: number) => Array<{ id?: number; code: string; name: string; presetKey?: string }>
+  getFormulasByState: (stateId: number) => Array<{ id?: number; formatted: string; content: string; remark: string }>
   addModule: (name: string, desc: string, color?: string) => Promise<number>
+  deleteModuleCascade: (moduleId: number) => Promise<void>
   addSet: (moduleId: number, name: string, desc?: string) => Promise<number>
   addState: (
     moduleId: number,
     targetSetId: number,
     payload: { code?: string; name: string; desc?: string }
   ) => Promise<number>
+  deleteStatePermanently: (stateId: number) => Promise<void>
   addFormula: (
     stateId: number,
     payload: { content: string; hand?: GripHand; remark?: string; isScramble?: boolean }
   ) => Promise<number>
+  deleteFormula: (formulaId: number) => Promise<void>
+}
+
+export function buildLibraryCustomSummary(library: LibraryStoreAdapter): string {
+  const customMods = library.modules.filter((m) => m.type === 'custom')
+  const customStates = library.states.filter((s) => !s.presetKey).slice(-15)
+  const parts: string[] = []
+  if (customMods.length > 0) {
+    parts.push(`用户自定义体系：${customMods.map((m) => m.name).join('、')}`)
+  }
+  if (customStates.length > 0) {
+    parts.push(`用户自定义状态：${customStates.map((s) => `${s.code}(${s.name})`).join('、')}`)
+  }
+  return parts.join('；')
 }
 
 function findMatchingModule(modules: readonly ModuleRecord[], rawName: string): ModuleRecord | undefined {
@@ -224,7 +358,6 @@ function findMatchingModule(modules: readonly ModuleRecord[], rawName: string): 
   if (!target) return undefined
   const exact = modules.find((m) => m.name.trim().toLowerCase() === target)
   if (exact) return exact
-  // Common alias matching (e.g. "Roux" -> "桥式 (Roux)", "LBL" -> "层先法", "Ortega" -> "Ortega 面先法")
   const aliasPairs: Array<[RegExp, RegExp]> = [
     [/^(lbl|层先|新手)$/i, /层先/i],
     [/^(roux|桥式|cmll)$/i, /桥式|roux/i],
@@ -269,7 +402,6 @@ export async function applySingleFormulaProposal(
       await library.loadMode(proposal.cubeMode)
     }
 
-    // 1. Find or create target module
     let mod = findMatchingModule(library.modules, proposal.moduleName)
     let moduleId = mod?.id
     if (moduleId === undefined) {
@@ -281,7 +413,6 @@ export async function applySingleFormulaProposal(
       mod = library.modules.find((m) => m.id === moduleId)
     }
 
-    // 2. Resolve target set ("全部状态" built-in set or requested custom set)
     const modSets = library.getSetsByModule(moduleId)
     const builtInAllSet = modSets.find((s) => s.type === 'builtIn') ?? modSets[0]
     if (!builtInAllSet?.id) {
@@ -300,11 +431,10 @@ export async function applySingleFormulaProposal(
       }
     }
 
-    // 3. Find existing state by code or name inside this module, or create a new state
     const existingStates = library.getStatesBySet(builtInAllSet.id)
     const normCode = proposal.code.trim().toLowerCase()
     const normName = proposal.stateName.trim().toLowerCase()
-    let matchedState = existingStates.find(
+    const matchedState = existingStates.find(
       (s) =>
         (normCode && s.code.trim().toLowerCase() === normCode) ||
         s.name.trim().toLowerCase() === normName
@@ -319,7 +449,6 @@ export async function applySingleFormulaProposal(
       })
     }
 
-    // 4. Deduplicate formula on the matched state
     const existingFormulas = library.getFormulasByState(stateId)
     const targetFormatted = (proposal.formattedFormula || proposal.formula).replace(/\s+/g, ' ').trim()
     const duplicate = existingFormulas.some(
@@ -350,6 +479,145 @@ export async function applySingleFormulaProposal(
       targetModuleId: moduleId,
       targetSetId,
       targetStateId: stateId
+    }
+  } catch (err) {
+    return {
+      ...proposal,
+      status: 'error',
+      statusMessage: err instanceof Error ? err.message : String(err)
+    }
+  } finally {
+    if (library.activeMode !== prevMode) {
+      await library.loadMode(prevMode)
+    }
+  }
+}
+
+function normalizeAlgForCompare(raw: string): string {
+  return raw.replace(/[()]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+/**
+ * Deletes a requested formula, state, or custom module from the Dexie-backed formula library.
+ * Built-in official modules are strictly protected from cascade deletion.
+ */
+export async function applySingleDeleteProposal(
+  proposal: AiDeleteProposal,
+  library: LibraryStoreAdapter
+): Promise<AiDeleteProposal> {
+  const prevMode = library.activeMode
+  try {
+    if (library.activeMode !== proposal.cubeMode) {
+      await library.loadMode(proposal.cubeMode)
+    }
+
+    // 1. Delete custom module
+    if (proposal.targetType === 'module') {
+      const targetName = proposal.moduleName || proposal.stateName || proposal.code || ''
+      const mod = findMatchingModule(library.modules, targetName)
+      if (!mod?.id) {
+        return {
+          ...proposal,
+          status: 'not_found',
+          statusMessage: `未在 ${proposal.cubeMode} 中找到公式体系「${targetName}」`
+        }
+      }
+      if (mod.type === 'builtIn') {
+        return {
+          ...proposal,
+          status: 'error',
+          statusMessage: `「${mod.name}」为内置官方体系，受保护不可整块删除（可单独删除其中某条自定义公式）`
+        }
+      }
+      await library.deleteModuleCascade(mod.id)
+      return {
+        ...proposal,
+        status: 'deleted',
+        statusMessage: `已从 ${proposal.cubeMode} 删除自定义体系「${mod.name}」`
+      }
+    }
+
+    // Gather candidate states (scoped to specified module first, falling back to all states in cubeMode)
+    let candidateStates = [...library.states]
+    if (proposal.moduleName) {
+      const mod = findMatchingModule(library.modules, proposal.moduleName)
+      if (mod?.id !== undefined) {
+        const allSet = library.getSetsByModule(mod.id).find((s) => s.type === 'builtIn') ?? library.getSetsByModule(mod.id)[0]
+        if (allSet?.id !== undefined) {
+          const modStates = library.getStatesBySet(allSet.id)
+          if (modStates.length > 0) candidateStates = modStates
+        }
+      }
+    }
+
+    const normCode = (proposal.code || '').trim().toLowerCase()
+    const normName = (proposal.stateName || '').trim().toLowerCase()
+    const matchedState = candidateStates.find((s) => {
+      const sc = s.code.trim().toLowerCase()
+      const sn = s.name.trim().toLowerCase()
+      if (normCode && sc === normCode) return true
+      if (normName && sn === normName) return true
+      if (normName && (sn.includes(normName) || normName.includes(sn))) return true
+      if (normCode && sc.includes(normCode)) return true
+      return false
+    })
+
+    // 2. Delete entire state
+    if (proposal.targetType === 'state') {
+      if (!matchedState?.id) {
+        return {
+          ...proposal,
+          status: 'not_found',
+          statusMessage: `未找到状态「${proposal.stateName || proposal.code || ''}」`
+        }
+      }
+      await library.deleteStatePermanently(matchedState.id)
+      return {
+        ...proposal,
+        status: 'deleted',
+        statusMessage: `已从 ${proposal.cubeMode} 删除状态「${matchedState.name}」`
+      }
+    }
+
+    // 3. Delete specific formula
+    const normTargetAlg = proposal.formula ? normalizeAlgForCompare(proposal.formula) : ''
+    let targetFormula: { id?: number; formatted: string; content: string; remark: string } | undefined
+
+    if (matchedState?.id !== undefined) {
+      const stateFormulas = library.getFormulasByState(matchedState.id)
+      if (normTargetAlg) {
+        targetFormula = stateFormulas.find(
+          (f) =>
+            normalizeAlgForCompare(f.formatted) === normTargetAlg ||
+            normalizeAlgForCompare(f.content) === normTargetAlg
+        )
+      } else if (stateFormulas.length === 1) {
+        targetFormula = stateFormulas[0]
+      }
+    }
+
+    // Fallback global formula search in active cubeMode if state wasn't matched directly
+    if (!targetFormula && normTargetAlg) {
+      targetFormula = library.formulas.find(
+        (f) =>
+          normalizeAlgForCompare(f.formatted) === normTargetAlg ||
+          normalizeAlgForCompare(f.content) === normTargetAlg
+      )
+    }
+
+    if (!targetFormula?.id) {
+      return {
+        ...proposal,
+        status: 'not_found',
+        statusMessage: `未在 ${proposal.cubeMode} 中找到匹配的公式「${proposal.formula || proposal.stateName || ''}」`
+      }
+    }
+
+    await library.deleteFormula(targetFormula.id)
+    return {
+      ...proposal,
+      status: 'deleted',
+      statusMessage: `已从 ${proposal.cubeMode} 删除公式 ${targetFormula.formatted}`
     }
   } catch (err) {
     return {

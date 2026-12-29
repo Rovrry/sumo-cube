@@ -527,7 +527,7 @@ function toggleThemeMode(event?: MouseEvent) {
       >
         <span class="inline-flex items-center gap-2 truncate">
           <Sparkles class="h-3.5 w-3.5 shrink-0" />
-          {{ isEn ? 'AI Chat & Add Formulas' : 'AI 助手 · 语音/加公式' }}
+          {{ isEn ? 'AI Assistant · Manage Formulas' : 'AI 助手 · 增删公式' }}
         </span>
         <kbd class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: color-mix(in srgb, var(--accent) 32%, transparent); background: var(--bg-surface)">Ctrl J</kbd>
       </button>

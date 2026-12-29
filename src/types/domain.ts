@@ -330,31 +330,6 @@ export interface AiLlmCompletionOptions {
   maxTokens?: number
 }
 
-export interface AiVoiceRecognitionResult {
-  ok: boolean
-  transcript?: string
-  cancelled?: boolean
-  noSystemEngine?: boolean
-  mode?: 'system' | 'cloud-stt'
-  error?: string
-}
-
-export interface AiVoiceSttConfig {
-  mode: 'auto' | 'custom'
-  baseUrl: string
-  model: string
-  hasApiKey: boolean
-  maskedApiKey: string
-}
-
-export interface AiVoiceSttSavePayload {
-  mode: 'auto' | 'custom'
-  baseUrl: string
-  model: string
-  apiKey?: string
-  clearApiKey?: boolean
-}
-
 export interface AiStreamChunkEvent {
   requestId: string
   deltaText?: string
@@ -395,13 +370,6 @@ export interface CubebaseElectronAPI {
   disconnectNativeBleCube?: () => Promise<void>
   onNativeBleNotification?: (listener: (payload: { deviceId: string; bytes: Uint8Array }) => void) => () => void
   onNativeBleDisconnected?: (listener: (deviceId: string) => void) => () => void
-  startVoiceInput?: (options?: { locale?: string; prompt?: string }) => Promise<AiVoiceRecognitionResult>
-  stopVoiceInput?: () => Promise<void>
-  startVoiceRecording?: () => Promise<{ ok: boolean; error?: string }>
-  stopVoiceRecordingAndTranscribe?: (options?: { locale?: string }) => Promise<AiVoiceRecognitionResult>
-  cancelVoiceRecording?: () => Promise<void>
-  onVoicePartial?: (listener: (text: string) => void) => () => void
-  onVoiceRms?: (listener: (rms: number) => void) => () => void
   startPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
   stopPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
   onPhoneGyroPacket?: (listener: (packet: PhoneGyroPacket) => void) => () => void

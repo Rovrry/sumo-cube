@@ -1,6 +1,6 @@
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import { NativeAiBridge, SmartCubeBle } from '@/utils/androidNativePlugins'
+import { SmartCubeBle } from '@/utils/androidNativePlugins'
 import {
   cancelLocalAiCompletion,
   fetchLocalAiModels,
@@ -10,8 +10,7 @@ import {
   persistAndroidKeystoreSecrets,
   runLocalAiCompletion,
   saveLocalAiConfig,
-  testLocalAiConnection,
-  transcribeAndroidAudioFile
+  testLocalAiConnection
 } from '@/utils/mobileAiGateway'
 import { isAndroidNative, isCapacitorNative } from '@/utils/mobileEnv'
 import type {
@@ -22,7 +21,6 @@ import type {
   AiLlmCompletionOptions,
   AiLlmCompletionResult,
   AiStreamChunkEvent,
-  AiVoiceRecognitionResult,
   AppRuntimeInfo,
   BluetoothAdapterStatus,
   BluetoothDeviceSummary,
@@ -38,18 +36,6 @@ function base64ToUint8Array(b64: string): Uint8Array {
     out[i] = binary.charCodeAt(i)
   }
   return out
-}
-
-interface BrowserSpeechRecognitionLike {
-  lang: string
-  interimResults: boolean
-  maxAlternatives: number
-  continuous: boolean
-  onresult: ((ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null
-  onerror: ((ev: { error?: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
 }
 
 const WEB_FALLBACK_VERSION = '1.11.0'
@@ -291,153 +277,6 @@ export const platformBridge: CubebaseElectronAPI = {
     return () => {
       active = false
       void handlePromise.then((h) => h.remove()).catch(() => {})
-    }
-  },
-
-  async startVoiceInput(options?: { locale?: string; prompt?: string }): Promise<AiVoiceRecognitionResult> {
-    const locale = options?.locale || 'zh-CN'
-    if (isAndroidNative()) {
-      try {
-        return await NativeAiBridge.startVoiceRecognition({
-          locale,
-          prompt: options?.prompt || (locale.startsWith('en') ? 'Speak your cubing question or formula request...' : '请说出你的魔方问题或想添加的公式...')
-        })
-      } catch (err) {
-        return {
-          ok: false,
-          error: `调起系统语音识别失败：${err instanceof Error ? err.message : String(err)}`
-        }
-      }
-    }
-
-    if (typeof window === 'undefined') {
-      return { ok: false, error: '当前运行环境不支持语音输入，请使用键盘输入。' }
-    }
-    const SpeechCtor = (
-      window as Window & {
-        SpeechRecognition?: new () => BrowserSpeechRecognitionLike
-        webkitSpeechRecognition?: new () => BrowserSpeechRecognitionLike
-      }
-    ).SpeechRecognition ||
-      (
-        window as Window & {
-          webkitSpeechRecognition?: new () => BrowserSpeechRecognitionLike
-        }
-      ).webkitSpeechRecognition
-
-    if (!SpeechCtor) {
-      return {
-        ok: false,
-        noSystemEngine: true,
-        error: locale.startsWith('en')
-          ? 'System speech recognition is unavailable in this runtime.'
-          : '当前运行环境未内置系统语音识别引擎。'
-      }
-    }
-
-    return new Promise<AiVoiceRecognitionResult>((resolve) => {
-      let settled = false
-      const finish = (res: AiVoiceRecognitionResult) => {
-        if (settled) return
-        settled = true
-        resolve(res)
-      }
-      try {
-        const rec = new SpeechCtor()
-        rec.lang = locale
-        rec.interimResults = false
-        rec.maxAlternatives = 1
-        rec.continuous = false
-        rec.onresult = (ev) => {
-          const text = ev?.results?.[0]?.[0]?.transcript?.trim() || ''
-          if (text) {
-            finish({ ok: true, transcript: text })
-          } else {
-            finish({ ok: false, error: locale.startsWith('en') ? 'No speech detected.' : '未识别到清晰语音，请重试。' })
-          }
-        }
-        rec.onerror = (ev) => {
-          const code = ev?.error || ''
-          if (code === 'aborted' || code === 'no-speech') {
-            finish({ ok: false, cancelled: code === 'aborted', error: code === 'no-speech' ? '未检测到语音输入' : undefined })
-          } else if (code === 'not-allowed' || code === 'service-not-allowed') {
-            finish({ ok: false, error: '麦克风权限被拒绝，请在系统设置中授予权限。' })
-          } else {
-            finish({ ok: false, error: `语音识别出错（${code || 'network'}），请改用键盘输入。` })
-          }
-        }
-        rec.onend = () => {
-          finish({ ok: false, cancelled: true })
-        }
-        rec.start()
-      } catch (err) {
-        finish({ ok: false, error: `无法启动语音识别：${err instanceof Error ? err.message : String(err)}` })
-      }
-    })
-  },
-
-  async stopVoiceInput(): Promise<void> {
-    if (isAndroidNative()) {
-      await NativeAiBridge.stopVoiceRecognition().catch(() => {})
-    }
-  },
-
-  async startVoiceRecording(): Promise<{ ok: boolean; error?: string }> {
-    if (!isAndroidNative()) {
-      return { ok: false, error: '当前桌面环境请直接使用键盘输入。' }
-    }
-    try {
-      const res = await NativeAiBridge.startAudioRecording()
-      return { ok: Boolean(res?.recording) }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  },
-
-  async stopVoiceRecordingAndTranscribe(options?: { locale?: string }): Promise<AiVoiceRecognitionResult> {
-    if (!isAndroidNative()) {
-      return { ok: false, error: '当前环境不支持原生录音转写。' }
-    }
-    try {
-      const rec = await NativeAiBridge.stopAudioRecording()
-      if (!rec?.ok || !rec.filePath) {
-        return { ok: false, error: rec?.error || '录音失败，请重试。' }
-      }
-      return await transcribeAndroidAudioFile(rec.filePath, options?.locale || 'zh-CN')
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  },
-
-  async cancelVoiceRecording(): Promise<void> {
-    if (isAndroidNative()) {
-      await NativeAiBridge.cancelAudioRecording().catch(() => {})
-    }
-  },
-
-  onVoicePartial(listener: (text: string) => void) {
-    if (!isAndroidNative()) return () => {}
-    let active = true
-    const p = NativeAiBridge.addListener('aiVoicePartial', (ev) => {
-      if (!active) return
-      if (typeof ev?.text === 'string') listener(ev.text)
-    })
-    return () => {
-      active = false
-      void p.then((h) => h.remove()).catch(() => {})
-    }
-  },
-
-  onVoiceRms(listener: (rms: number) => void) {
-    if (!isAndroidNative()) return () => {}
-    let active = true
-    const p = NativeAiBridge.addListener('aiVoiceRms', (ev) => {
-      if (!active) return
-      if (typeof ev?.rms === 'number') listener(ev.rms)
-    })
-    return () => {
-      active = false
-      void p.then((h) => h.remove()).catch(() => {})
     }
   },
 

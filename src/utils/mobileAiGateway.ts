@@ -15,14 +15,10 @@ import type {
   AiLlmCompletionOptions,
   AiLlmCompletionResult,
   AiStreamChunkEvent,
-  AiThinkingDepth,
-  AiVoiceRecognitionResult,
-  AiVoiceSttConfig,
-  AiVoiceSttSavePayload
+  AiThinkingDepth
 } from '@/types/domain'
 
 const STORAGE_KEY = 'sumo-ai-gateway-v2'
-const VOICE_STT_STORAGE_KEY = 'sumo-ai-voice-stt-v1'
 const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
 
 interface LocalStoredKey {
@@ -282,13 +278,11 @@ export async function persistAndroidKeystoreSecrets(): Promise<void> {
 
 export function resetLocalAiGatewayForTests(): void {
   memoryStore = null
-  voiceSttMemory = null
   androidKeysHydrated = false
   localStreamListeners.clear()
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(STORAGE_KEY)
-      localStorage.removeItem(VOICE_STT_STORAGE_KEY)
     }
   } catch {
     // Ignore
@@ -1181,213 +1175,4 @@ export function cancelLocalAiCompletion(requestId?: string): void {
     c.abort()
   }
   activeAbortMap.clear()
-}
-
-// ==================== Voice Speech-to-Text (STT) Config & Cloud Transcription ====================
-
-interface StoredVoiceSttConfig {
-  mode: 'auto' | 'custom'
-  baseUrl: string
-  model: string
-  secret: string
-  encryptedSecret?: string
-}
-
-let voiceSttMemory: StoredVoiceSttConfig | null = null
-
-function defaultVoiceStt(): StoredVoiceSttConfig {
-  return {
-    mode: 'auto',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    model: 'FunAudioLLM/SenseVoiceSmall',
-    secret: ''
-  }
-}
-
-function readStoredVoiceStt(): StoredVoiceSttConfig {
-  if (voiceSttMemory) return voiceSttMemory
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(VOICE_STT_STORAGE_KEY)
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<StoredVoiceSttConfig>
-        voiceSttMemory = {
-          mode: parsed.mode === 'custom' ? 'custom' : 'auto',
-          baseUrl: String(parsed.baseUrl || 'https://api.siliconflow.cn/v1').trim().replace(/\/+$/, ''),
-          model: String(parsed.model || 'FunAudioLLM/SenseVoiceSmall').trim(),
-          secret: typeof parsed.secret === 'string' ? parsed.secret.trim() : '',
-          encryptedSecret: typeof parsed.encryptedSecret === 'string' ? parsed.encryptedSecret.trim() : undefined
-        }
-        return voiceSttMemory
-      }
-    }
-  } catch {
-    // Ignore read error
-  }
-  voiceSttMemory = defaultVoiceStt()
-  return voiceSttMemory
-}
-
-function writeStoredVoiceStt(next: StoredVoiceSttConfig): void {
-  voiceSttMemory = next
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const payload =
-        isAndroidNative() && next.encryptedSecret
-          ? { ...next, secret: '' }
-          : next
-      localStorage.setItem(VOICE_STT_STORAGE_KEY, JSON.stringify(payload))
-    }
-  } catch {
-    // Ignore write error
-  }
-}
-
-export async function hydrateAndroidVoiceSttSecret(): Promise<void> {
-  if (!isAndroidNative()) return
-  const stt = readStoredVoiceStt()
-  if (stt.encryptedSecret && !stt.secret) {
-    try {
-      const res = await NativeAiBridge.decryptSecret({ cipherBase64: stt.encryptedSecret })
-      if (res?.plainText) {
-        stt.secret = res.plainText
-      }
-    } catch {
-      // Ignore decrypt error
-    }
-  }
-}
-
-export function getVoiceSttConfig(): AiVoiceSttConfig {
-  const stt = readStoredVoiceStt()
-  const masked = stt.secret ? maskKey(stt.secret) : stt.encryptedSecret ? '••••••••' : ''
-  return {
-    mode: stt.mode,
-    baseUrl: stt.baseUrl,
-    model: stt.model,
-    hasApiKey: Boolean(masked),
-    maskedApiKey: masked
-  }
-}
-
-export async function saveVoiceSttConfig(payload: AiVoiceSttSavePayload): Promise<AiVoiceSttConfig> {
-  const prev = readStoredVoiceStt()
-  let nextSecret = prev.secret
-  let nextEncrypted = prev.encryptedSecret
-
-  if (payload.clearApiKey) {
-    nextSecret = ''
-    nextEncrypted = undefined
-  } else if (typeof payload.apiKey === 'string' && payload.apiKey.trim().length > 0) {
-    nextSecret = payload.apiKey.trim()
-    nextEncrypted = undefined
-    if (isAndroidNative()) {
-      try {
-        const enc = await NativeAiBridge.encryptSecret({ plainText: nextSecret })
-        if (enc?.cipherBase64) nextEncrypted = enc.cipherBase64
-      } catch {
-        // Fallback if keystore unavailable
-      }
-    }
-  }
-
-  writeStoredVoiceStt({
-    mode: payload.mode === 'custom' ? 'custom' : 'auto',
-    baseUrl: String(payload.baseUrl || '').trim().replace(/\/+$/, ''),
-    model: String(payload.model || '').trim() || 'whisper-1',
-    secret: nextSecret,
-    encryptedSecret: nextEncrypted
-  })
-  return getVoiceSttConfig()
-}
-
-export function inferSttModelForBaseUrl(baseUrl: string): { supported: boolean; model: string } {
-  const lower = baseUrl.trim().toLowerCase()
-  if (!lower) return { supported: false, model: 'whisper-1' }
-  // Official DeepSeek & Anthropic endpoints are text-only and do not expose /audio/transcriptions
-  if (lower.includes('api.deepseek.com') || lower.includes('api.anthropic.com')) {
-    return { supported: false, model: 'whisper-1' }
-  }
-  if (lower.includes('siliconflow.')) {
-    return { supported: true, model: 'FunAudioLLM/SenseVoiceSmall' }
-  }
-  if (lower.includes('groq.com')) {
-    return { supported: true, model: 'whisper-large-v3-turbo' }
-  }
-  return { supported: true, model: 'whisper-1' }
-}
-
-export function buildTranscriptionEndpoint(baseUrl: string): string {
-  const clean = baseUrl.trim().replace(/\/+$/, '').replace(/\/(chat\/completions|messages|models)$/, '')
-  return clean.endsWith('/audio/transcriptions') ? clean : `${clean}/audio/transcriptions`
-}
-
-export async function resolveVoiceSttTarget(): Promise<{
-  ready: boolean
-  endpoint?: string
-  model?: string
-  apiKey?: string
-  reason?: string
-}> {
-  await hydrateAndroidKeystoreSecrets()
-  await hydrateAndroidVoiceSttSecret()
-
-  const stt = readStoredVoiceStt()
-  if (stt.mode === 'custom') {
-    const check = validateEndpointUrl(stt.baseUrl)
-    if (!check.ok) return { ready: false, reason: check.error }
-    if (!stt.secret.trim()) return { ready: false, reason: '请填写语音转文字 API Key' }
-    return {
-      ready: true,
-      endpoint: buildTranscriptionEndpoint(check.normalized),
-      model: stt.model.trim() || 'whisper-1',
-      apiKey: stt.secret.trim()
-    }
-  }
-
-  // Auto mode: reuse the active configured AI channel if it supports OpenAI-compatible /audio/transcriptions
-  const { channel, secret } = resolveChannelAndSecret()
-  if (channel.protocol === 'anthropic' || channel.protocol === 'ollama') {
-    return { ready: false, reason: '当前通道协议不支持 /audio/transcriptions，请配置语音转文字接口' }
-  }
-  const inferred = inferSttModelForBaseUrl(channel.baseUrl)
-  if (!inferred.supported) {
-    return { ready: false, reason: '当前文本大模型接口（如 DeepSeek）不提供语音转文字接口' }
-  }
-  const check = validateEndpointUrl(channel.baseUrl)
-  if (!check.ok || !secret.trim()) {
-    return { ready: false, reason: '请先配置支持语音转文字的接口与 API Key' }
-  }
-  return {
-    ready: true,
-    endpoint: buildTranscriptionEndpoint(check.normalized),
-    model: inferred.model,
-    apiKey: secret.trim()
-  }
-}
-
-export async function transcribeAndroidAudioFile(
-  filePath: string,
-  locale = 'zh-CN'
-): Promise<AiVoiceRecognitionResult> {
-  const target = await resolveVoiceSttTarget()
-  if (!target.ready || !target.endpoint) {
-    return {
-      ok: false,
-      error: target.reason || '未配置可用的语音转文字接口'
-    }
-  }
-  const headers: Record<string, string> = {}
-  if (target.apiKey) {
-    headers.Authorization = `Bearer ${target.apiKey}`
-  }
-  const lang = locale.toLowerCase().startsWith('en') ? 'en' : 'zh'
-  return NativeAiBridge.transcribeAudio({
-    filePath,
-    url: target.endpoint,
-    headers,
-    model: target.model || 'whisper-1',
-    language: lang,
-    timeoutMs: 45000
-  })
 }

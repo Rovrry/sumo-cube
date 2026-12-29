@@ -17,7 +17,6 @@ import {
   Film,
   Layers,
   MessageCircle,
-  Mic,
   QrCode,
   RotateCcw,
   SlidersHorizontal,
@@ -1477,34 +1476,24 @@ onUnmounted(() => {
             <div class="flex items-center gap-2">
               <MessageCircle class="w-4 h-4 text-[var(--accent)]" />
               <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                {{ isEn ? 'AI Cubing Assistant' : 'AI 魔方对话与加公式助手' }}
+                {{ isEn ? 'AI Cubing Assistant' : 'AI 魔方对话与公式库助手' }}
               </h2>
             </div>
             <p class="text-[12px] leading-relaxed text-[var(--text-secondary)]">
               {{
                 isEn
-                  ? 'Chat via text or Android native voice recognition. Ask for any 2x2 / 3x3 / 4x4 algorithm or pattern and AI will validate and add it directly to your library.'
-                  : '支持文字输入与安卓系统语音识别对话。需要任何 2×2 / 3×3 / 4×4 补充公式、替代手法或花式图案时，AI 会自动校验符号并自由写入你的公式库。'
+                  ? 'Chat with your keyboard/IME, switch models and thinking depth anytime, and let AI freely add or delete 2x2 / 3x3 / 4x4 formulas in your library.'
+                  : '使用系统输入法自由对话，支持在弹窗内直接切换模型与思考深度，并可让 AI 自由添加或删除 2×2 / 3×3 / 4×4 公式库条目。'
               }}
             </p>
-            <div class="grid grid-cols-1 gap-2">
-              <button
-                type="button"
-                class="w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90"
-                @click="aiAssistant.openModal()"
-              >
-                <Sparkles class="w-4 h-4" />
-                <span>{{ isEn ? 'Open AI Chat Window' : '打开 AI 对话助手（文字 / 语音）' }}</span>
-              </button>
-              <button
-                type="button"
-                class="w-full h-9 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)]"
-                @click="aiAssistant.openModal(); void aiAssistant.captureVoiceInput()"
-              >
-                <Mic class="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>{{ isEn ? 'Quick Voice Ask' : '快捷语音提问 / 语音加公式' }}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              class="w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90"
+              @click="aiAssistant.openModal()"
+            >
+              <Sparkles class="w-4 h-4" />
+              <span>{{ isEn ? 'Open AI Assistant' : '打开 AI 对话助手' }}</span>
+            </button>
           </div>
 
           <!-- TAB 3 (Linux Desktop): Phone Web Gyroscope & Latency Testbench (with Offline QR Code) -->
