@@ -13,8 +13,11 @@ import {
   Copy,
   Cpu,
   Download,
+  Edit3,
   Film,
   Layers,
+  MessageCircle,
+  Mic,
   QrCode,
   RotateCcw,
   SlidersHorizontal,
@@ -55,6 +58,7 @@ import {
   type VideoThemeMode
 } from '@/core/solveVideoExporter'
 import { useI18n } from '@/i18n'
+import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -64,11 +68,12 @@ import type { AiThinkingDepth } from '@/types/domain'
 import { useViewportLayout } from '@/utils/mobileEnv'
 import { platformBridge } from '@/utils/platformBridge'
 
-type RightStudioTab = 'ai' | 'export' | 'phone'
+type RightStudioTab = 'ai' | 'export' | 'phone' | 'chat'
 
 const router = useRouter()
 const { t, isEn } = useI18n()
 const { isAndroidTouchMode, isNarrowPhone } = useViewportLayout()
+const aiAssistant = useAiAssistantStore()
 const modeStore = useCubeModeStore()
 const libraryStore = useLibraryStore()
 const smartStore = useSmartCubeStore()
@@ -80,6 +85,33 @@ const activeRightTab = ref<RightStudioTab>('ai')
 const selectedUrlIndex = ref(0)
 const showAiConfigDrawer = ref(false)
 const quickSpeedDepth = ref<AiThinkingDepth | null>(null)
+
+// Manual solve paste/input drawer (lets Android & Desktop users analyze or export any solve directly)
+const showManualSolveEditor = ref(false)
+const manualScrambleInput = ref('')
+const manualSolutionInput = ref('')
+const manualSecondsInput = ref('12.50')
+
+function applyManualSolveDraft(): void {
+  const moves = expandFormulaMoves(manualSolutionInput.value)
+  if (moves.length === 0) {
+    uiStore.notify(isEn.value ? 'Please enter valid solution moves (e.g. R U R\' U\')' : '请输入有效的还原步骤（如 R U R\' U\'）', 'warning', 2600)
+    return
+  }
+  const sec = Number(manualSecondsInput.value)
+  const durationMs = Number.isFinite(sec) && sec > 0.2 ? Math.round(sec * 1000) : Math.max(1500, moves.length * 180)
+  smartStore.loadSolveDraft({
+    presetId: 'custom',
+    title: isEn.value ? `Manual Solve · ${moves.length} moves` : `手动录入复原 · ${moves.length} 步`,
+    subtitle: isEn.value ? 'Custom Solve Input' : '手动录入素材',
+    dateLabel: new Date().toISOString().slice(0, 10),
+    scramble: manualScrambleInput.value.trim(),
+    solution: moves.join(' '),
+    durationMs
+  })
+  showManualSolveEditor.value = false
+  uiStore.notify(isEn.value ? 'Solve loaded for AI Analysis & Video Export' : '已载入复原素材，可直接开始 AI 分析或导出视频', 'success', 2200)
+}
 
 // Camera & 3D stage state (gimbal-lock-free SO(3) unit quaternions for omnidirectional 360° tumbling)
 const DEFAULT_YAW = -0.56
@@ -625,6 +657,17 @@ onUnmounted(() => {
 
             <button
               type="button"
+              data-testid="smartcube-ai-chat-btn"
+              class="h-8 px-2.5 rounded-lg border text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors hover:opacity-90"
+              style="border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle)); background: var(--accent-soft); color: var(--accent)"
+              @click="aiAssistant.openModal()"
+            >
+              <MessageCircle class="w-3.5 h-3.5" />
+              {{ isEn ? 'AI Chat' : 'AI 对话' }}
+            </button>
+
+            <button
+              type="button"
               data-testid="toggle-guide-btn"
               class="h-8 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors"
               :class="
@@ -968,6 +1011,7 @@ onUnmounted(() => {
                 <span class="relative z-20">{{ t('smart.tabExport') }}</span>
               </button>
               <button
+                v-if="!isAndroidTouchMode"
                 type="button"
                 role="radio"
                 :aria-checked="activeRightTab === 'phone'"
@@ -988,6 +1032,25 @@ onUnmounted(() => {
                   v-if="smartStore.phoneBridgeInfo.running"
                   class="relative z-20 w-1.5 h-1.5 rounded-full bg-emerald-500"
                 />
+              </button>
+              <button
+                v-else
+                type="button"
+                role="radio"
+                :aria-checked="activeRightTab === 'chat'"
+                data-testid="studio-tab-chat"
+                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                :style="activeRightTab === 'chat' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+                @click="activeRightTab = 'chat'"
+              >
+                <span
+                  v-if="activeRightTab === 'chat'"
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                />
+                <MessageCircle class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <span class="relative z-20">{{ isEn ? 'AI Chat' : 'AI 助手' }}</span>
               </button>
             </div>
           </div>
@@ -1057,9 +1120,21 @@ onUnmounted(() => {
               {{ smartStore.aiError }}
             </div>
 
-            <!-- Current Solve Draft Info + 1-Click Speed Selector + Launch Buttons -->
+            <!-- Current Solve Draft Info + Manual Input Toggle + 1-Click Speed Selector + Launch Buttons -->
             <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
-              <div class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Current Solve Draft' : '待分析复原素材' }}</div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Current Solve Draft' : '待分析复原素材' }}</span>
+                <button
+                  type="button"
+                  data-testid="toggle-manual-solve-btn"
+                  class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:border-[var(--accent)]"
+                  style="border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary)"
+                  @click="showManualSolveEditor = !showManualSolveEditor"
+                >
+                  <Edit3 class="h-3 w-3" />
+                  <span>{{ showManualSolveEditor ? (isEn ? 'Close' : '收起') : (isEn ? 'Paste Solve' : '手动录入步骤') }}</span>
+                </button>
+              </div>
               <div class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
                 {{ smartStore.draftTitle || (isEn ? 'No solve loaded yet' : '暂无复原素材') }}
               </div>
@@ -1067,7 +1142,59 @@ onUnmounted(() => {
                 {{ solutionTokens.length }} {{ isEn ? 'moves' : '步' }} · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
               </div>
               <div v-else class="text-[11px] text-[var(--text-muted)]">
-                {{ isEn ? 'Complete a solve on your smart cube or import from Timer history.' : '请连接智能魔方完成一次复原，或从计时器成绩记录导入。' }}
+                {{ isEn ? 'Connect your smart cube, or tap "Paste Solve" above to enter moves manually.' : '请连接智能魔方完成复原，或点上方「手动录入步骤」直接粘贴公式。' }}
+              </div>
+
+              <!-- Collapsible Manual Solve Input Box -->
+              <div
+                v-if="showManualSolveEditor"
+                data-testid="manual-solve-editor"
+                class="mt-1 space-y-2 rounded-xl border p-2.5"
+                style="border-color: var(--border-subtle); background: var(--bg-surface)"
+              >
+                <div>
+                  <label class="text-[10.5px] font-medium text-[var(--text-muted)]">
+                    {{ isEn ? 'Scramble (optional)' : '打乱公式（选填）' }}
+                  </label>
+                  <input
+                    v-model="manualScrambleInput"
+                    type="text"
+                    placeholder="如 R U2 F' D L2 B..."
+                    class="cb-selectable mt-1 h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label class="text-[10.5px] font-medium text-[var(--text-muted)]">
+                    {{ isEn ? 'Solution Moves (required)' : '还原步骤（必填，空格分隔）' }}
+                  </label>
+                  <textarea
+                    v-model="manualSolutionInput"
+                    rows="2"
+                    placeholder="如 R U R' U' F' U F R U2 R'..."
+                    class="cb-selectable mt-1 w-full resize-none rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-1.5">
+                    <label class="text-[10.5px] text-[var(--text-muted)]">{{ isEn ? 'Time (s)' : '用时(秒)' }}</label>
+                    <input
+                      v-model="manualSecondsInput"
+                      type="number"
+                      step="0.01"
+                      min="0.5"
+                      class="cb-selectable h-7 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[11.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="apply-manual-solve-btn"
+                    class="ml-auto h-7 cursor-pointer rounded-lg px-3 text-[11.5px] font-semibold hover:opacity-90"
+                    style="background: var(--accent); color: var(--accent-fg)"
+                    @click="applyManualSolveDraft"
+                  >
+                    {{ isEn ? 'Load Solve' : '载入素材' }}
+                  </button>
+                </div>
               </div>
 
               <!-- Quick Thinking Effort Selector (Gateway-Advertised Levels First, Fallback to 6 English Tiers) -->
@@ -1345,7 +1472,42 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- TAB 3: Phone Web Gyroscope & Latency Testbench (with Offline QR Code) -->
+          <!-- TAB 3 (Android): AI Chat & Autonomous Formula Assistant Launcher -->
+          <div v-else-if="activeRightTab === 'chat'" data-testid="android-ai-chat-panel" class="p-4 flex flex-col gap-3">
+            <div class="flex items-center gap-2">
+              <MessageCircle class="w-4 h-4 text-[var(--accent)]" />
+              <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                {{ isEn ? 'AI Cubing Assistant' : 'AI 魔方对话与加公式助手' }}
+              </h2>
+            </div>
+            <p class="text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              {{
+                isEn
+                  ? 'Chat via text or Android native voice recognition. Ask for any 2x2 / 3x3 / 4x4 algorithm or pattern and AI will validate and add it directly to your library.'
+                  : '支持文字输入与安卓系统语音识别对话。需要任何 2×2 / 3×3 / 4×4 补充公式、替代手法或花式图案时，AI 会自动校验符号并自由写入你的公式库。'
+              }}
+            </p>
+            <div class="grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                class="w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90"
+                @click="aiAssistant.openModal()"
+              >
+                <Sparkles class="w-4 h-4" />
+                <span>{{ isEn ? 'Open AI Chat Window' : '打开 AI 对话助手（文字 / 语音）' }}</span>
+              </button>
+              <button
+                type="button"
+                class="w-full h-9 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent)]"
+                @click="aiAssistant.openModal(); void aiAssistant.captureVoiceInput()"
+              >
+                <Mic class="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>{{ isEn ? 'Quick Voice Ask' : '快捷语音提问 / 语音加公式' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 3 (Linux Desktop): Phone Web Gyroscope & Latency Testbench (with Offline QR Code) -->
           <div v-else data-testid="phone-test-panel" class="p-4 flex flex-col gap-3.5">
             <div class="flex flex-col gap-2">
               <div class="flex items-center justify-between gap-2">
@@ -1498,7 +1660,7 @@ onUnmounted(() => {
         </div>
 
         <p class="text-[12px] text-[var(--text-muted)]">
-          请转动智能魔方唤醒蓝牙广播，保持魔方靠近电脑。
+          {{ isAndroidTouchMode ? '请转动智能魔方唤醒蓝牙广播，保持魔方靠近手机。' : '请转动智能魔方唤醒蓝牙广播，保持魔方靠近电脑。' }}
         </p>
 
         <div class="max-h-60 overflow-y-auto flex flex-col gap-1.5">
@@ -1506,7 +1668,7 @@ onUnmounted(() => {
             v-if="smartStore.discoveredBleDevices.length === 0"
             class="py-6 text-center text-[12px] text-[var(--text-muted)]"
           >
-            正在通过 BlueZ 扫描 BLE 设备...
+            {{ isAndroidTouchMode ? '正在通过 Android 原生 BLE 扫描智能魔方...' : '正在通过 BlueZ 扫描 BLE 设备...' }}
           </div>
           <button
             v-for="dev in smartStore.discoveredBleDevices"
@@ -1517,7 +1679,9 @@ onUnmounted(() => {
           >
             <div class="min-w-0">
               <div class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">{{ dev.deviceName }}</div>
-              <div class="text-[10.5px] font-mono text-[var(--text-muted)] truncate">{{ dev.deviceId }}</div>
+              <div class="text-[10.5px] font-mono text-[var(--text-muted)] truncate">
+                {{ dev.deviceId }}<span v-if="typeof dev.rssi === 'number'"> · {{ dev.rssi }} dBm</span>
+              </div>
             </div>
             <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
               {{ identifySmartCubeBrand(dev.deviceName) ?? 'BLE' }}

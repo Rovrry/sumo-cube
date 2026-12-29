@@ -1,9 +1,13 @@
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
+import { NativeAiBridge, SmartCubeBle } from '@/utils/androidNativePlugins'
 import {
   cancelLocalAiCompletion,
   fetchLocalAiModels,
   getLocalAiConfig,
+  hydrateAndroidKeystoreSecrets,
+  onLocalAiStreamChunk,
+  persistAndroidKeystoreSecrets,
   runLocalAiCompletion,
   saveLocalAiConfig,
   testLocalAiConnection
@@ -17,6 +21,7 @@ import type {
   AiLlmCompletionOptions,
   AiLlmCompletionResult,
   AiStreamChunkEvent,
+  AiVoiceRecognitionResult,
   AppRuntimeInfo,
   BluetoothAdapterStatus,
   BluetoothDeviceSummary,
@@ -24,6 +29,27 @@ import type {
   PhoneGyroBridgeInfo,
   PhoneGyroPacket
 } from '@/types/domain'
+
+function base64ToUint8Array(b64: string): Uint8Array {
+  const binary = atob(b64)
+  const out = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i)
+  }
+  return out
+}
+
+interface BrowserSpeechRecognitionLike {
+  lang: string
+  interimResults: boolean
+  maxAlternatives: number
+  continuous: boolean
+  onresult: ((ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null
+  onerror: ((ev: { error?: string }) => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
 
 const WEB_FALLBACK_VERSION = '1.11.0'
 
@@ -141,12 +167,16 @@ export const platformBridge: CubebaseElectronAPI = {
       return window.cubebaseAPI.checkBluetoothStatus()
     }
     if (isAndroidNative()) {
-      return {
-        available: false,
-        hasAdapter: true,
-        powered: false,
-        blocked: false,
-        message: 'Android 原生蓝牙直连将在阶段 2B 接入；当前可直接使用 3D 公式演练、WCA 计时与复盘回放。'
+      try {
+        return await SmartCubeBle.checkStatus()
+      } catch (err) {
+        return {
+          available: false,
+          hasAdapter: true,
+          powered: false,
+          blocked: false,
+          message: `检测 Android 蓝牙状态失败：${err instanceof Error ? err.message : String(err)}`
+        }
       }
     }
     const navBt = (navigator as Navigator & { bluetooth?: { getAvailability?: () => Promise<boolean> } }).bluetooth
@@ -188,6 +218,17 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.onBluetoothDeviceList) {
       return window.cubebaseAPI.onBluetoothDeviceList(listener)
     }
+    if (isAndroidNative()) {
+      let active = true
+      const handlePromise = SmartCubeBle.addListener('bleDevices', (payload) => {
+        if (!active) return
+        listener(Array.isArray(payload?.devices) ? payload.devices : [])
+      })
+      return () => {
+        active = false
+        void handlePromise.then((h) => h.remove()).catch(() => {})
+      }
+    }
     return () => {}
   },
 
@@ -195,6 +236,142 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.selectBluetoothDevice) {
       await window.cubebaseAPI.selectBluetoothDevice(deviceId)
     }
+  },
+
+  async startNativeBleScan() {
+    if (isAndroidNative()) {
+      await SmartCubeBle.startScan()
+    }
+  },
+
+  async stopNativeBleScan() {
+    if (isAndroidNative()) {
+      await SmartCubeBle.stopScan()
+    }
+  },
+
+  async connectNativeBleCube(options: { deviceId: string; serviceUuid: string; notifyUuid: string }) {
+    if (!isAndroidNative()) {
+      throw new Error('原生 BLE 连接仅支持 Android 端')
+    }
+    return SmartCubeBle.connect(options)
+  },
+
+  async disconnectNativeBleCube() {
+    if (isAndroidNative()) {
+      await SmartCubeBle.disconnect()
+    }
+  },
+
+  onNativeBleNotification(listener: (payload: { deviceId: string; bytes: Uint8Array }) => void) {
+    if (!isAndroidNative()) return () => {}
+    let active = true
+    const handlePromise = SmartCubeBle.addListener('bleNotification', (payload) => {
+      if (!active || !payload?.base64) return
+      try {
+        listener({ deviceId: payload.deviceId, bytes: base64ToUint8Array(payload.base64) })
+      } catch {
+        // Ignore malformed base64 packet
+      }
+    })
+    return () => {
+      active = false
+      void handlePromise.then((h) => h.remove()).catch(() => {})
+    }
+  },
+
+  onNativeBleDisconnected(listener: (deviceId: string) => void) {
+    if (!isAndroidNative()) return () => {}
+    let active = true
+    const handlePromise = SmartCubeBle.addListener('bleDisconnected', (payload) => {
+      if (!active) return
+      listener(payload?.deviceId || '')
+    })
+    return () => {
+      active = false
+      void handlePromise.then((h) => h.remove()).catch(() => {})
+    }
+  },
+
+  async startVoiceInput(options?: { locale?: string; prompt?: string }): Promise<AiVoiceRecognitionResult> {
+    const locale = options?.locale || 'zh-CN'
+    if (isAndroidNative()) {
+      try {
+        return await NativeAiBridge.startVoiceRecognition({
+          locale,
+          prompt: options?.prompt || (locale.startsWith('en') ? 'Speak your cubing question or formula request...' : '请说出你的魔方问题或想添加的公式...')
+        })
+      } catch (err) {
+        return {
+          ok: false,
+          error: `调起系统语音识别失败：${err instanceof Error ? err.message : String(err)}`
+        }
+      }
+    }
+
+    if (typeof window === 'undefined') {
+      return { ok: false, error: '当前运行环境不支持语音输入，请使用键盘输入。' }
+    }
+    const SpeechCtor = (
+      window as Window & {
+        SpeechRecognition?: new () => BrowserSpeechRecognitionLike
+        webkitSpeechRecognition?: new () => BrowserSpeechRecognitionLike
+      }
+    ).SpeechRecognition ||
+      (
+        window as Window & {
+          webkitSpeechRecognition?: new () => BrowserSpeechRecognitionLike
+        }
+      ).webkitSpeechRecognition
+
+    if (!SpeechCtor) {
+      return {
+        ok: false,
+        error: locale.startsWith('en')
+          ? 'Speech recognition is unavailable in this desktop runtime. Please type your message or use Android native voice input.'
+          : '当前桌面运行环境未内置语音识别引擎，请直接键盘输入（或在安卓端使用系统语音输入）。'
+      }
+    }
+
+    return new Promise<AiVoiceRecognitionResult>((resolve) => {
+      let settled = false
+      const finish = (res: AiVoiceRecognitionResult) => {
+        if (settled) return
+        settled = true
+        resolve(res)
+      }
+      try {
+        const rec = new SpeechCtor()
+        rec.lang = locale
+        rec.interimResults = false
+        rec.maxAlternatives = 1
+        rec.continuous = false
+        rec.onresult = (ev) => {
+          const text = ev?.results?.[0]?.[0]?.transcript?.trim() || ''
+          if (text) {
+            finish({ ok: true, transcript: text })
+          } else {
+            finish({ ok: false, error: locale.startsWith('en') ? 'No speech detected.' : '未识别到清晰语音，请重试。' })
+          }
+        }
+        rec.onerror = (ev) => {
+          const code = ev?.error || ''
+          if (code === 'aborted' || code === 'no-speech') {
+            finish({ ok: false, cancelled: code === 'aborted', error: code === 'no-speech' ? '未检测到语音输入' : undefined })
+          } else if (code === 'not-allowed' || code === 'service-not-allowed') {
+            finish({ ok: false, error: '麦克风权限被拒绝，请在系统设置中授予权限。' })
+          } else {
+            finish({ ok: false, error: `语音识别出错（${code || 'network'}），请改用键盘输入。` })
+          }
+        }
+        rec.onend = () => {
+          finish({ ok: false, cancelled: true })
+        }
+        rec.start()
+      } catch (err) {
+        finish({ ok: false, error: `无法启动语音识别：${err instanceof Error ? err.message : String(err)}` })
+      }
+    })
   },
 
   async startPhoneGyroBridge(): Promise<PhoneGyroBridgeInfo> {
@@ -222,6 +399,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.getAiConfig) {
       return window.cubebaseAPI.getAiConfig()
     }
+    await hydrateAndroidKeystoreSecrets()
     return getLocalAiConfig()
   },
 
@@ -229,7 +407,9 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.saveAiConfig) {
       return window.cubebaseAPI.saveAiConfig(payload)
     }
-    return saveLocalAiConfig(payload)
+    const saved = saveLocalAiConfig(payload)
+    await persistAndroidKeystoreSecrets()
+    return saved
   },
 
   async fetchAiModels(override?: Partial<AiGatewaySavePayload>): Promise<AiFetchModelsResult> {
@@ -261,7 +441,7 @@ export const platformBridge: CubebaseElectronAPI = {
     if (window.cubebaseAPI?.onAiStreamChunk) {
       return window.cubebaseAPI.onAiStreamChunk(listener)
     }
-    return () => {}
+    return onLocalAiStreamChunk(listener)
   },
 
   async cancelAiCompletion(requestId?: string): Promise<void> {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ChevronDown, Info, Search, X } from 'lucide-vue-next'
+import { ChevronDown, Info, Search, Sparkles, X } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
 import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
@@ -8,6 +8,7 @@ import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import { useI18n } from '@/i18n'
+import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -18,6 +19,7 @@ import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from 
 import type { CubeMode, ModuleRecord } from '@/types/domain'
 
 const { isEn, entityName, toggleLocale } = useI18n()
+const aiAssistant = useAiAssistantStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
@@ -323,6 +325,17 @@ onBeforeUnmount(() => {
 
     <!-- Right Utility Actions -->
     <div class="flex shrink-0 items-center" :class="isNarrowPhone ? 'gap-1' : 'gap-1.5'">
+      <button
+        type="button"
+        data-testid="mobile-ai-assistant-btn"
+        :aria-label="isEn ? 'AI Assistant' : 'AI 对话助手'"
+        class="flex items-center justify-center rounded-xl border transition-transform active:scale-95"
+        :class="isNarrowPhone ? 'h-8 w-8' : 'h-9 w-9'"
+        style="background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 34%, var(--border-subtle)); color: var(--accent)"
+        @click="aiAssistant.openModal()"
+      >
+        <Sparkles class="h-4 w-4" />
+      </button>
       <button
         type="button"
         data-testid="workspace-mobile-search-btn"

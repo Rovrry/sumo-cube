@@ -60,6 +60,7 @@ import type {
   BluetoothDeviceSummary,
   PhoneGyroBridgeInfo
 } from '@/types/domain'
+import { isAndroidNative } from '@/utils/mobileEnv'
 import { platformBridge } from '@/utils/platformBridge'
 
 export interface SmartCubeMoveEvent {
@@ -223,6 +224,9 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   let activeBleDevice: WebBluetoothDeviceLike | null = null
   let activeNotifyChar: WebBluetoothCharacteristicLike | null = null
   let removeBleListListener: (() => void) | null = null
+  let removeNativeBleNotifyListener: (() => void) | null = null
+  let removeNativeBleDisconnectListener: (() => void) | null = null
+  let pendingAndroidMacHint = ''
   let removePhonePacketListener: (() => void) | null = null
   let simTimerId: ReturnType<typeof setTimeout> | null = null
   let lastGanMoveCounter = -1
@@ -544,8 +548,17 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
 
     if (!platformBridge.runAiCompletion) {
       aiError.value = isEn
-        ? 'External LLM calls are only available in the Linux desktop app.'
-        : '当前预览环境不支持调用外部大模型接口，请在 Linux 桌面端使用。'
+        ? 'External LLM calls are unavailable in this runtime.'
+        : '当前运行环境不支持调用外部大模型接口。'
+      return null
+    }
+
+    if (expandFormulaMoves(draftSolution.value).length === 0) {
+      aiReport.value = null
+      aiModalOpen.value = false
+      aiError.value = isEn
+        ? 'No solve moves loaded yet. Complete a solve on your smart cube or paste/enter a solve below first.'
+        : '当前复原步骤为空，请先连接智能魔方完成一次复原，或在下方手动录入还原步骤后再启动 AI 分析。'
       return null
     }
 
@@ -804,7 +817,153 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     applyIncomingMove(token, connectionMode.value === 'virtual' ? '手动测试' : '本地输入', true)
   }
 
+  function formatBleUuidString(uuid: string | number): string {
+    if (typeof uuid === 'number') {
+      return uuid.toString(16).padStart(4, '0')
+    }
+    return uuid
+  }
+
+  function decodeAndDispatchSmartCubePacket(
+    detectedBrand: Exclude<SmartCubeBrandId, 'virtual'>,
+    raw: Uint8Array,
+    ganCreds: { key: Uint8Array; iv: Uint8Array },
+    my3Creds: { key: Uint8Array; iv: Uint8Array }
+  ): void {
+    if (raw.length === 0) return
+    recordPacketTelemetry()
+
+    if (detectedBrand === 'moyu-mhc') {
+      const mv = parseMoyuMhcTurn(raw)
+      if (mv) applyIncomingMove(mv, 'MoYu MHC', true)
+      return
+    }
+
+    if (detectedBrand === 'gan-gen2' && raw.length >= 20) {
+      const plain = decodeCubePacket(raw.slice(0, 20), ganCreds.key, ganCreds.iv)
+      const parsed = parseGanGen2Frame(plain)
+      if (!parsed) return
+      if (parsed.kind === 'battery') {
+        batteryLevel.value = parsed.level
+      } else if (parsed.kind === 'gyro') {
+        applyGyroQuaternion(parsed.quaternion)
+      } else if (parsed.kind === 'move') {
+        if (lastGanMoveCounter < 0) {
+          lastGanMoveCounter = parsed.serial
+          if (parsed.moves[0]) applyIncomingMove(parsed.moves[0], 'GAN Gen2', true)
+        } else {
+          const delta = (parsed.serial - lastGanMoveCounter + 256) & 0xff
+          lastGanMoveCounter = parsed.serial
+          const toReplay = parsed.moves.slice(0, Math.min(delta, parsed.moves.length)).reverse()
+          for (const mv of toReplay) {
+            applyIncomingMove(mv, 'GAN Gen2', true)
+          }
+        }
+      }
+      return
+    }
+
+    if (detectedBrand === 'moyu-my3' && raw.length >= 20) {
+      const plain = decodeCubePacket(raw.slice(0, 20), my3Creds.key, my3Creds.iv)
+      const parsed = parseGanGen2Frame(plain)
+      if (parsed?.kind === 'battery') batteryLevel.value = parsed.level
+      else if (parsed?.kind === 'gyro') applyGyroQuaternion(parsed.quaternion)
+      else if (parsed?.kind === 'move' && parsed.moves[0]) {
+        applyIncomingMove(parsed.moves[0], 'MoYu MY3', true)
+      }
+      return
+    }
+
+    if (detectedBrand === 'qiyi-qysc' && raw.length >= 16) {
+      const plain = new Uint8Array(raw.length)
+      for (let off = 0; off + 16 <= raw.length; off += 16) {
+        plain.set(aes128DecryptBlock(raw.slice(off, off + 16), QIYI_AES_KEY), off)
+      }
+      const parsed = parseQiyiPayload(plain)
+      if (parsed) {
+        if (typeof parsed.battery === 'number') batteryLevel.value = parsed.battery
+        if (parsed.move) {
+          applyIncomingMove(parsed.move, 'QiYi QYSC', true)
+        }
+      }
+    }
+  }
+
+  async function connectAndroidNativeBleDevice(deviceId: string, knownName: string): Promise<void> {
+    blePickerVisible.value = false
+    removeBleListListener?.()
+    removeBleListListener = null
+    await platformBridge.stopNativeBleScan?.().catch(() => {})
+
+    connectionStatus.value = 'connecting'
+    errorMessage.value = ''
+    statusNotice.value = ''
+
+    const name = knownName || 'SmartCube'
+    const detectedBrand = identifySmartCubeBrand(name) ?? 'gan-gen2'
+    const profile = SMART_CUBE_PROFILES.find((p) => p.id === detectedBrand) ?? SMART_CUBE_PROFILES[0]
+
+    try {
+      const res = await platformBridge.connectNativeBleCube?.({
+        deviceId,
+        serviceUuid: formatBleUuidString(profile.serviceUuid),
+        notifyUuid: formatBleUuidString(profile.notifyUuid)
+      })
+      if (!res?.connected) {
+        throw new Error('安卓原生 BLE 建立连接失败')
+      }
+
+      const finalName = res.deviceName?.trim() || name
+      deviceName.value = finalName
+      brandId.value = detectedBrand
+      supportsGyro.value = profile.supportsGyro
+      // Android BLE exposes the real hardware MAC address directly, so GAN Gen2 / MoYu MY3 work out-of-the-box!
+      const macSource = (pendingAndroidMacHint || deviceId || '').trim().toUpperCase()
+      macAddress.value = macSource
+      resetLatencyStats()
+      lastGanMoveCounter = -1
+
+      const parsedMac = parseMacAddressString(macSource)
+      const fallbackMac = new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
+      const effectiveMac = parsedMac ?? fallbackMac
+      const ganIsAi = /^AiCube/i.test(finalName)
+      const ganCreds = deriveMacSaltedKeyIv(
+        ganIsAi ? GAN_AICUBE_KEY_BASE : GAN_GEN2_KEY_BASE,
+        ganIsAi ? GAN_AICUBE_IV_BASE : GAN_GEN2_IV_BASE,
+        effectiveMac
+      )
+      const my3Creds = deriveMacSaltedKeyIv(MOYU_MY3_KEY_BASE, MOYU_MY3_IV_BASE, effectiveMac)
+
+      removeNativeBleNotifyListener?.()
+      removeNativeBleNotifyListener =
+        platformBridge.onNativeBleNotification?.(({ bytes }) => {
+          decodeAndDispatchSmartCubePacket(detectedBrand, bytes, ganCreds, my3Creds)
+        }) ?? null
+
+      removeNativeBleDisconnectListener?.()
+      removeNativeBleDisconnectListener =
+        platformBridge.onNativeBleDisconnected?.(() => {
+          if (connectionMode.value === 'bluetooth') {
+            connectionStatus.value = 'disconnected'
+            connectionMode.value = 'none'
+          }
+        }) ?? null
+
+      connectionStatus.value = 'connected'
+      connectionMode.value = 'bluetooth'
+      statusNotice.value = `已通过 Android 原生蓝牙直连 ${finalName}`
+    } catch (err) {
+      connectionStatus.value = 'error'
+      errorMessage.value = `蓝牙连接失败：${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+
   async function selectDiscoveredBleDevice(deviceId: string): Promise<void> {
+    if (isAndroidNative() && platformBridge.connectNativeBleCube) {
+      const picked = discoveredBleDevices.value.find((d) => d.deviceId === deviceId)
+      await connectAndroidNativeBleDevice(deviceId, picked?.deviceName || '')
+      return
+    }
     blePickerVisible.value = false
     await platformBridge.selectBluetoothDevice?.(deviceId)
   }
@@ -812,7 +971,13 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   async function cancelBleScan(): Promise<void> {
     blePickerVisible.value = false
     discoveredBleDevices.value = []
-    await platformBridge.selectBluetoothDevice?.('')
+    removeBleListListener?.()
+    removeBleListListener = null
+    if (isAndroidNative() && platformBridge.stopNativeBleScan) {
+      await platformBridge.stopNativeBleScan().catch(() => {})
+    } else {
+      await platformBridge.selectBluetoothDevice?.('')
+    }
     if (connectionStatus.value === 'scanning') {
       connectionStatus.value = 'disconnected'
     }
@@ -864,6 +1029,43 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
   }
 
   async function connectBluetooth(macHint?: string): Promise<void> {
+    // Android Native BLE direct path (bypasses WebView's lack of navigator.bluetooth)
+    if (isAndroidNative() && platformBridge.startNativeBleScan) {
+      if (platformBridge.checkBluetoothStatus) {
+        const btStatus = await platformBridge.checkBluetoothStatus()
+        if (!btStatus.available) {
+          connectionStatus.value = 'error'
+          errorMessage.value = btStatus.message
+          return
+        }
+      }
+      await disconnect()
+      errorMessage.value = ''
+      statusNotice.value = ''
+      pendingAndroidMacHint = (macHint || '').trim().toUpperCase()
+      connectionStatus.value = 'scanning'
+      discoveredBleDevices.value = []
+      blePickerVisible.value = true
+      lastGanMoveCounter = -1
+
+      removeBleListListener?.()
+      removeBleListListener =
+        platformBridge.onBluetoothDeviceList?.((devices) => {
+          discoveredBleDevices.value = devices
+        }) ?? null
+
+      try {
+        await platformBridge.startNativeBleScan()
+      } catch (err) {
+        blePickerVisible.value = false
+        removeBleListListener?.()
+        removeBleListListener = null
+        connectionStatus.value = 'error'
+        errorMessage.value = err instanceof Error ? err.message : String(err)
+      }
+      return
+    }
+
     const check = await ensureBluetoothReady()
     if (!check.ok || !check.navBt) return
     const navBt = check.navBt
@@ -926,62 +1128,7 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
         const dv = target?.value
         if (!dv || dv.byteLength === 0) return
         const raw = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)
-        recordPacketTelemetry()
-
-        if (detectedBrand === 'moyu-mhc') {
-          const mv = parseMoyuMhcTurn(raw)
-          if (mv) applyIncomingMove(mv, 'MoYu MHC', true)
-          return
-        }
-
-        if (detectedBrand === 'gan-gen2' && raw.length >= 20) {
-          const plain = decodeCubePacket(raw.slice(0, 20), ganCreds.key, ganCreds.iv)
-          const parsed = parseGanGen2Frame(plain)
-          if (!parsed) return
-          if (parsed.kind === 'battery') {
-            batteryLevel.value = parsed.level
-          } else if (parsed.kind === 'gyro') {
-            applyGyroQuaternion(parsed.quaternion)
-          } else if (parsed.kind === 'move') {
-            if (lastGanMoveCounter < 0) {
-              lastGanMoveCounter = parsed.serial
-              if (parsed.moves[0]) applyIncomingMove(parsed.moves[0], 'GAN Gen2', true)
-            } else {
-              const delta = (parsed.serial - lastGanMoveCounter + 256) & 0xff
-              lastGanMoveCounter = parsed.serial
-              const toReplay = parsed.moves.slice(0, Math.min(delta, parsed.moves.length)).reverse()
-              for (const mv of toReplay) {
-                applyIncomingMove(mv, 'GAN Gen2', true)
-              }
-            }
-          }
-          return
-        }
-
-        if (detectedBrand === 'moyu-my3' && raw.length >= 20) {
-          const plain = decodeCubePacket(raw.slice(0, 20), my3Creds.key, my3Creds.iv)
-          const parsed = parseGanGen2Frame(plain)
-          if (parsed?.kind === 'battery') batteryLevel.value = parsed.level
-          else if (parsed?.kind === 'gyro') applyGyroQuaternion(parsed.quaternion)
-          else if (parsed?.kind === 'move' && parsed.moves[0]) {
-            applyIncomingMove(parsed.moves[0], 'MoYu MY3', true)
-          }
-          return
-        }
-
-        if (detectedBrand === 'qiyi-qysc' && raw.length >= 16) {
-          const plain = new Uint8Array(raw.length)
-          for (let off = 0; off + 16 <= raw.length; off += 16) {
-            plain.set(aes128DecryptBlock(raw.slice(off, off + 16), QIYI_AES_KEY), off)
-          }
-          const parsed = parseQiyiPayload(plain)
-          if (parsed) {
-            if (typeof parsed.battery === 'number') batteryLevel.value = parsed.battery
-            if (parsed.move) {
-              applyIncomingMove(parsed.move, 'QiYi QYSC', true)
-            }
-          }
-        }
+        decodeAndDispatchSmartCubePacket(detectedBrand, raw, ganCreds, my3Creds)
       }
 
       notifyChar.addEventListener('characteristicvaluechanged', onNotify)
@@ -1077,8 +1224,16 @@ export const useSmartCubeStore = defineStore('smartCube', () => {
     blePickerVisible.value = false
     removeBleListListener?.()
     removeBleListListener = null
+    removeNativeBleNotifyListener?.()
+    removeNativeBleNotifyListener = null
+    removeNativeBleDisconnectListener?.()
+    removeNativeBleDisconnectListener = null
     removePhonePacketListener?.()
     removePhonePacketListener = null
+
+    if (isAndroidNative() && platformBridge.disconnectNativeBleCube) {
+      await platformBridge.disconnectNativeBleCube().catch(() => {})
+    }
 
     const prevNotify = activeNotifyChar
     const prevDevice = activeBleDevice

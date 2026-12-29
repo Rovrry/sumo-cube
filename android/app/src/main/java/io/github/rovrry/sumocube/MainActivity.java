@@ -31,6 +31,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SmartCubeBlePlugin.class);
+        registerPlugin(NativeAiBridgePlugin.class);
         super.onCreate(savedInstanceState);
 
         // True edge-to-edge immersive window: transparent status & navigation bars with zero white top strip

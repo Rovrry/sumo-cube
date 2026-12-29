@@ -5,6 +5,7 @@ import { App as CapApp } from '@capacitor/app'
 import { PanelLeftOpen } from 'lucide-vue-next'
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue'
 import MobileTabBar from '@/components/layout/MobileTabBar.vue'
+import AiAssistantModal from '@/components/ai/AiAssistantModal.vue'
 import AiMascotFloating from '@/components/ai/AiMascotFloating.vue'
 import AboutModal from '@/components/common/AboutModal.vue'
 import RecordCelebrationOverlay from '@/components/common/RecordCelebrationOverlay.vue'
@@ -13,6 +14,7 @@ import SearchModal from '@/components/common/SearchModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import { useI18n } from '@/i18n'
+import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -23,6 +25,7 @@ import { cancelActiveThemeSweep } from '@/utils/themeTransition'
 
 const router = useRouter()
 const { isEn } = useI18n()
+const aiAssistant = useAiAssistantStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
@@ -135,6 +138,9 @@ function handleGlobalKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     ui.searchOpen = !ui.searchOpen
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+    e.preventDefault()
+    aiAssistant.modalOpen = !aiAssistant.modalOpen
   } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
     e.preventDefault()
     void router.push('/settings')
@@ -150,6 +156,8 @@ function handleGlobalKeydown(e: KeyboardEvent) {
   } else if ((e.ctrlKey || e.metaKey) && e.key === '3') {
     e.preventDefault()
     void router.push('/smart-cube')
+  } else if (e.key === 'Escape' && aiAssistant.modalOpen) {
+    aiAssistant.closeModal()
   } else if (e.key === 'Escape' && ui.aboutOpen) {
     ui.closeAbout()
   } else if (e.key === 'Escape' && ui.mobileLibraryPicker) {
@@ -184,6 +192,10 @@ onMounted(async () => {
       const handle = await CapApp.addListener('backButton', () => {
         if (ui.confirmState.visible) {
           ui.resolveConfirm(false)
+          return
+        }
+        if (aiAssistant.modalOpen) {
+          aiAssistant.closeModal()
           return
         }
         if (ui.aboutOpen) {
@@ -329,6 +341,7 @@ onBeforeUnmount(() => {
 
     <MobileTabBar v-if="isCompactNav" />
     <AboutModal v-model="ui.aboutOpen" />
+    <AiAssistantModal />
     <SearchModal />
     <ConfirmDialog />
     <ToastContainer />

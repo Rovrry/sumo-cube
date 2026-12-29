@@ -181,6 +181,7 @@ export interface AppRuntimeInfo {
 export interface BluetoothDeviceSummary {
   deviceId: string
   deviceName: string
+  rssi?: number
 }
 
 export interface BluetoothAdapterStatus {
@@ -315,9 +316,25 @@ export interface AiGatewayTestResult {
   error?: string
 }
 
+export interface AiChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 export interface AiLlmCompletionOptions {
   requestId?: string
   thinkingDepthOverride?: AiThinkingDepth
+  /** Optional multi-turn conversation history; when provided, overrides single userPrompt */
+  messages?: AiChatTurn[]
+  /** Optional response token cap override (e.g. larger budget for multi-formula assistant replies) */
+  maxTokens?: number
+}
+
+export interface AiVoiceRecognitionResult {
+  ok: boolean
+  transcript?: string
+  cancelled?: boolean
+  error?: string
 }
 
 export interface AiStreamChunkEvent {
@@ -350,6 +367,17 @@ export interface CubebaseElectronAPI {
   checkBluetoothStatus?: () => Promise<BluetoothAdapterStatus>
   onBluetoothDeviceList?: (listener: (devices: BluetoothDeviceSummary[]) => void) => () => void
   selectBluetoothDevice?: (deviceId: string) => Promise<void>
+  startNativeBleScan?: () => Promise<void>
+  stopNativeBleScan?: () => Promise<void>
+  connectNativeBleCube?: (options: {
+    deviceId: string
+    serviceUuid: string
+    notifyUuid: string
+  }) => Promise<{ connected: boolean; deviceId: string; deviceName?: string }>
+  disconnectNativeBleCube?: () => Promise<void>
+  onNativeBleNotification?: (listener: (payload: { deviceId: string; bytes: Uint8Array }) => void) => () => void
+  onNativeBleDisconnected?: (listener: (deviceId: string) => void) => () => void
+  startVoiceInput?: (options?: { locale?: string; prompt?: string }) => Promise<AiVoiceRecognitionResult>
   startPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
   stopPhoneGyroBridge?: () => Promise<PhoneGyroBridgeInfo>
   onPhoneGyroPacket?: (listener: (packet: PhoneGyroPacket) => void) => () => void

@@ -5,6 +5,7 @@ import type {
   AiApiProtocol,
   AiChannelPublicConfig,
   AiChannelSavePayload,
+  AiChatTurn,
   AiFetchedModelItem,
   AiFetchModelsResult,
   AiGatewayPublicConfig,
@@ -739,12 +740,17 @@ export function buildThinkingRequestBody(params: {
   model: string
   systemPrompt: string
   userPrompt: string
+  messages?: AiChatTurn[]
   thinkingDepth: AiThinkingDepth
   maxTokens: number
   includeThinkingParams: boolean
   stream?: boolean
 }): Record<string, unknown> {
   const depth = params.includeThinkingParams ? params.thinkingDepth : 'off'
+  const conversationTurns: AiChatTurn[] =
+    Array.isArray(params.messages) && params.messages.length > 0
+      ? params.messages
+      : [{ role: 'user', content: params.userPrompt }]
 
   if (params.protocol === 'anthropic') {
     if (depth !== 'off') {
@@ -761,7 +767,7 @@ export function buildThinkingRequestBody(params: {
         max_tokens: budget + Math.max(1200, params.maxTokens),
         thinking: { type: 'enabled', budget_tokens: budget },
         system: params.systemPrompt,
-        messages: [{ role: 'user', content: params.userPrompt }]
+        messages: conversationTurns.map((m) => ({ role: m.role, content: m.content }))
       }
       if (params.stream) body.stream = true
       return body
@@ -771,7 +777,7 @@ export function buildThinkingRequestBody(params: {
       max_tokens: params.maxTokens,
       temperature: 0.25,
       system: params.systemPrompt,
-      messages: [{ role: 'user', content: params.userPrompt }]
+      messages: conversationTurns.map((m) => ({ role: m.role, content: m.content }))
     }
     if (params.stream) body.stream = true
     return body
@@ -780,10 +786,10 @@ export function buildThinkingRequestBody(params: {
   const maxTokensByDepth: Record<AiThinkingDepth, number> = {
     off: params.maxTokens,
     minimal: Math.max(1200, params.maxTokens),
-    low: 1600,
-    medium: 2600,
-    high: 3800,
-    xhigh: 5200
+    low: Math.max(1600, params.maxTokens),
+    medium: Math.max(2600, params.maxTokens),
+    high: Math.max(3800, params.maxTokens),
+    xhigh: Math.max(5200, params.maxTokens)
   }
 
   const baseBody: Record<string, unknown> = {
@@ -791,7 +797,7 @@ export function buildThinkingRequestBody(params: {
     max_tokens: maxTokensByDepth[depth],
     messages: [
       { role: 'system', content: params.systemPrompt },
-      { role: 'user', content: params.userPrompt }
+      ...conversationTurns.map((m) => ({ role: m.role, content: m.content }))
     ]
   }
 
@@ -891,6 +897,7 @@ async function callLlmRaw(params: {
   thinkingDepth: AiThinkingDepth
   systemPrompt: string
   userPrompt: string
+  messages?: AiChatTurn[]
   maxTokens?: number
   timeoutMs?: number
   stream?: boolean
@@ -950,6 +957,7 @@ async function callLlmRaw(params: {
         model: params.model,
         systemPrompt: params.systemPrompt,
         userPrompt: params.userPrompt,
+        messages: params.messages,
         thinkingDepth: params.thinkingDepth,
         maxTokens,
         includeThinkingParams,
@@ -1180,7 +1188,8 @@ export async function runExternalLlmCompletion(
     thinkingDepth: depth,
     systemPrompt,
     userPrompt,
-    maxTokens: 950,
+    messages: options?.messages,
+    maxTokens: options?.maxTokens ?? 950,
     stream: Boolean(options?.onChunk),
     requestId: options?.requestId,
     onChunk: options?.onChunk

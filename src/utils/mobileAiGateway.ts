@@ -1,10 +1,12 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { extractGatewayThinkingLevels } from '@/core/aiSolveAnalyzer'
-import { isCapacitorNative } from '@/utils/mobileEnv'
+import { NativeAiBridge } from '@/utils/androidNativePlugins'
+import { isAndroidNative, isCapacitorNative } from '@/utils/mobileEnv'
 import type {
   AiApiProtocol,
   AiChannelPublicConfig,
   AiChannelSavePayload,
+  AiChatTurn,
   AiFetchedModelItem,
   AiFetchModelsResult,
   AiGatewayPublicConfig,
@@ -12,6 +14,7 @@ import type {
   AiGatewayTestResult,
   AiLlmCompletionOptions,
   AiLlmCompletionResult,
+  AiStreamChunkEvent,
   AiThinkingDepth
 } from '@/types/domain'
 
@@ -22,6 +25,7 @@ interface LocalStoredKey {
   id: string
   label: string
   secret: string
+  encryptedSecret?: string
 }
 
 interface LocalStoredChannel {
@@ -46,6 +50,25 @@ interface LocalStoredGateway {
 }
 
 const activeAbortMap = new Map<string, AbortController>()
+const localStreamListeners = new Set<(event: AiStreamChunkEvent) => void>()
+let androidKeysHydrated = false
+
+export function onLocalAiStreamChunk(listener: (event: AiStreamChunkEvent) => void): () => void {
+  localStreamListeners.add(listener)
+  return () => {
+    localStreamListeners.delete(listener)
+  }
+}
+
+function emitLocalStreamChunk(event: AiStreamChunkEvent): void {
+  for (const fn of localStreamListeners) {
+    try {
+      fn(event)
+    } catch {
+      // Isolate listener errors
+    }
+  }
+}
 
 function normalizeDepth(val: unknown): AiThinkingDepth {
   return VALID_DEPTHS.includes(val as AiThinkingDepth) ? (val as AiThinkingDepth) : 'off'
@@ -108,11 +131,19 @@ function normalizeGateway(raw: Partial<LocalStoredGateway> | null | undefined): 
       ch.protocol === 'anthropic' || ch.protocol === 'ollama' ? ch.protocol : 'openai-compat'
     const keys: LocalStoredKey[] = Array.isArray(ch.keys)
       ? ch.keys
-          .filter((k) => k && typeof k.id === 'string' && k.id.trim().length > 0 && typeof k.secret === 'string' && k.secret.trim().length > 0)
+          .filter(
+            (k) =>
+              k &&
+              typeof k.id === 'string' &&
+              k.id.trim().length > 0 &&
+              ((typeof k.secret === 'string' && k.secret.trim().length > 0) ||
+                (typeof k.encryptedSecret === 'string' && k.encryptedSecret.trim().length > 0))
+          )
           .map((k, kIdx) => ({
             id: k.id.trim(),
             label: typeof k.label === 'string' && k.label.trim() ? k.label.trim() : `Key #${kIdx + 1}`,
-            secret: k.secret.trim()
+            secret: typeof k.secret === 'string' ? k.secret.trim() : '',
+            encryptedSecret: typeof k.encryptedSecret === 'string' ? k.encryptedSecret.trim() : undefined
           }))
       : []
     const activeKeyId =
@@ -165,15 +196,90 @@ function writeLocalGateway(next: LocalStoredGateway): void {
   memoryStore = next
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      if (isAndroidNative()) {
+        // Strip plaintext secrets when encrypted ciphertexts are ready; async Keystore pass encrypts any new keys
+        const sanitized: LocalStoredGateway = {
+          ...next,
+          channels: next.channels.map((ch) => ({
+            ...ch,
+            keys: ch.keys.map((k) =>
+              k.encryptedSecret ? { id: k.id, label: k.label, secret: '', encryptedSecret: k.encryptedSecret } : k
+            )
+          }))
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized))
+      } else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      }
     }
   } catch {
     // Ignore quota/storage errors
   }
 }
 
+export async function hydrateAndroidKeystoreSecrets(): Promise<void> {
+  if (!isAndroidNative() || androidKeysHydrated) return
+  androidKeysHydrated = true
+  const cfg = readLocalGateway()
+  let needsResave = false
+  for (const ch of cfg.channels) {
+    for (const key of ch.keys) {
+      if (key.encryptedSecret && !key.secret) {
+        try {
+          const res = await NativeAiBridge.decryptSecret({ cipherBase64: key.encryptedSecret })
+          if (res?.plainText) {
+            key.secret = res.plainText
+          }
+        } catch {
+          // Keep existing state if keystore temporarily unavailable
+        }
+      } else if (key.secret && !key.encryptedSecret) {
+        // Auto-migrate legacy plaintext key into Android Keystore AES-256-GCM
+        try {
+          const res = await NativeAiBridge.encryptSecret({ plainText: key.secret })
+          if (res?.cipherBase64) {
+            key.encryptedSecret = res.cipherBase64
+            needsResave = true
+          }
+        } catch {
+          // Ignore encryption error on non-supported emulator
+        }
+      }
+    }
+  }
+  if (needsResave) {
+    writeLocalGateway(cfg)
+  }
+}
+
+export async function persistAndroidKeystoreSecrets(): Promise<void> {
+  if (!isAndroidNative()) return
+  const cfg = readLocalGateway()
+  let changed = false
+  for (const ch of cfg.channels) {
+    for (const key of ch.keys) {
+      if (key.secret) {
+        try {
+          const res = await NativeAiBridge.encryptSecret({ plainText: key.secret })
+          if (res?.cipherBase64) {
+            key.encryptedSecret = res.cipherBase64
+            changed = true
+          }
+        } catch {
+          // Fallback to existing storage if keystore unavailable
+        }
+      }
+    }
+  }
+  if (changed) {
+    writeLocalGateway(cfg)
+  }
+}
+
 export function resetLocalAiGatewayForTests(): void {
   memoryStore = null
+  androidKeysHydrated = false
+  localStreamListeners.clear()
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(STORAGE_KEY)
@@ -187,7 +293,7 @@ function toPublicChannel(ch: LocalStoredChannel): AiChannelPublicConfig {
   const keys = ch.keys.map((k) => ({
     id: k.id,
     label: k.label,
-    maskedKey: maskKey(k.secret)
+    maskedKey: k.secret ? maskKey(k.secret) : k.encryptedSecret ? '••••••••' : ''
   }))
   const activeKeyId = ch.activeKeyId && keys.some((k) => k.id === ch.activeKeyId) ? ch.activeKeyId : keys[0]?.id ?? null
   const activeKeyObj = keys.find((k) => k.id === activeKeyId)
@@ -250,7 +356,12 @@ function mergeLocalChannel(
       } else {
         const existing = prevKeys.get(id)
         if (existing) {
-          nextKeys.push({ id, label, secret: existing.secret })
+          nextKeys.push({
+            id,
+            label,
+            secret: existing.secret,
+            encryptedSecret: existing.encryptedSecret
+          })
         }
       }
     }
@@ -399,6 +510,47 @@ interface HttpResult {
   status: number
   ok: boolean
   text: string
+  streamed?: boolean
+  cancelled?: boolean
+}
+
+function parseSingleSseDeltaLine(
+  protocol: AiApiProtocol,
+  payload: string
+): { deltaText: string; deltaReasoning: string; done: boolean } {
+  if (!payload || payload === '[DONE]') {
+    return { deltaText: '', deltaReasoning: '', done: true }
+  }
+  try {
+    const json = JSON.parse(payload) as Record<string, unknown>
+    if (protocol === 'anthropic') {
+      if (json.type === 'message_stop') return { deltaText: '', deltaReasoning: '', done: true }
+      if (json.type === 'content_block_delta' && json.delta && typeof json.delta === 'object') {
+        const d = json.delta as Record<string, unknown>
+        return {
+          deltaText: typeof d.text === 'string' ? d.text : '',
+          deltaReasoning: typeof d.thinking === 'string' ? d.thinking : '',
+          done: false
+        }
+      }
+      return { deltaText: '', deltaReasoning: '', done: false }
+    }
+    const choices = Array.isArray(json.choices) ? json.choices : []
+    const first = choices[0] as Record<string, unknown> | undefined
+    const delta = (first?.delta ?? first?.message ?? {}) as Record<string, unknown>
+    const deltaText = extractContentString(delta.content)
+    const deltaReasoning =
+      typeof delta.reasoning_content === 'string'
+        ? delta.reasoning_content
+        : typeof delta.reasoning === 'string'
+          ? delta.reasoning
+          : typeof delta.thinking === 'string'
+            ? delta.thinking
+            : ''
+    return { deltaText, deltaReasoning, done: Boolean(first?.finish_reason) }
+  } catch {
+    return { deltaText: '', deltaReasoning: '', done: false }
+  }
 }
 
 async function performGatewayHttp(params: {
@@ -408,7 +560,63 @@ async function performGatewayHttp(params: {
   body?: Record<string, unknown>
   timeoutMs: number
   requestId?: string
+  stream?: boolean
+  protocol?: AiApiProtocol
 }): Promise<HttpResult> {
+  if (isAndroidNative() && params.stream && params.requestId) {
+    const reqId = params.requestId
+    const proto = params.protocol ?? 'openai-compat'
+    let rawTextAcc = ''
+    let listenerHandle: { remove: () => Promise<void> } | null = null
+    try {
+      listenerHandle = await NativeAiBridge.addListener('aiStreamLine', (ev) => {
+        if (ev.requestId !== reqId) return
+        const line = (ev.line || '').trim()
+        const payload = line.startsWith('data:') ? line.slice(5).trim() : line
+        const chunk = parseSingleSseDeltaLine(proto, payload)
+        if (chunk.deltaReasoning) {
+          emitLocalStreamChunk({ requestId: reqId, deltaReasoning: chunk.deltaReasoning })
+        }
+        if (chunk.deltaText) {
+          rawTextAcc += chunk.deltaText
+          const openIdx = rawTextAcc.lastIndexOf('<think>')
+          const closeIdx = rawTextAcc.lastIndexOf('</think>')
+          const clean = chunk.deltaText.replace(/<\/?think>/gi, '')
+          if (clean) {
+            if (openIdx > closeIdx) {
+              emitLocalStreamChunk({ requestId: reqId, deltaReasoning: clean })
+            } else {
+              emitLocalStreamChunk({ requestId: reqId, deltaText: clean })
+            }
+          }
+        }
+      })
+      const nativeRes = await NativeAiBridge.streamRequest({
+        requestId: reqId,
+        url: params.url,
+        method: params.method,
+        headers: params.headers,
+        body: params.body ? JSON.stringify(params.body) : undefined,
+        timeoutMs: params.timeoutMs,
+        stream: true
+      })
+      emitLocalStreamChunk({ requestId: reqId, done: true })
+      return {
+        status: nativeRes.status,
+        ok: nativeRes.ok,
+        text: nativeRes.text,
+        streamed: nativeRes.streamed,
+        cancelled: nativeRes.cancelled
+      }
+    } catch {
+      // Fallback to CapacitorHttp if custom native plugin isn't registered in current runtime
+    } finally {
+      if (listenerHandle) {
+        await listenerHandle.remove().catch(() => {})
+      }
+    }
+  }
+
   if (isCapacitorNative()) {
     // Native Android/iOS HTTP bypasses WebView CORS & CSP cleanly
     const res = await CapacitorHttp.request({
@@ -450,6 +658,7 @@ async function performGatewayHttp(params: {
 }
 
 export async function fetchLocalAiModels(override?: Partial<AiGatewaySavePayload>): Promise<AiFetchModelsResult> {
+  await hydrateAndroidKeystoreSecrets()
   const { channel, secret } = resolveChannelAndSecret(override)
   const protocol = (override?.protocol ?? channel.protocol) as AiApiProtocol
   const baseUrl = String(override?.baseUrl ?? channel.baseUrl)
@@ -556,11 +765,18 @@ function buildThinkingBody(params: {
   model: string
   systemPrompt: string
   userPrompt: string
+  messages?: AiChatTurn[]
   thinkingDepth: AiThinkingDepth
   maxTokens: number
   includeThinkingParams: boolean
+  stream?: boolean
 }): Record<string, unknown> {
   const depth = params.includeThinkingParams ? params.thinkingDepth : 'off'
+  const conversationTurns: AiChatTurn[] =
+    Array.isArray(params.messages) && params.messages.length > 0
+      ? params.messages
+      : [{ role: 'user', content: params.userPrompt }]
+
   if (params.protocol === 'anthropic') {
     if (depth !== 'off') {
       const budgetMap: Record<Exclude<AiThinkingDepth, 'off'>, number> = {
@@ -571,38 +787,45 @@ function buildThinkingBody(params: {
         xhigh: 16384
       }
       const budget = budgetMap[depth]
-      return {
+      const body: Record<string, unknown> = {
         model: params.model,
         max_tokens: budget + Math.max(1200, params.maxTokens),
         thinking: { type: 'enabled', budget_tokens: budget },
         system: params.systemPrompt,
-        messages: [{ role: 'user', content: params.userPrompt }]
+        messages: conversationTurns.map((m) => ({ role: m.role, content: m.content }))
       }
+      if (params.stream) body.stream = true
+      return body
     }
-    return {
+    const body: Record<string, unknown> = {
       model: params.model,
       max_tokens: params.maxTokens,
       temperature: 0.25,
       system: params.systemPrompt,
-      messages: [{ role: 'user', content: params.userPrompt }]
+      messages: conversationTurns.map((m) => ({ role: m.role, content: m.content }))
     }
+    if (params.stream) body.stream = true
+    return body
   }
 
   const maxTokensByDepth: Record<AiThinkingDepth, number> = {
     off: params.maxTokens,
     minimal: Math.max(1200, params.maxTokens),
-    low: 1600,
-    medium: 2600,
-    high: 3800,
-    xhigh: 5200
+    low: Math.max(1600, params.maxTokens),
+    medium: Math.max(2600, params.maxTokens),
+    high: Math.max(3800, params.maxTokens),
+    xhigh: Math.max(5200, params.maxTokens)
   }
   const body: Record<string, unknown> = {
     model: params.model,
     max_tokens: maxTokensByDepth[depth],
     messages: [
       { role: 'system', content: params.systemPrompt },
-      { role: 'user', content: params.userPrompt }
+      ...conversationTurns.map((m) => ({ role: m.role, content: m.content }))
     ]
+  }
+  if (params.stream) {
+    body.stream = true
   }
   if (depth === 'off') {
     body.temperature = 0.25
@@ -764,9 +987,11 @@ async function callMobileLlmRaw(params: {
   thinkingDepth: AiThinkingDepth
   systemPrompt: string
   userPrompt: string
+  messages?: AiChatTurn[]
   maxTokens: number
   timeoutMs?: number
   requestId?: string
+  stream?: boolean
   allowReasoningOnlyReply?: boolean
 }): Promise<AiLlmCompletionResult> {
   const urlCheck = validateEndpointUrl(params.baseUrl)
@@ -777,9 +1002,10 @@ async function callMobileLlmRaw(params: {
   }
 
   const endpoint = buildCompletionEndpoint(params.protocol, urlCheck.normalized)
+  const useStream = Boolean(params.stream && isAndroidNative() && params.requestId)
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Accept: 'application/json'
+    Accept: useStream ? 'text/event-stream, application/json' : 'application/json'
   }
   if (params.protocol === 'anthropic') {
     headers['x-api-key'] = params.apiKey.trim()
@@ -805,9 +1031,11 @@ async function callMobileLlmRaw(params: {
       model: params.model.trim(),
       systemPrompt: params.systemPrompt,
       userPrompt: params.userPrompt,
+      messages: params.messages,
       thinkingDepth: params.thinkingDepth,
       maxTokens: params.maxTokens,
-      includeThinkingParams
+      includeThinkingParams,
+      stream: useStream
     })
     const res = await performGatewayHttp({
       url: endpoint,
@@ -815,7 +1043,9 @@ async function callMobileLlmRaw(params: {
       headers,
       body,
       timeoutMs,
-      requestId: params.requestId
+      requestId: params.requestId,
+      stream: useStream,
+      protocol: params.protocol
     })
     return { res, latencyMs: Date.now() - t0 }
   }
@@ -824,6 +1054,7 @@ async function callMobileLlmRaw(params: {
     let attempt = await send(params.thinkingDepth !== 'off')
     if (
       !attempt.res.ok &&
+      !attempt.res.cancelled &&
       attempt.res.status === 400 &&
       params.thinkingDepth !== 'off' &&
       /reasoning|thinking|think|unsupported|unknown|invalid_request/i.test(attempt.res.text)
@@ -832,6 +1063,9 @@ async function callMobileLlmRaw(params: {
     }
 
     const { res, latencyMs } = attempt
+    if (res.cancelled) {
+      return { ok: false, cancelled: true, error: '已手动取消本次 AI 请求' }
+    }
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) {
         return { ok: false, latencyMs, error: `鉴权失败 (${res.status})：请检查 API Key 是否有效或有余额` }
@@ -873,6 +1107,7 @@ async function callMobileLlmRaw(params: {
 }
 
 export async function testLocalAiConnection(override?: Partial<AiGatewaySavePayload>): Promise<AiGatewayTestResult> {
+  await hydrateAndroidKeystoreSecrets()
   const { channel, secret } = resolveChannelAndSecret(override)
   const protocol = (override?.protocol ?? channel.protocol) as AiApiProtocol
   const baseUrl = String(override?.baseUrl ?? channel.baseUrl)
@@ -902,6 +1137,7 @@ export async function runLocalAiCompletion(
   userPrompt: string,
   options?: AiLlmCompletionOptions
 ): Promise<AiLlmCompletionResult> {
+  await hydrateAndroidKeystoreSecrets()
   const cfg = readLocalGateway()
   if (!cfg.enabled) {
     return { ok: false, error: '尚未启用外部大模型 API，无法使用 AI 分析，请先在模型配置中开启并保存。' }
@@ -916,12 +1152,17 @@ export async function runLocalAiCompletion(
     thinkingDepth: depth,
     systemPrompt,
     userPrompt,
-    maxTokens: 950,
+    messages: options?.messages,
+    maxTokens: options?.maxTokens ?? 950,
+    stream: true,
     requestId: options?.requestId
   })
 }
 
 export function cancelLocalAiCompletion(requestId?: string): void {
+  if (isAndroidNative()) {
+    void NativeAiBridge.cancelRequest({ requestId }).catch(() => {})
+  }
   if (requestId) {
     const c = activeAbortMap.get(requestId)
     if (c) {

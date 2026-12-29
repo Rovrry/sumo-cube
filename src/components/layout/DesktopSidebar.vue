@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Timer,
   Trash2
 } from 'lucide-vue-next'
@@ -23,6 +24,7 @@ import GlassSegmented, { type GlassSegmentedOption } from '@/components/common/G
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { useI18n } from '@/i18n'
+import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -46,6 +48,7 @@ const props = withDefaults(
 const route = useRoute()
 const router = useRouter()
 const { t, isEn, entityName, toggleLocale } = useI18n()
+const aiAssistant = useAiAssistantStore()
 const modeStore = useCubeModeStore()
 const library = useLibraryStore()
 const settings = useSettingStore()
@@ -504,8 +507,8 @@ function toggleThemeMode(event?: MouseEvent) {
       />
     </div>
 
-    <!-- Spotlight-style Search Field Trigger -->
-    <div class="px-3 pt-2.5">
+    <!-- Spotlight-style Search & AI Assistant Triggers -->
+    <div class="flex flex-col gap-1.5 px-3 pt-2.5">
       <button
         type="button"
         class="flex h-8 w-full items-center justify-between rounded-lg border px-2.5 text-xs transition-colors hover:border-[var(--border-strong)]"
@@ -514,6 +517,19 @@ function toggleThemeMode(event?: MouseEvent) {
       >
         <span class="inline-flex items-center gap-2 truncate"><Search class="h-3.5 w-3.5 shrink-0" />{{ t('nav.searchPlaceholder') }}</span>
         <kbd class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: var(--border-subtle); background: var(--bg-surface-muted)">Ctrl K</kbd>
+      </button>
+      <button
+        type="button"
+        data-testid="sidebar-ai-assistant-btn"
+        class="flex h-8 w-full cursor-pointer items-center justify-between rounded-lg border px-2.5 text-xs font-medium transition-colors hover:border-[var(--accent)]"
+        style="background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle)); color: var(--accent)"
+        @click="ui.closeMobileDrawer(); aiAssistant.openModal()"
+      >
+        <span class="inline-flex items-center gap-2 truncate">
+          <Sparkles class="h-3.5 w-3.5 shrink-0" />
+          {{ isEn ? 'AI Chat & Add Formulas' : 'AI 助手 · 语音/加公式' }}
+        </span>
+        <kbd class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]" style="border-color: color-mix(in srgb, var(--accent) 32%, transparent); background: var(--bg-surface)">Ctrl J</kbd>
       </button>
     </div>
 

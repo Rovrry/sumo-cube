@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   BookOpen,
   EyeOff,
+  MessageCircle,
   Minus,
   Play,
   Plus,
@@ -28,6 +29,7 @@ import {
   type MascotIdleAction,
   type MascotMood
 } from '@/stores/aiMascotStore'
+import { useAiAssistantStore } from '@/stores/aiAssistantStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
@@ -45,6 +47,7 @@ import mascotDrawCirclesImg from '@/assets/mascot/draw-circles.webp'
 
 const router = useRouter()
 const { isEn } = useI18n()
+const aiAssistant = useAiAssistantStore()
 const mascot = useAiMascotStore()
 const smartStore = useSmartCubeStore()
 const ui = useUiStore()
@@ -995,6 +998,16 @@ onBeforeUnmount(() => {
 
           <!-- Quick Navigation & Hide Actions -->
           <div class="mt-2.5 flex flex-wrap gap-1.5 border-t pt-2.5" style="border-color: var(--border-subtle)">
+            <button
+              type="button"
+              data-testid="mascot-ai-chat-btn"
+              class="inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-opacity hover:opacity-90"
+              style="background: var(--accent); color: var(--accent-fg)"
+              @click="mascot.closeMenu(); aiAssistant.openModal()"
+            >
+              <MessageCircle class="h-3 w-3" />
+              <span>{{ isEn ? 'AI Chat' : 'AI 对话' }}</span>
+            </button>
             <button
               type="button"
               class="cb-btn-ghost inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium"
