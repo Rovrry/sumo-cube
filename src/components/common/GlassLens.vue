@@ -948,21 +948,31 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
       const hx = (mw.x / 2) * (1 + swellW * p) * s
       const hy = (mh.x / 2) * swell * s
       const bevel = isGrid
-        ? lerp(10, 22 * OPTICS, pc)
-        : lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
+        ? lerp(9, 18 * OPTICS, pc)
+        : lerp(OPTION_UNITS * 0.34, 44 * OPTICS, pc)
       const pill = target.r === null
       const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
       const cssW = box.width + 2 * padX
       const cssH = sliceHeight + padTop + padBottom
       const cx = padX + mx.x
       const cy = padTop + (my.x - sliceTop)
+      const nativeDpr = window.devicePixelRatio || 1
+      const isTallGrid = isGrid && sliceHeight > 440
+      const maxDpr = isTallGrid
+        ? isAndroidFastPath
+          ? Math.min(nativeDpr, 2)
+          : Math.min(nativeDpr, 2.25)
+        : Math.min(nativeDpr, 3)
+      const effectiveDpr = Math.min(nativeDpr, maxDpr)
+      const blurShift = Math.log2(Math.max((unit * effectiveDpr) / 2.27, 1e-3))
+      const centerBlurCompensation = Math.max(0, blurShift)
       lastFrameGeom = { cssW, cssH, cx, cy, hx, hy, radius, pc, s }
       return {
         left: -padX,
         top: sliceTop - padTop,
         width: cssW,
         height: cssH,
-        maxDpr: isAndroidFastPath ? (isGrid ? 1 : 1.25) : isGrid ? 1.5 : 2,
+        maxDpr,
         unit,
         cx,
         cy,
@@ -1026,12 +1036,12 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
             )
           },
           refract: isGrid
-            ? lerp(0, 7.5, pc) * OPTICS
-            : lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
-          magnify: (isGrid ? 0.024 : 0.12) * pc,
-          dispersion: (isGrid ? 0.08 : 0.21) * pc,
-          blurCenter: (isGrid ? 0.04 : 0.12) * pc,
-          blurEdge: (isGrid ? 0.65 : 2.1) * pc,
+            ? lerp(0, 6.2, pc) * OPTICS
+            : lerp(5, 30, pc) * OPTICS * lerp(0.06, 1, pc),
+          magnify: (isGrid ? 0.02 : 0.085) * pc,
+          dispersion: (isGrid ? 0.035 : 0.09) * pc,
+          blurCenter: -centerBlurCompensation,
+          blurEdge: (isGrid ? 0.14 : 0.36) * pc - centerBlurCompensation * 0.65,
           frost: 0
         },
         cursorLight: true,
