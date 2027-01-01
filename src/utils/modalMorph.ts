@@ -11,7 +11,7 @@ let lastOrigin: CapturedOrigin | null = null
 const activeOriginByEl = new WeakMap<Element, CapturedOrigin>()
 
 const MODAL_INTERIOR_SELECTOR =
-  '[data-testid$="-modal"], [data-testid="confirm-dialog"], [data-testid="glass-date-reel"], .cb-glass-modal, .cb-about-modal-card'
+  '[data-testid$="-modal"], [data-testid="confirm-dialog"], [data-testid="glass-date-reel"], .cb-glass-modal, .cb-about-modal-card, .lg-dialog-pane'
 
 function prefersReducedMotion(): boolean {
   return (
@@ -46,6 +46,47 @@ function recordOriginFromEvent(e: PointerEvent | MouseEvent) {
     tapY: e.clientY || r.top + r.height * 0.5,
     timestamp: performance.now(),
     elRef: typeof WeakRef !== 'undefined' ? new WeakRef(trigger) : null
+  }
+}
+
+export interface CapturedTriggerOrigin {
+  left: number
+  top: number
+  width: number
+  height: number
+  radius: number
+  tapX: number
+  tapY: number
+}
+
+/**
+ * Returns the live screen rect of the most recently pressed button outside any modal
+ * (within `maxAgeMs`), used by LiquidGlassDialog to grow & melt directly out of the trigger.
+ */
+export function getRecentModalOrigin(maxAgeMs = 1600): CapturedTriggerOrigin | null {
+  if (!lastOrigin) return null
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  if (now - lastOrigin.timestamp > maxAgeMs) return null
+  const liveEl = lastOrigin.elRef?.deref()
+  if (liveEl && liveEl.isConnected) {
+    const liveRect = liveEl.getBoundingClientRect()
+    if (liveRect.width > 0 && liveRect.height > 0) {
+      return {
+        left: liveRect.left,
+        top: liveRect.top,
+        width: liveRect.width,
+        height: liveRect.height,
+        radius: lastOrigin.radius,
+        tapX: lastOrigin.tapX || liveRect.left + liveRect.width * 0.5,
+        tapY: lastOrigin.tapY || liveRect.top + liveRect.height * 0.5
+      }
+    }
+  }
+  return {
+    ...lastOrigin.rect,
+    radius: lastOrigin.radius,
+    tapX: lastOrigin.tapX,
+    tapY: lastOrigin.tapY
   }
 }
 
