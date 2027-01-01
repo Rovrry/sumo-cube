@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { db } from '@/db'
 import { initSeedData } from '@/db/seed'
+import { generateAutoLegendSvg } from '@/core/cfopSvgGenerator'
 import { formatFormula, validateFormula } from '@/core/formulaValidator'
 import { sanitizeSvg } from '@/core/svgSanitizer'
 import type {
@@ -39,6 +40,47 @@ export const useLibraryStore = defineStore('library', () => {
         db.stateSetRel.where('cubeMode').equals(mode).sortBy('sort'),
         db.formulas.where('cubeMode').equals(mode).sortBy('sort')
       ])
+      // Auto-backfill missing cube SVG legends for existing custom/AI states that have at least one formula
+      const formsByState = new Map<number, FormulaRecord[]>()
+      for (const f of forms) {
+        const list = formsByState.get(f.stateId)
+        if (list) list.push(f)
+        else formsByState.set(f.stateId, [f])
+      }
+      const modBySetId = new Map<number, ModuleRecord>()
+      const modById = new Map<number, ModuleRecord>(mods.filter((m) => m.id !== undefined).map((m) => [m.id!, m]))
+      for (const s of stSets) {
+        if (s.id !== undefined) {
+          const m = modById.get(s.moduleId)
+          if (m) modBySetId.set(s.id, m)
+        }
+      }
+      const modNameByStateId = new Map<number, string>()
+      for (const r of rels) {
+        if (!modNameByStateId.has(r.stateId)) {
+          const m = modBySetId.get(r.setId)
+          if (m) modNameByStateId.set(r.stateId, m.name)
+        }
+      }
+      for (const st of stList) {
+        if (st.id === undefined || (st.image && st.image.trim().length > 0)) continue
+        const stForms = formsByState.get(st.id) ?? []
+        const primary = stForms.find((f) => !f.isScramble) ?? stForms[0]
+        if (!primary) continue
+        const autoSvg = sanitizeSvg(
+          generateAutoLegendSvg(mode, primary.formatted || primary.content, {
+            moduleName: modNameByStateId.get(st.id),
+            code: st.code,
+            stateName: st.name
+          })
+        )
+        if (autoSvg) {
+          st.image = autoSvg
+          st.imageType = 'svg'
+          await db.states.update(st.id, { image: autoSvg, imageType: 'svg' })
+        }
+      }
+
       modules.value = mods
       sets.value = stSets
       states.value = stList
@@ -391,6 +433,23 @@ export const useLibraryStore = defineStore('library', () => {
       cubeMode: activeMode.value,
       createTime: new Date().toISOString()
     })
+    // If parent state has no legend icon yet, automatically generate one from this formula
+    const parentState = states.value.find((s) => s.id === stateId)
+    if (parentState && (!parentState.image || !parentState.image.trim()) && !payload.isScramble) {
+      const parentSetIds = relations.value.filter((r) => r.stateId === stateId).map((r) => r.setId)
+      const parentSet = sets.value.find((s) => s.id !== undefined && parentSetIds.includes(s.id))
+      const parentMod = parentSet ? modules.value.find((m) => m.id === parentSet.moduleId) : undefined
+      const autoSvg = sanitizeSvg(
+        generateAutoLegendSvg(activeMode.value, check.formatted, {
+          moduleName: parentMod?.name,
+          code: parentState.code,
+          stateName: parentState.name
+        })
+      )
+      if (autoSvg) {
+        await db.states.update(stateId, { image: autoSvg, imageType: 'svg' })
+      }
+    }
     await loadMode(activeMode.value)
     return id
   }

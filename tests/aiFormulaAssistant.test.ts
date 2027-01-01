@@ -98,6 +98,12 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     expect(firstResult.targetModuleId).toBeDefined()
     expect(firstResult.targetStateId).toBeDefined()
 
+    // Verify AI-added state automatically received a valid colored cube SVG legend icon (no blank Box fallback!)
+    const createdState = library.states.find((s) => s.id === firstResult.targetStateId)
+    expect(createdState?.imageType).toBe('svg')
+    expect(createdState?.image).toContain('<svg')
+    expect(createdState?.image).toContain('<polygon')
+
     // Duplicate detection
     const dupResult = await applySingleFormulaProposal(parsedAdd.proposals[0], library)
     expect(dupResult.status).toBe('duplicate')

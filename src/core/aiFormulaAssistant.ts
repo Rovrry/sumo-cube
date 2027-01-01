@@ -1,3 +1,4 @@
+import { generateAutoLegendSvg } from '@/core/cfopSvgGenerator'
 import { validateFormula } from '@/core/formulaValidator'
 import type { AppLocale, CubeMode, GripHand, ModuleRecord } from '@/types/domain'
 
@@ -376,7 +377,7 @@ export interface LibraryStoreAdapter {
   addState: (
     moduleId: number,
     targetSetId: number,
-    payload: { code?: string; name: string; desc?: string }
+    payload: { code?: string; name: string; desc?: string; image?: string; imageType?: 'svg' | 'png' | 'jpeg' | 'webp' | '' }
   ) => Promise<number>
   deleteStatePermanently: (stateId: number) => Promise<void>
   addFormula: (
@@ -488,10 +489,17 @@ export async function applySingleFormulaProposal(
 
     let stateId = matchedState?.id
     if (stateId === undefined) {
+      const autoSvg = generateAutoLegendSvg(proposal.cubeMode, proposal.formattedFormula || proposal.formula, {
+        moduleName: mod?.name ?? proposal.moduleName,
+        code: proposal.code,
+        stateName: proposal.stateName
+      })
       stateId = await library.addState(moduleId, targetSetId, {
         code: proposal.code,
         name: proposal.stateName,
-        desc: proposal.desc || `由 AI 助手添加（${proposal.moduleName}）`
+        desc: proposal.desc || `由 AI 助手添加（${proposal.moduleName}）`,
+        image: autoSvg,
+        imageType: 'svg'
       })
     }
 

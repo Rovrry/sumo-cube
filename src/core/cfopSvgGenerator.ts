@@ -560,6 +560,40 @@ export function generateModuleIconSvg(
   ])
 }
 
+/**
+ * Automatically generates a crisp colored SVG cube legend for any custom or AI-added formula
+ * across 2x2 / 3x3 / 4x4, choosing the most readable view (OLL / PLL / F2L / Top / 3D Isometric).
+ */
+export function generateAutoLegendSvg(
+  cubeMode: '2x2' | '3x3' | '4x4',
+  algorithm: string,
+  hint?: { moduleName?: string; code?: string; stateName?: string }
+): string {
+  const n: NxnSize = cubeMode === '2x2' ? 2 : cubeMode === '4x4' ? 4 : 3
+  const label = `${hint?.moduleName ?? ''} ${hint?.code ?? ''} ${hint?.stateName ?? ''}`.toLowerCase()
+  const alg = (algorithm || '').trim()
+
+  try {
+    if (n === 2) {
+      if (/\boll\b/.test(label)) return generateNxnTopSvgFromAlg(2, alg, { ollOnly: true })
+      if (/\b(cll|pll|pbl)\b/.test(label)) return generateNxnTopSvgFromAlg(2, alg)
+      return generateNxnIsoSvgFromAlg(2, alg)
+    }
+    if (n === 4) {
+      if (/\bpll\b/.test(label)) return generateNxnTopSvgFromAlg(4, alg)
+      return generateNxnIsoSvgFromAlg(4, alg)
+    }
+    // 3x3
+    if (/\bpll\b/.test(label)) return generatePllSvgFromAlg(alg, [])
+    if (/\b(coll|zbll|cmll)\b/.test(label)) return generateNxnTopSvgFromAlg(3, alg)
+    if (/\boll\b/.test(label)) return generateOllSvgFromAlg(alg)
+    if (/\bf2l\b/.test(label)) return generateF2lSvgFromAlg(alg)
+    return generateNxnIsoSvgFromAlg(3, alg)
+  } catch {
+    return generateNxnIsoSvgFromAlg(n, '')
+  }
+}
+
 function generateBlank3x3TopTemplate(): string {
   const tiles: string[] = []
   for (let r = 0; r < 3; r++) {
