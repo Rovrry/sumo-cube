@@ -820,6 +820,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
               refreshRootRect()
               dragX = (lastClientX - cachedRootRect.left) * cachedRootRect.scaleX
               dragY = (lastClientY - cachedRootRect.top) * cachedRootRect.scaleY
+              if (root.closest('.lg-dialog-pane')) snapshotDirty = true
               view.dirty = true
             }
           }
@@ -988,6 +989,27 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
             paintedThemeSig = `${cachedIsDark ? 1 : 0}|${cssAccent}|${cachedEdgeMode}`
             back.translate(padX, padTop - sliceTop)
             if (!isGrid) front.translate(padX, padTop - sliceTop)
+            // If this GlassLens lives inside a LiquidGlassDialog, seed `back` with the dialog's real rendered
+            // frosted glass canvas so dragging/sliding the pill refracts the actual glass instead of black void!
+            const parentDialogPane = root.closest<HTMLElement>('.lg-dialog-pane')
+            const parentDialogCanvas = parentDialogPane?.querySelector<HTMLCanvasElement>('canvas[data-lg-dialog-canvas]')
+            if (parentDialogCanvas && parentDialogCanvas.width > 0 && parentDialogCanvas.height > 0) {
+              const dRect = parentDialogCanvas.getBoundingClientRect()
+              const rRect = root.getBoundingClientRect()
+              if (dRect.width > 1 && dRect.height > 1) {
+                try {
+                  back.drawImage(
+                    parentDialogCanvas,
+                    dRect.left - rRect.left,
+                    dRect.top - rRect.top,
+                    dRect.width,
+                    dRect.height
+                  )
+                } catch {
+                  // Ignore cross-origin/tainted canvas errors and fall back to --cb-glass-surface
+                }
+              }
+            }
             paintOptions(
               back,
               isGrid ? null : front,
@@ -1116,7 +1138,7 @@ async function bootRuntime(initialDownEvent?: PointerEvent) {
     selectedColor = keepColor
     refreshRootRect()
     refreshOpticalThemeCache()
-    if (!paintedSliceKey) snapshotDirty = true
+    if (!paintedSliceKey || root.closest('.lg-dialog-pane')) snapshotDirty = true
     start()
     target = next
     computeGridSlice(old.y, next.y, Math.max(old.h, next.h), false)

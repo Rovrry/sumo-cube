@@ -925,13 +925,72 @@ export const rgbCss = (c: Rgb) => `rgb(${Math.round(c[0] * 255)} ${Math.round(c[
 
 const isVisibleColor = (c: string) => !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c) && !/\/\s*0\)$/.test(c)
 
-/** The colour an element sits on: the first ancestor with a painted background. */
-export function surfaceColorOf(el: Element | null): string {
-  for (let a = el; a; a = a.parentElement) {
-    const c = getComputedStyle(a).backgroundColor
-    if (isVisibleColor(c)) return c
+function parseCssRgba(c: string): [number, number, number, number] | null {
+  const s = c.trim()
+  if (!s || s === 'transparent') return null
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s)
+  if (hex) {
+    const h = hex[1]
+    if (h.length === 3) {
+      return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16), 1]
+    }
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1]
   }
-  return getComputedStyle(document.documentElement).colorScheme.includes('dark') ? 'black' : 'white'
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/i.exec(s)
+  if (!m) return null
+  const r = Number(m[1])
+  const g = Number(m[2])
+  const b = Number(m[3])
+  const a = m[4] === undefined ? 1 : m[5] === '%' ? Number(m[4]) / 100 : Number(m[4])
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a)) return null
+  return [r, g, b, clamp(a, 0, 1)]
+}
+
+function compositeLayersOver(
+  base: [number, number, number],
+  layers: Array<[number, number, number, number]>
+): string {
+  let [r, g, b] = base
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const [lr, lg, lb, la] = layers[i]
+    r = r + (lr - r) * la
+    g = g + (lg - g) * la
+    b = b + (lb - b) * la
+  }
+  return `rgb(${Math.round(clamp(r, 0, 255))}, ${Math.round(clamp(g, 0, 255))}, ${Math.round(clamp(b, 0, 255))})`
+}
+
+/** The colour an element sits on: composites translucent ancestors over the first opaque surface (or explicit glass surface). */
+export function surfaceColorOf(el: Element | null): string {
+  const layers: Array<[number, number, number, number]> = []
+  for (let a = el; a; a = a.parentElement) {
+    if (a.hasAttribute('data-glass-backdrop')) continue
+    const c = getComputedStyle(a).backgroundColor
+    if (isVisibleColor(c)) {
+      const parsed = parseCssRgba(c)
+      if (!parsed) {
+        if (layers.length === 0) return c
+      } else if (parsed[3] >= 0.99) {
+        return layers.length === 0 ? c : compositeLayersOver([parsed[0], parsed[1], parsed[2]], layers)
+      } else if (parsed[3] > 0.005) {
+        layers.push(parsed)
+      }
+    }
+    const glassSurface = a.getAttribute('data-glass-surface')?.trim()
+    if (glassSurface) {
+      if (layers.length === 0) return glassSurface
+      const parsedBase = parseCssRgba(glassSurface)
+      if (parsedBase) return compositeLayersOver([parsedBase[0], parsedBase[1], parsedBase[2]], layers)
+      return glassSurface
+    }
+  }
+  const isDarkDoc =
+    document.documentElement.getAttribute('data-theme-mode') === 'dark' ||
+    getComputedStyle(document.documentElement).colorScheme.includes('dark')
+  if (layers.length > 0) {
+    return compositeLayersOver(isDarkDoc ? [18, 21, 30] : [255, 255, 255], layers)
+  }
+  return isDarkDoc ? 'rgb(18, 21, 30)' : 'white'
 }
 
 /** The lens is designed 120 units tall; every optic below is in those units. */

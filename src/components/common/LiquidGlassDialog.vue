@@ -686,6 +686,7 @@ onBeforeUnmount(() => {
         ref="backdropRef"
         :data-testid="testId"
         data-glass-skip=""
+        data-glass-backdrop=""
         role="dialog"
         aria-modal="true"
         :aria-label="ariaLabel"
@@ -709,6 +710,7 @@ onBeforeUnmount(() => {
           :data-glass-ready="glassReady ? '' : undefined"
           :data-glass-fallback="webglUnavailable ? '' : undefined"
           :data-glass-tone="isDark ? 'dark' : 'light'"
+          :data-glass-surface="isDark ? '#282b34' : '#eef2f7'"
           class="lg-dialog-pane relative flex min-h-0 w-full flex-col"
           :class="[maxWidthClass, maxHeightClass, roundedClass, isDark ? 'is-dark' : 'is-light', panelClass]"
         >
@@ -716,6 +718,7 @@ onBeforeUnmount(() => {
           <canvas
             ref="canvasRef"
             aria-hidden="true"
+            data-lg-dialog-canvas=""
             data-modal-bg-layer="true"
             class="pointer-events-none absolute -z-[1]"
           />
