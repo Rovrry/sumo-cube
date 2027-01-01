@@ -33,6 +33,28 @@ import type {
   CubeMode
 } from '@/types/domain'
 
+export type AiRunStepStatus = 'pending' | 'active' | 'done' | 'error'
+
+export interface AiRunStep {
+  id: 'route' | 'think' | 'stream' | 'library'
+  verbZh: string
+  verbEn: string
+  detailZh: string
+  detailEn: string
+  badgeZh: string
+  badgeEn: string
+  status: AiRunStepStatus
+  startedAt?: number
+  durationMs?: number
+}
+
+export interface AiActiveRun {
+  prompt: string
+  startedAt: number
+  finishedAt?: number
+  steps: AiRunStep[]
+}
+
 export interface AiAssistantMessage {
   id: string
   role: 'user' | 'assistant'
@@ -165,6 +187,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const streamingText = ref('')
   const streamingReasoning = ref('')
   const error = ref('')
+  const activeRun = ref<AiActiveRun | null>(null)
   const autoAddFormulas = ref<boolean>(true)
   const lastSystemPromptTokens = ref<number>(sessions.value[0]?.lastSystemTokens ?? 0)
   const lastSkillPromptTokens = ref<number>(sessions.value[0]?.lastSkillTokens ?? 0)
@@ -475,6 +498,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const fresh = createEmptySession(smartStore.aiConfig.model, effectiveThinkingDepth.value)
     activeSessionId.value = fresh.id
     messages.value = []
+    activeRun.value = null
     lastSystemPromptTokens.value = 0
     lastSkillPromptTokens.value = 0
     lastLoadedSkills.value = []
@@ -492,6 +516,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     if (!target) return
     activeSessionId.value = target.id
     messages.value = [...target.messages]
+    activeRun.value = null
     lastSystemPromptTokens.value = target.lastSystemTokens || 0
     lastSkillPromptTokens.value = target.lastSkillTokens || 0
     lastLoadedSkills.value = target.lastLoadedSkills ? [...target.lastLoadedSkills] : []
@@ -535,6 +560,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     sessions.value = []
     activeSessionId.value = ''
     messages.value = []
+    activeRun.value = null
     lastSystemPromptTokens.value = 0
     lastSkillPromptTokens.value = 0
     lastLoadedSkills.value = []
@@ -700,6 +726,18 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     } catch {
       // Ignore cancel errors
     }
+    if (activeRun.value && !activeRun.value.finishedAt) {
+      const now = performance.now()
+      activeRun.value = {
+        ...activeRun.value,
+        finishedAt: now,
+        steps: activeRun.value.steps.map((s) =>
+          s.status === 'active'
+            ? { ...s, status: 'error', durationMs: s.startedAt ? Math.max(1, Math.round(now - s.startedAt)) : undefined }
+            : s
+        )
+      }
+    }
     busy.value = false
     streamingText.value = ''
     streamingReasoning.value = ''
@@ -829,8 +867,77 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     syncActiveSessionToStorage()
 
     // On-demand skill loading: ONLY inject formula add/delete/rename skill prompts & library inventory when triggered
+    const runStart = performance.now()
+    const depth = effectiveThinkingDepth.value
+    const activeModelLabel = smartStore.aiConfig.model || 'AI'
     const triggeredSkills = resolveTriggeredAiSkills(text, priorMessages)
     const needsInventory = triggeredSkills.some((id) => AI_ASSISTANT_SKILLS[id]?.needsLibraryInventory)
+
+    const initialSteps: AiRunStep[] = [
+      {
+        id: 'route',
+        verbZh: '意图路由',
+        verbEn: 'Routing',
+        detailZh:
+          triggeredSkills.length > 0
+            ? `按需加载 ${triggeredSkills.map((id) => AI_ASSISTANT_SKILLS[id].nameZh).join(' / ')}`
+            : '普通魔方问答 · 零技能提示词干扰',
+        detailEn:
+          triggeredSkills.length > 0
+            ? `Loading ${triggeredSkills.map((id) => AI_ASSISTANT_SKILLS[id].nameEn).join(' / ')}`
+            : 'Direct cubing Q&A · zero skill overhead',
+        badgeZh: triggeredSkills.length > 0 ? 'Skill' : '纯净',
+        badgeEn: triggeredSkills.length > 0 ? 'Skill' : 'Clean',
+        status: 'active',
+        startedAt: runStart
+      },
+      {
+        id: 'think',
+        verbZh: depth !== 'off' ? '深度推理' : '连接模型',
+        verbEn: depth !== 'off' ? 'Reasoning' : 'Connecting',
+        detailZh: `${activeModelLabel}${depth !== 'off' ? ` · 思考深度 ${depth}` : ' · 极速直出'}`,
+        detailEn: `${activeModelLabel}${depth !== 'off' ? ` · ${depth} effort` : ' · direct mode'}`,
+        badgeZh: '模型',
+        badgeEn: 'Model',
+        status: 'pending'
+      },
+      {
+        id: 'stream',
+        verbZh: '生成回复',
+        verbEn: 'Drafting',
+        detailZh: '流式整理魔方教练解答',
+        detailEn: 'Streaming coaching response',
+        badgeZh: '对话',
+        badgeEn: 'Reply',
+        status: 'pending'
+      }
+    ]
+    if (triggeredSkills.length > 0) {
+      initialSteps.push({
+        id: 'library',
+        verbZh: '同步公式库',
+        verbEn: 'Updating',
+        detailZh: '校验并执行公式库变更操作',
+        detailEn: 'Validating & applying library actions',
+        badgeZh: '公式库',
+        badgeEn: 'Library',
+        status: 'pending'
+      })
+    }
+    activeRun.value = {
+      prompt: text,
+      startedAt: runStart,
+      steps: initialSteps
+    }
+
+    const patchRunStep = (id: AiRunStep['id'], patch: Partial<AiRunStep>) => {
+      if (!activeRun.value) return
+      activeRun.value = {
+        ...activeRun.value,
+        steps: activeRun.value.steps.map((s) => (s.id === id ? { ...s, ...patch } : s))
+      }
+    }
+
     const allModesSummary = needsInventory
       ? await buildAllModesContextSummary(triggeredSkills.includes('formula-rename'))
       : undefined
@@ -861,18 +968,34 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       content: m.content
     }))
 
-    const depth = effectiveThinkingDepth.value
+    const routeDoneAt = performance.now()
+    patchRunStep('route', { status: 'done', durationMs: Math.max(10, Math.round(routeDoneAt - runStart)) })
+    patchRunStep('think', { status: 'active', startedAt: routeDoneAt })
+
     const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     activeRequestId = requestId
     busy.value = true
     streamingText.value = ''
     streamingReasoning.value = ''
     const t0 = performance.now()
+    let streamPhaseStarted = false
 
     const unsubscribe = platformBridge.onAiStreamChunk?.((ev) => {
       if (ev.requestId !== requestId) return
       if (ev.deltaReasoning) streamingReasoning.value += ev.deltaReasoning
-      if (ev.deltaText) streamingText.value += ev.deltaText
+      if (ev.deltaText) {
+        streamingText.value += ev.deltaText
+        if (!streamPhaseStarted) {
+          streamPhaseStarted = true
+          const now = performance.now()
+          const thinkStep = activeRun.value?.steps.find((s) => s.id === 'think')
+          patchRunStep('think', {
+            status: 'done',
+            durationMs: thinkStep?.startedAt ? Math.max(10, Math.round(now - thinkStep.startedAt)) : undefined
+          })
+          patchRunStep('stream', { status: 'active', startedAt: now })
+        }
+      }
     })
 
     try {
@@ -888,6 +1011,18 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       }
 
       if (!res.ok || !res.content) {
+        const failAt = performance.now()
+        if (activeRun.value) {
+          activeRun.value = {
+            ...activeRun.value,
+            finishedAt: failAt,
+            steps: activeRun.value.steps.map((s) =>
+              s.status === 'active'
+                ? { ...s, status: 'error', durationMs: s.startedAt ? Math.max(10, Math.round(failAt - s.startedAt)) : undefined }
+                : s
+            )
+          }
+        }
         error.value =
           res.error ||
           (isEn
@@ -896,10 +1031,51 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         return null
       }
 
+      const streamDoneAt = performance.now()
+      const thinkStep = activeRun.value?.steps.find((s) => s.id === 'think')
+      if (thinkStep && thinkStep.status !== 'done') {
+        patchRunStep('think', {
+          status: 'done',
+          durationMs: thinkStep.startedAt ? Math.max(10, Math.round(streamDoneAt - thinkStep.startedAt)) : Math.max(10, Math.round(streamDoneAt - t0))
+        })
+      }
+      const streamStep = activeRun.value?.steps.find((s) => s.id === 'stream')
+      patchRunStep('stream', {
+        status: 'done',
+        durationMs: streamStep?.startedAt ? Math.max(10, Math.round(streamDoneAt - streamStep.startedAt)) : Math.max(10, Math.round(streamDoneAt - t0))
+      })
+
       const parsed = parseAiAssistantReply(res.content, modeStore.currentMode)
       let resolvedProposals = parsed.proposals
       let resolvedDeletes = parsed.deleteProposals
       let resolvedRenames = parsed.renameProposals
+
+      const hasLibraryActions =
+        resolvedProposals.length > 0 || resolvedDeletes.length > 0 || resolvedRenames.length > 0
+      const libStart = performance.now()
+      if (hasLibraryActions || activeRun.value?.steps.some((s) => s.id === 'library')) {
+        if (activeRun.value && !activeRun.value.steps.some((s) => s.id === 'library')) {
+          activeRun.value = {
+            ...activeRun.value,
+            steps: [
+              ...activeRun.value.steps,
+              {
+                id: 'library',
+                verbZh: '同步公式库',
+                verbEn: 'Updating',
+                detailZh: '执行公式库变更操作',
+                detailEn: 'Applying library actions',
+                badgeZh: '公式库',
+                badgeEn: 'Library',
+                status: 'active',
+                startedAt: libStart
+              }
+            ]
+          }
+        } else {
+          patchRunStep('library', { status: 'active', startedAt: libStart })
+        }
+      }
 
       if (resolvedProposals.length > 0 && autoAddFormulas.value && parsed.autoAddRequested) {
         const applied: AiFormulaProposal[] = []
@@ -927,6 +1103,36 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
           appliedRenames.push(await applySingleRenameProposal(ren, library))
         }
         resolvedRenames = appliedRenames
+      }
+
+      const doneAt = performance.now()
+      if (activeRun.value?.steps.some((s) => s.id === 'library')) {
+        const addOk = resolvedProposals.filter((p) => p.status === 'added').length
+        const delOk = resolvedDeletes.filter((d) => d.status === 'deleted').length
+        const renOk = resolvedRenames.filter((r) => r.status === 'renamed').length
+        const partsZh: string[] = []
+        const partsEn: string[] = []
+        if (addOk > 0) {
+          partsZh.push(`新增 ${addOk} 条`)
+          partsEn.push(`added ${addOk}`)
+        }
+        if (renOk > 0) {
+          partsZh.push(`重命名 ${renOk} 项`)
+          partsEn.push(`renamed ${renOk}`)
+        }
+        if (delOk > 0) {
+          partsZh.push(`删除 ${delOk} 项`)
+          partsEn.push(`deleted ${delOk}`)
+        }
+        patchRunStep('library', {
+          status: 'done',
+          durationMs: Math.max(10, Math.round(doneAt - libStart)),
+          detailZh: partsZh.length > 0 ? `已完成：${partsZh.join('、')}` : '已完成检查，无需变更',
+          detailEn: partsEn.length > 0 ? `Applied: ${partsEn.join(', ')}` : 'Verified, no changes needed'
+        })
+      }
+      if (activeRun.value) {
+        activeRun.value = { ...activeRun.value, finishedAt: doneAt }
       }
 
       const latencyMs = Math.max(1, res.latencyMs ?? Math.round(performance.now() - t0))
@@ -1000,6 +1206,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     streamingText,
     streamingReasoning,
     error,
+    activeRun,
     autoAddFormulas,
     activeChannel,
     activeChannelModels,

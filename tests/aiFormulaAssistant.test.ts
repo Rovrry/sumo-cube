@@ -1,6 +1,9 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
+import AiAssistantModal from '@/components/ai/AiAssistantModal.vue'
 import { db } from '@/db'
 import { restoreMissingPresets } from '@/db/seed'
 import {
@@ -672,5 +675,81 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     expect(library.states.some((s) => s.code === 'PLL-T' && s.name === 'T 字换角棱')).toBe(true)
 
     llmSpy.mockRestore()
+  })
+
+  it('renders spotlight command capsule UI, expands upward on drawers/run, and records live step execution trace', async () => {
+    const library = useLibraryStore()
+    await library.loadMode('3x3')
+
+    saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      thinkingDepth: 'max',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      apiKey: 'sk-capsule-ui-test-key'
+    })
+
+    const smartStore = useSmartCubeStore()
+    await smartStore.loadAiConfig()
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/settings', component: { template: '<div />' } }
+      ]
+    })
+    await router.push('/')
+    await router.isReady()
+
+    const assistant = useAiAssistantStore()
+    assistant.openModal()
+
+    const wrapper = mount(AiAssistantModal, {
+      attachTo: document.body,
+      global: { plugins: [router] }
+    })
+    await flushPromises()
+
+    // Idle state: command capsule rendered cleanly, upper tray closed (no live steps yet)
+    expect(document.body.querySelector('[data-testid="ai-command-capsule"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="ai-live-steps-panel"]')).toBeNull()
+
+    // Clicking Depth pill opens the 7-tier thinking strip drawer (including Max)
+    document.body.querySelector<HTMLButtonElement>('[data-testid="ai-assistant-depth-btn"]')?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="ai-assistant-thinking-strip"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="ai-chat-depth-max"]')).not.toBeNull()
+
+    // Sending a message triggers live step trace (route -> think -> stream) with real elapsed durations
+    const bridge = platformBridge as Required<typeof platformBridge>
+    const llmSpy = vi.spyOn(bridge, 'runAiCompletion').mockResolvedValueOnce({
+      ok: true,
+      model: 'deepseek-chat',
+      protocol: 'openai-compat',
+      thinkingDepth: 'max',
+      latencyMs: 240,
+      content: '保持匀速转动以减少停顿。'
+    })
+
+    const inputEl = document.body.querySelector<HTMLTextAreaElement>('[data-testid="ai-assistant-input"]')!
+    inputEl.value = 'F2L 怎么减少停顿？'
+    inputEl.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="ai-assistant-send-btn"]')?.click()
+    await flushPromises()
+
+    expect(assistant.activeRun).not.toBeNull()
+    expect(assistant.activeRun?.steps.map((s) => s.id)).toEqual(['route', 'think', 'stream'])
+    expect(assistant.activeRun?.steps.every((s) => s.status === 'done')).toBe(true)
+    expect(document.body.querySelector('[data-testid="ai-live-steps-panel"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="ai-run-elapsed"]')?.textContent).toMatch(/s$/)
+
+    llmSpy.mockRestore()
+    wrapper.unmount()
   })
 })
