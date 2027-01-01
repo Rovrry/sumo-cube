@@ -1,3 +1,7 @@
+import {
+  buildAiAssistantPromptWithSkills,
+  type AiAssistantSkillId
+} from '@/core/aiAssistantSkills'
 import { generateAutoLegendSvg } from '@/core/cfopSvgGenerator'
 import { validateFormula } from '@/core/formulaValidator'
 import type { AppLocale, CubeMode, GripHand, ModuleRecord } from '@/types/domain'
@@ -38,12 +42,33 @@ export interface AiDeleteProposal {
   statusMessage?: string
 }
 
+export type AiRenameTargetType = 'module' | 'set' | 'state'
+
+export interface AiRenameProposal {
+  id: string
+  cubeMode: CubeMode
+  targetType: AiRenameTargetType
+  moduleName?: string
+  setName?: string
+  code?: string
+  stateName?: string
+  oldName?: string
+  newName: string
+  newCode?: string
+  newDesc?: string
+  reason: string
+  status: 'pending' | 'renamed' | 'not_found' | 'error'
+  statusMessage?: string
+}
+
 export interface ParsedAiAssistantReply {
   displayText: string
   autoAddRequested: boolean
   autoDeleteRequested: boolean
+  autoRenameRequested: boolean
   proposals: AiFormulaProposal[]
   deleteProposals: AiDeleteProposal[]
+  renameProposals: AiRenameProposal[]
 }
 
 const VALID_MODES = new Set<CubeMode>(['2x2', '3x3', '4x4'])
@@ -116,120 +141,44 @@ function normalizeDeleteTargetType(
   return 'module'
 }
 
+function normalizeRenameTargetType(
+  raw: unknown,
+  hasSet: boolean,
+  hasState: boolean
+): AiRenameTargetType {
+  const s = String(raw || '').trim().toLowerCase()
+  if (s === 'module' || s === 'system' || s === '体系' || s === '模块' || s === '公式体系') return 'module'
+  if (s === 'set' || s === 'group' || s === '分组' || s === '状态集' || s === '合集') return 'set'
+  if (s === 'state' || s === 'case' || s === '状态' || s === '情况' || s === '公式状态') return 'state'
+  if (hasState) return 'state'
+  if (hasSet) return 'set'
+  return 'module'
+}
+
 export function buildAiAssistantSystemPrompt(
   locale: AppLocale,
   activeMode: CubeMode,
   existingModules: readonly ModuleRecord[],
-  customSummaryText?: string
+  customSummaryText?: string,
+  triggeredSkills: readonly AiAssistantSkillId[] = []
 ): string {
-  const modList = existingModules.map((m) => `${m.name}${m.type === 'custom' ? '(自定义)' : ''}`).join(', ') || 'LBL, F2L, OLL, PLL'
-  const customContext = customSummaryText?.trim() ? `\n${customSummaryText.trim()}` : ''
-
-  if (locale === 'en-US') {
-    return [
-      'You are SuMo AI Cubing Coach & Formula Librarian inside the SuMo Rubik\'s Cube app.',
-      `Current active cube mode: ${activeMode}. Existing modules in this mode: ${modList}.${customContext}`,
-      'Answer user questions about speedcubing, fingertricks, lookahead, CFOP/Roux/Ortega/4x4 parity, and cube patterns concisely and accurately.',
-      'IMPORTANT — Autonomous Formula Library Actions:',
-      '1) To ADD formulas/cases/modules, append ONE fenced JSON block with language tag `sumo-formulas`:',
-      '```sumo-formulas',
-      '{',
-      '  "autoAdd": true,',
-      '  "items": [',
-      '    {',
-      '      "cubeMode": "3x3",',
-      '      "moduleName": "OLL",',
-      '      "setName": "AI Custom",',
-      '      "code": "OLL-Sune-L",',
-      '      "stateName": "Left Sune Alternative",',
-      '      "desc": "Smooth left-hand Sune alternative",',
-      '      "formula": "L\' U\' L U\' L\' U2 L",',
-      '      "hand": "middle",',
-      '      "remark": "Lefty OH / mirror execution"',
-      '    }',
-      '  ]',
-      '}',
-      '```',
-      '2) To DELETE formulas, cases, or custom modules when the user asks to remove/delete them, append ONE fenced JSON block with language tag `sumo-delete`:',
-      '```sumo-delete',
-      '{',
-      '  "autoDelete": true,',
-      '  "items": [',
-      '    {',
-      '      "cubeMode": "3x3",',
-      '      "targetType": "state",',
-      '      "moduleName": "AI Patterns",',
-      '      "code": "PAT-CUBE",',
-      '      "stateName": "Cube in a Cube",',
-      '      "formula": "",',
-      '      "reason": "Delete requested custom case"',
-      '    }',
-      '  ]',
-      '}',
-      '```',
-      'targetType can be "formula" (delete one algorithm), "state" (delete a case and its algorithms), "module" (delete one module/system), or "mode" (clear ALL modules in the target cubeMode, e.g. deleting the entire 4x4 library). Both built-in and custom formulas, cases, and modules can be deleted freely when requested by the user.',,,
-      'Notation rules for adding: strictly use space-separated WCA notation valid for the target cubeMode (2x2: U R F D L B x y z; 3x3: + M E S Rw/r etc.; 4x4: + 2R 2U etc. space-separated).',
-      'Do NOT emit `sumo-formulas` or `sumo-delete` when the user is only chatting without asking to modify the library.'
-    ].join('\n')
-  }
-
-  return [
-    '你是「素魔 SuMo」魔方应用内置的 AI 魔方教练与公式库助手。',
-    `用户当前所在阶数：${activeMode}；该阶数已有公式体系：${modList}。${customContext}`,
-    '请用简洁、专业、易懂的中文回答用户的魔方手法、观察、CFOP/桥式/层先/二阶/四阶特殊情况或花式图案问题。',
-    '【重要能力 1：自由添加公式到公式库】',
-    '当用户希望添加、补充、收集、或让你推荐并写入新公式/替代手法/自定义状态/花式图案时，请在回复末尾附带唯一一个语言标记为 `sumo-formulas` 的 JSON 代码块：',
-    '```sumo-formulas',
-    '{',
-    '  "autoAdd": true,',
-    '  "items": [',
-    '    {',
-    '      "cubeMode": "3x3",',
-    '      "moduleName": "OLL",',
-    '      "setName": "AI 推荐公式",',
-    '      "code": "OLL-Sune-L",',
-    '      "stateName": "左手小鱼替代",',
-    '      "desc": "适合左手顺手执行的小鱼手法",',
-    '      "formula": "L\' U\' L U\' L\' U2 L",',
-    '      "hand": "middle",',
-    '      "remark": "左手镜像起手"',
-    '    }',
-    '  ]',
-    '}',
-    '```',
-    '【重要能力 2：自由删除公式库中的公式 / 状态 / 体系（含内置与自定义）】',
-    '当用户明确要求删除、移除、清理某条公式、某个状态或某个公式体系（无论是内置官方体系还是自定义体系）时，请在回复末尾附带唯一一个语言标记为 `sumo-delete` 的 JSON 代码块：',
-    '```sumo-delete',
-    '{',
-    '  "autoDelete": true,',
-    '  "items": [',
-    '    {',
-    '      "cubeMode": "3x3",',
-    '      "targetType": "state",',
-    '      "moduleName": "OLL",',
-    '      "code": "OLL-21",',
-    '      "stateName": "OLL 21",',
-    '      "formula": "",',
-    '      "reason": "按用户要求删除该公式状态"',
-    '    }',
-    '  ]',
-    '}',
-    '```',
-    '其中 `targetType` 可选：`"formula"`（仅删除指定公式）、`"state"`（删除该状态及其公式）、`"module"`（删除某个公式体系，如 4x4 的 `降阶法 / Yau 核心` 或 `四阶特殊情况 (Parity)`）、`"mode"`（清空整个阶数的全部公式库，例如用户说「删除 4x4 公式库」时直接使用 `{"cubeMode":"4x4","targetType":"mode"}`）。内置与自定义均支持自由删除。',
-    '添加公式时的符号规范（每步用空格分隔，确保可通过校验与 3D 演示）：',
-    '- 2x2：仅使用 U R F D L B（含 \'、2）及整体转动 x y z；',
-    '- 3x3：使用 U R F D L B、中层 M E S、双层 Rw Lw Uw Dw Fw Bw（或 r l u d f b）、x y z；',
-    '- 4x4：支持三阶符号及 Rw Lw Uw Dw Fw Bw、2R 2L 2U 2D 2F 2B（每步之间务必加空格）。',
-    '普通聊天提问、未要求增删公式时，请直接自然回复，不要附带上述 JSON 代码块。'
-  ].join('\n')
+  return buildAiAssistantPromptWithSkills({
+    locale,
+    activeMode,
+    existingModules,
+    libraryInventorySummary: customSummaryText,
+    triggeredSkills
+  }).systemPrompt
 }
 
 export function parseAiAssistantReply(rawText: string, defaultMode: CubeMode = '3x3'): ParsedAiAssistantReply {
   let working = String(rawText || '')
   let autoAddRequested = false
   let autoDeleteRequested = false
+  let autoRenameRequested = false
   const proposals: AiFormulaProposal[] = []
   const deleteProposals: AiDeleteProposal[] = []
+  const renameProposals: AiRenameProposal[] = []
 
   // 1. Parse `sumo-formulas` block (Add)
   const addRegex = /```(?:sumo-formulas|sumo_formulas)\s*([\s\S]*?)```/i
@@ -342,14 +291,81 @@ export function parseAiAssistantReply(rawText: string, defaultMode: CubeMode = '
     }
   }
 
+  // 3. Parse `sumo-rename` block (Rename module / set / state)
+  const renRegex = /```(?:sumo-rename|sumo_rename)\s*([\s\S]*?)```/i
+  const renMatch = working.match(renRegex)
+  if (renMatch) {
+    try {
+      const parsed = JSON.parse(renMatch[1].trim()) as {
+        autoRename?: boolean
+        items?: Array<Record<string, unknown>>
+      }
+      const rawItems = Array.isArray(parsed)
+        ? (parsed as Array<Record<string, unknown>>)
+        : Array.isArray(parsed?.items)
+          ? parsed.items
+          : []
+      autoRenameRequested = Array.isArray(parsed) ? true : parsed?.autoRename !== false
+
+      for (let i = 0; i < rawItems.length; i++) {
+        const rec = rawItems[i]
+        if (!rec || typeof rec !== 'object') continue
+        const newName = String(rec.newName ?? rec.toName ?? rec.renameTo ?? rec.name ?? '').trim()
+        if (!newName) continue
+        const moduleName =
+          String(rec.moduleName ?? rec.oldModuleName ?? rec.module ?? rec.system ?? rec.oldName ?? '').trim() ||
+          undefined
+        const setName = String(rec.setName ?? rec.oldSetName ?? rec.groupName ?? rec.set ?? '').trim() || undefined
+        const stateName = String(rec.stateName ?? rec.oldStateName ?? '').trim() || undefined
+        const code = String(rec.code ?? rec.oldCode ?? '').trim() || undefined
+        const newCode = String(rec.newCode ?? '').trim() || undefined
+        const newDesc = String(rec.newDesc ?? rec.desc ?? '').trim() || undefined
+        const reason = String(rec.reason ?? rec.note ?? '按用户要求重命名').trim()
+        const targetType = normalizeRenameTargetType(
+          rec.targetType ?? rec.type,
+          Boolean(setName),
+          Boolean(stateName || code)
+        )
+        const cubeMode = normalizeCubeMode(
+          rec.cubeMode ?? rec.mode,
+          defaultMode,
+          `${moduleName ?? ''} ${setName ?? ''} ${stateName ?? ''} ${code ?? ''} ${newName} ${reason}`
+        )
+
+        if (targetType === 'module' && !moduleName) continue
+        if (targetType === 'set' && !setName) continue
+        if (targetType === 'state' && !stateName && !code) continue
+
+        renameProposals.push({
+          id: `ren-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          cubeMode,
+          targetType,
+          moduleName,
+          setName,
+          code,
+          stateName,
+          oldName: targetType === 'module' ? moduleName : targetType === 'set' ? setName : stateName || code,
+          newName,
+          newCode,
+          newDesc,
+          reason,
+          status: 'pending'
+        })
+      }
+      working = working.replace(renRegex, '').trim()
+    } catch {
+      // Keep raw block visible if malformed JSON
+    }
+  }
+
   let displayText = working.trim()
   if (!displayText) {
-    if (proposals.length > 0 && deleteProposals.length > 0) {
-      displayText = `已整理 ${proposals.length} 条新增公式与 ${deleteProposals.length} 条删除操作：`
-    } else if (proposals.length > 0) {
-      displayText = `已为你整理 ${proposals.length} 条公式方案：`
-    } else if (deleteProposals.length > 0) {
-      displayText = `已整理 ${deleteProposals.length} 条公式库删除操作：`
+    const actionParts: string[] = []
+    if (proposals.length > 0) actionParts.push(`${proposals.length} 条新增公式`)
+    if (renameProposals.length > 0) actionParts.push(`${renameProposals.length} 条重命名操作`)
+    if (deleteProposals.length > 0) actionParts.push(`${deleteProposals.length} 条删除操作`)
+    if (actionParts.length > 0) {
+      displayText = `已整理 ${actionParts.join('、')}：`
     }
   }
 
@@ -357,8 +373,10 @@ export function parseAiAssistantReply(rawText: string, defaultMode: CubeMode = '
     displayText,
     autoAddRequested,
     autoDeleteRequested,
+    autoRenameRequested,
     proposals,
-    deleteProposals
+    deleteProposals,
+    renameProposals
   }
 }
 
@@ -372,13 +390,19 @@ export interface LibraryStoreAdapter {
   getStatesBySet: (setId: number) => Array<{ id?: number; code: string; name: string; presetKey?: string }>
   getFormulasByState: (stateId: number) => Array<{ id?: number; formatted: string; content: string; remark: string }>
   addModule: (name: string, desc: string, color?: string) => Promise<number>
+  updateModule: (moduleId: number, patch: { name?: string; desc?: string; color?: string }) => Promise<void>
   deleteModuleCascade: (moduleId: number) => Promise<void>
   addSet: (moduleId: number, name: string, desc?: string) => Promise<number>
+  updateSet: (setId: number, patch: { name?: string; desc?: string }) => Promise<void>
   addState: (
     moduleId: number,
     targetSetId: number,
     payload: { code?: string; name: string; desc?: string; image?: string; imageType?: 'svg' | 'png' | 'jpeg' | 'webp' | '' }
   ) => Promise<number>
+  updateState: (
+    stateId: number,
+    patch: { code?: string; name?: string; desc?: string; image?: string; imageType?: 'svg' | 'png' | 'jpeg' | 'webp' | '' }
+  ) => Promise<void>
   deleteStatePermanently: (stateId: number) => Promise<void>
   addFormula: (
     stateId: number,
@@ -693,6 +717,162 @@ export async function applySingleDeleteProposal(
       ...proposal,
       status: 'deleted',
       statusMessage: `已从 ${proposal.cubeMode} 删除公式 ${targetFormula.formatted}`
+    }
+  } catch (err) {
+    return {
+      ...proposal,
+      status: 'error',
+      statusMessage: err instanceof Error ? err.message : String(err)
+    }
+  } finally {
+    if (library.activeMode !== prevMode) {
+      await library.loadMode(prevMode)
+    }
+  }
+}
+
+/**
+ * Renames a formula library module (system), set (group), or state (case) — both built-in and custom supported.
+ */
+export async function applySingleRenameProposal(
+  proposal: AiRenameProposal,
+  library: LibraryStoreAdapter
+): Promise<AiRenameProposal> {
+  const cleanNewName = proposal.newName.trim()
+  if (!cleanNewName) {
+    return {
+      ...proposal,
+      status: 'error',
+      statusMessage: '新名称不能为空'
+    }
+  }
+
+  const prevMode = library.activeMode
+  try {
+    if (library.activeMode !== proposal.cubeMode) {
+      await library.loadMode(proposal.cubeMode)
+    }
+
+    // 1. Rename Module (System)
+    if (proposal.targetType === 'module') {
+      const targetName = proposal.moduleName || proposal.oldName || ''
+      const mod = findMatchingModule(library.modules, targetName)
+      if (!mod?.id) {
+        return {
+          ...proposal,
+          status: 'not_found',
+          statusMessage: `未在 ${proposal.cubeMode} 中找到公式体系「${targetName}」`
+        }
+      }
+      const oldName = mod.name
+      await library.updateModule(mod.id, {
+        name: cleanNewName,
+        ...(proposal.newDesc !== undefined ? { desc: proposal.newDesc } : {})
+      })
+      return {
+        ...proposal,
+        oldName,
+        newName: cleanNewName,
+        status: 'renamed',
+        statusMessage: `已将 ${proposal.cubeMode} 体系「${oldName}」重命名为「${cleanNewName}」`
+      }
+    }
+
+    // 2. Rename Set (Group)
+    if (proposal.targetType === 'set') {
+      const targetSetKey = normalizeMatchKey(proposal.setName || '')
+      let candidateModules = [...library.modules]
+      if (proposal.moduleName) {
+        const mod = findMatchingModule(library.modules, proposal.moduleName)
+        if (mod) candidateModules = [mod]
+      }
+      let matchedSet: { id?: number; name: string; type: string } | undefined
+      let matchedModName = ''
+      for (const mod of candidateModules) {
+        if (mod.id === undefined) continue
+        const modSets = library.getSetsByModule(mod.id)
+        const hit =
+          modSets.find((s) => normalizeMatchKey(s.name) === targetSetKey) ??
+          modSets.find(
+            (s) =>
+              targetSetKey &&
+              (normalizeMatchKey(s.name).includes(targetSetKey) || targetSetKey.includes(normalizeMatchKey(s.name)))
+          )
+        if (hit) {
+          matchedSet = hit
+          matchedModName = mod.name
+          break
+        }
+      }
+      if (!matchedSet?.id) {
+        return {
+          ...proposal,
+          status: 'not_found',
+          statusMessage: `未在 ${proposal.cubeMode} 中找到分组「${proposal.setName || ''}」`
+        }
+      }
+      const oldName = matchedSet.name
+      await library.updateSet(matchedSet.id, {
+        name: cleanNewName,
+        ...(proposal.newDesc !== undefined ? { desc: proposal.newDesc } : {})
+      })
+      return {
+        ...proposal,
+        oldName,
+        newName: cleanNewName,
+        status: 'renamed',
+        statusMessage: `已将 ${proposal.cubeMode}${matchedModName ? ` · ${matchedModName}` : ''} 分组「${oldName}」重命名为「${cleanNewName}」`
+      }
+    }
+
+    // 3. Rename State (Case)
+    let candidateStates = [...library.states]
+    if (proposal.moduleName) {
+      const mod = findMatchingModule(library.modules, proposal.moduleName)
+      if (mod?.id !== undefined) {
+        const allSet =
+          library.getSetsByModule(mod.id).find((s) => s.type === 'builtIn') ?? library.getSetsByModule(mod.id)[0]
+        if (allSet?.id !== undefined) {
+          const modStates = library.getStatesBySet(allSet.id)
+          if (modStates.length > 0) candidateStates = modStates
+        }
+      }
+    }
+
+    const normCode = normalizeMatchKey(proposal.code || '')
+    const normName = normalizeMatchKey(proposal.stateName || '')
+    const matchedState = candidateStates.find((s) => {
+      const sc = normalizeMatchKey(s.code)
+      const sn = normalizeMatchKey(s.name)
+      if (normCode && sc === normCode) return true
+      if (normName && sn === normName) return true
+      if (normCode && sn === normCode) return true
+      if (normName && sc === normName) return true
+      if (normName && (sn.includes(normName) || normName.includes(sn))) return true
+      if (normCode && (sc.includes(normCode) || sn.includes(normCode))) return true
+      return false
+    })
+
+    if (!matchedState?.id) {
+      return {
+        ...proposal,
+        status: 'not_found',
+        statusMessage: `未在 ${proposal.cubeMode} 中找到状态「${proposal.stateName || proposal.code || ''}」`
+      }
+    }
+
+    const oldName = matchedState.name
+    await library.updateState(matchedState.id, {
+      name: cleanNewName,
+      ...(proposal.newCode ? { code: proposal.newCode } : {}),
+      ...(proposal.newDesc !== undefined ? { desc: proposal.newDesc } : {})
+    })
+    return {
+      ...proposal,
+      oldName,
+      newName: cleanNewName,
+      status: 'renamed',
+      statusMessage: `已将 ${proposal.cubeMode} 状态「${oldName}」重命名为「${cleanNewName}」`
     }
   } catch (err) {
     return {

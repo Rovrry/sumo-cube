@@ -2,13 +2,20 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { db } from '@/db'
 import {
+  AI_ASSISTANT_SKILLS,
+  buildAiAssistantPromptWithSkills,
+  resolveTriggeredAiSkills,
+  type AiAssistantSkillId
+} from '@/core/aiAssistantSkills'
+import {
   applySingleDeleteProposal,
   applySingleFormulaProposal,
-  buildAiAssistantSystemPrompt,
+  applySingleRenameProposal,
   buildLibraryCustomSummary,
   parseAiAssistantReply,
   type AiDeleteProposal,
-  type AiFormulaProposal
+  type AiFormulaProposal,
+  type AiRenameProposal
 } from '@/core/aiFormulaAssistant'
 import { resolveThinkingDepthOptions } from '@/core/aiSolveAnalyzer'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -33,6 +40,8 @@ export interface AiAssistantMessage {
   reasoning?: string
   proposals?: AiFormulaProposal[]
   deleteProposals?: AiDeleteProposal[]
+  renameProposals?: AiRenameProposal[]
+  loadedSkills?: AiAssistantSkillId[]
   createdAt: string
   model?: string
   thinkingDepth?: AiThinkingDepth
@@ -55,6 +64,8 @@ export interface AiChatSession {
   totalCompletionTokens: number
   avgTokPerSec: number
   lastSystemTokens: number
+  lastSkillTokens?: number
+  lastLoadedSkills?: AiAssistantSkillId[]
   compressionCount?: number
   compressedSummary?: string
   compressedUpToIndex?: number
@@ -135,6 +146,8 @@ function createEmptySession(model = '', depth: AiThinkingDepth = 'off'): AiChatS
     totalCompletionTokens: 0,
     avgTokPerSec: 0,
     lastSystemTokens: 0,
+    lastSkillTokens: 0,
+    lastLoadedSkills: [],
     compressionCount: 0,
     compressedSummary: '',
     compressedUpToIndex: 0
@@ -154,6 +167,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const error = ref('')
   const autoAddFormulas = ref<boolean>(true)
   const lastSystemPromptTokens = ref<number>(sessions.value[0]?.lastSystemTokens ?? 0)
+  const lastSkillPromptTokens = ref<number>(sessions.value[0]?.lastSkillTokens ?? 0)
+  const lastLoadedSkills = ref<AiAssistantSkillId[]>(sessions.value[0]?.lastLoadedSkills ?? [])
   const compressionCount = ref<number>(sessions.value[0]?.compressionCount ?? 0)
   const compressedSummary = ref<string>(sessions.value[0]?.compressedSummary ?? '')
   const compressedUpToIndex = ref<number>(sessions.value[0]?.compressedUpToIndex ?? 0)
@@ -208,7 +223,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const assistantMsgs = messages.value.filter((m) => m.role === 'assistant')
     const lastAssistant = assistantMsgs[assistantMsgs.length - 1]
 
-    const systemTokens = lastSystemPromptTokens.value || (messages.value.length > 0 ? 520 : 0)
+    const systemTokens = lastSystemPromptTokens.value || (messages.value.length > 0 ? 75 : 0)
+    const skillTokens = lastSkillPromptTokens.value
     const summaryTokens = compressedSummary.value ? estimateTextTokens(compressedSummary.value) : 0
     const activeMsgs = messages.value.slice(Math.max(0, compressedUpToIndex.value))
 
@@ -224,7 +240,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       }
     }
 
-    const activeWindowEstimate = systemTokens + summaryTokens + userMsgTokens + assistantReplyTokens
+    const activeWindowEstimate = systemTokens + skillTokens + summaryTokens + userMsgTokens + assistantReplyTokens
     const lastUsage = lastAssistant?.usage
     const usedTokens =
       lastUsage && compressedUpToIndex.value === 0
@@ -234,7 +250,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const usedPercent = limitTokens > 0 ? Math.min(100, (usedTokens / limitTokens) * 100) : 0
 
     // Prompt cache reuse vs fresh input on latest step
-    const lastPromptTokens = lastUsage?.promptTokens ?? (systemTokens + summaryTokens + userMsgTokens)
+    const lastPromptTokens = lastUsage?.promptTokens ?? (systemTokens + skillTokens + summaryTokens + userMsgTokens)
     const lastCachedTokens = lastUsage?.cachedTokens ?? 0
     const lastFreshInputTokens = Math.max(0, lastPromptTokens - lastCachedTokens)
     const lastCacheHitRate = lastPromptTokens > 0 ? (lastCachedTokens / lastPromptTokens) * 100 : 0
@@ -269,6 +285,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       usedPercent,
       systemTokens,
       systemPercent: pct(systemTokens),
+      skillTokens,
+      skillPercent: pct(skillTokens),
+      loadedSkills: lastLoadedSkills.value,
       compressedSummaryTokens: summaryTokens,
       compressedSummaryPercent: pct(summaryTokens),
       messagesTokens: userMsgTokens + assistantReplyTokens,
@@ -307,6 +326,12 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
           .filter((d) => d.status === 'deleted')
           .map((d) => `${d.cubeMode}:${d.stateName || d.moduleName || d.targetType}`)
         if (deleted.length) actionTags.push(`[删除:${deleted.join(',')}]`)
+      }
+      if (m.renameProposals?.length) {
+        const renamed = m.renameProposals
+          .filter((r) => r.status === 'renamed')
+          .map((r) => `${r.cubeMode}:${r.oldName || r.moduleName || r.stateName}→${r.newName}`)
+        if (renamed.length) actionTags.push(`[重命名:${renamed.join(',')}]`)
       }
       lines.push(`- ${roleTag}: ${clipped}${actionTags.length ? ` ${actionTags.join(' ')}` : ''}`)
     }
@@ -408,6 +433,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         totalCompletionTokens,
         avgTokPerSec: speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0,
         lastSystemTokens: lastSystemPromptTokens.value,
+        lastSkillTokens: lastSkillPromptTokens.value,
+        lastLoadedSkills: [...lastLoadedSkills.value],
         compressionCount: compressionCount.value,
         compressedSummary: compressedSummary.value,
         compressedUpToIndex: compressedUpToIndex.value
@@ -427,6 +454,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         totalCompletionTokens,
         avgTokPerSec: speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0,
         lastSystemTokens: lastSystemPromptTokens.value,
+        lastSkillTokens: lastSkillPromptTokens.value,
+        lastLoadedSkills: [...lastLoadedSkills.value],
         compressionCount: compressionCount.value,
         compressedSummary: compressedSummary.value,
         compressedUpToIndex: compressedUpToIndex.value
@@ -447,6 +476,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     activeSessionId.value = fresh.id
     messages.value = []
     lastSystemPromptTokens.value = 0
+    lastSkillPromptTokens.value = 0
+    lastLoadedSkills.value = []
     compressionCount.value = 0
     compressedSummary.value = ''
     compressedUpToIndex.value = 0
@@ -462,6 +493,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     activeSessionId.value = target.id
     messages.value = [...target.messages]
     lastSystemPromptTokens.value = target.lastSystemTokens || 0
+    lastSkillPromptTokens.value = target.lastSkillTokens || 0
+    lastLoadedSkills.value = target.lastLoadedSkills ? [...target.lastLoadedSkills] : []
     compressionCount.value = target.compressionCount || 0
     compressedSummary.value = target.compressedSummary || ''
     compressedUpToIndex.value = target.compressedUpToIndex || 0
@@ -477,6 +510,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         activeSessionId.value = next[0].id
         messages.value = [...next[0].messages]
         lastSystemPromptTokens.value = next[0].lastSystemTokens || 0
+        lastSkillPromptTokens.value = next[0].lastSkillTokens || 0
+        lastLoadedSkills.value = next[0].lastLoadedSkills ? [...next[0].lastLoadedSkills] : []
         compressionCount.value = next[0].compressionCount || 0
         compressedSummary.value = next[0].compressedSummary || ''
         compressedUpToIndex.value = next[0].compressedUpToIndex || 0
@@ -484,6 +519,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         activeSessionId.value = ''
         messages.value = []
         lastSystemPromptTokens.value = 0
+        lastSkillPromptTokens.value = 0
+        lastLoadedSkills.value = []
         compressionCount.value = 0
         compressedSummary.value = ''
         compressedUpToIndex.value = 0
@@ -499,6 +536,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     activeSessionId.value = ''
     messages.value = []
     lastSystemPromptTokens.value = 0
+    lastSkillPromptTokens.value = 0
+    lastLoadedSkills.value = []
     compressionCount.value = 0
     compressedSummary.value = ''
     compressedUpToIndex.value = 0
@@ -696,7 +735,22 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     return updated
   }
 
-  async function buildAllModesContextSummary(): Promise<string> {
+  async function renameProposalInLibrary(messageId: string, renameId: string): Promise<AiRenameProposal | null> {
+    const msg = messages.value.find((m) => m.id === messageId)
+    if (!msg?.renameProposals) return null
+    const idx = msg.renameProposals.findIndex((p) => p.id === renameId)
+    if (idx < 0) return null
+
+    const library = useLibraryStore()
+    const updated = await applySingleRenameProposal(msg.renameProposals[idx], library)
+    const nextList = [...msg.renameProposals]
+    nextList[idx] = updated
+    msg.renameProposals = nextList
+    syncActiveSessionToStorage()
+    return updated
+  }
+
+  async function buildAllModesContextSummary(includeSets = false): Promise<string> {
     const library = useLibraryStore()
     const parts: string[] = []
     try {
@@ -712,6 +766,23 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       const summary3 = byMode['3x3'].length > 0 ? byMode['3x3'].join('、') : library.modules.map((m) => m.name).join('、')
       const summary4 = byMode['4x4'].length > 0 ? byMode['4x4'].join('、') : '降阶法 / Yau 核心、四阶特殊情况 (Parity)'
       parts.push(`全阶公式库体系清单 — 2x2:[${summary2}]；3x3:[${summary3}]；4x4:[${summary4}]`)
+
+      if (includeSets && library.modules.length > 0) {
+        const setSummaries: string[] = []
+        for (const mod of library.modules.slice(0, 12)) {
+          if (mod.id === undefined) continue
+          const modSets = library
+            .getSetsByModule(mod.id)
+            .filter((s) => s.type !== 'builtIn')
+            .map((s) => s.name)
+          if (modSets.length > 0) {
+            setSummaries.push(`${mod.name}:[${modSets.join('、')}]`)
+          }
+        }
+        if (setSummaries.length > 0) {
+          parts.push(`当前阶数（${library.activeMode}）分组清单 — ${setSummaries.join('；')}`)
+        }
+      }
     } catch {
       // Ignore Dexie read failure in constrained environments
     }
@@ -747,6 +818,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       return null
     }
 
+    const priorMessages = [...messages.value]
     const userMsg: AiAssistantMessage = {
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role: 'user',
@@ -756,22 +828,32 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     messages.value = [...messages.value, userMsg]
     syncActiveSessionToStorage()
 
-    const allModesSummary = await buildAllModesContextSummary()
-    const baseSystemPrompt = buildAiAssistantSystemPrompt(
-      settings.locale,
-      modeStore.currentMode,
-      library.modules,
-      allModesSummary
-    )
-    const sysTokens = estimateTextTokens(baseSystemPrompt)
-    lastSystemPromptTokens.value = sysTokens
+    // On-demand skill loading: ONLY inject formula add/delete/rename skill prompts & library inventory when triggered
+    const triggeredSkills = resolveTriggeredAiSkills(text, priorMessages)
+    const needsInventory = triggeredSkills.some((id) => AI_ASSISTANT_SKILLS[id]?.needsLibraryInventory)
+    const allModesSummary = needsInventory
+      ? await buildAllModesContextSummary(triggeredSkills.includes('formula-rename'))
+      : undefined
+    const builtPrompt = buildAiAssistantPromptWithSkills({
+      locale: settings.locale,
+      activeMode: modeStore.currentMode,
+      existingModules: library.modules,
+      libraryInventorySummary: allModesSummary,
+      triggeredSkills
+    })
+    const coreTokens = estimateTextTokens(builtPrompt.corePrompt)
+    const skillTokens = builtPrompt.skillPrompt ? estimateTextTokens(builtPrompt.skillPrompt) : 0
+    const sysTokens = coreTokens + skillTokens
+    lastSystemPromptTokens.value = coreTokens
+    lastSkillPromptTokens.value = skillTokens
+    lastLoadedSkills.value = [...builtPrompt.loadedSkills]
 
     // Auto-compress older turns cleanly whenever total context exceeds the 512k default window
     compressContextIfNeeded(sysTokens, false)
 
     const systemPrompt = compressedSummary.value
-      ? `${baseSystemPrompt}\n\n[已压缩历史对话摘要]\n${compressedSummary.value}`
-      : baseSystemPrompt
+      ? `${builtPrompt.systemPrompt}\n\n[已压缩历史对话摘要]\n${compressedSummary.value}`
+      : builtPrompt.systemPrompt
 
     const activeSlice = messages.value.slice(Math.max(0, compressedUpToIndex.value))
     const historyTurns: AiChatTurn[] = activeSlice.map((m) => ({
@@ -817,6 +899,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       const parsed = parseAiAssistantReply(res.content, modeStore.currentMode)
       let resolvedProposals = parsed.proposals
       let resolvedDeletes = parsed.deleteProposals
+      let resolvedRenames = parsed.renameProposals
 
       if (resolvedProposals.length > 0 && autoAddFormulas.value && parsed.autoAddRequested) {
         const applied: AiFormulaProposal[] = []
@@ -836,6 +919,14 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
           appliedDeletes.push(await applySingleDeleteProposal(del, library))
         }
         resolvedDeletes = appliedDeletes
+      }
+
+      if (resolvedRenames.length > 0 && autoAddFormulas.value && parsed.autoRenameRequested) {
+        const appliedRenames: AiRenameProposal[] = []
+        for (const ren of resolvedRenames) {
+          appliedRenames.push(await applySingleRenameProposal(ren, library))
+        }
+        resolvedRenames = appliedRenames
       }
 
       const latencyMs = Math.max(1, res.latencyMs ?? Math.round(performance.now() - t0))
@@ -876,6 +967,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         reasoning: reasoningFinal,
         proposals: resolvedProposals.length > 0 ? resolvedProposals : undefined,
         deleteProposals: resolvedDeletes.length > 0 ? resolvedDeletes : undefined,
+        renameProposals: resolvedRenames.length > 0 ? resolvedRenames : undefined,
+        loadedSkills: builtPrompt.loadedSkills.length > 0 ? [...builtPrompt.loadedSkills] : undefined,
         createdAt: nowStamp(),
         model: res.model || smartStore.aiConfig.model,
         thinkingDepth: res.thinkingDepth ?? depth,
@@ -916,6 +1009,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     isGatewayProvidedDepth,
     effectiveThinkingDepth,
     contextTelemetry,
+    lastLoadedSkills,
     compressionCount,
     compressedSummary,
     hasHistory,
@@ -935,6 +1029,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     cancelActiveRequest,
     addProposalToLibrary,
     deleteProposalFromLibrary,
+    renameProposalInLibrary,
     sendMessage
   }
 })

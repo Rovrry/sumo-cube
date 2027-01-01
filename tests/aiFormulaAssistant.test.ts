@@ -4,8 +4,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { db } from '@/db'
 import { restoreMissingPresets } from '@/db/seed'
 import {
+  buildAiAssistantPromptWithSkills,
+  resolveTriggeredAiSkills
+} from '@/core/aiAssistantSkills'
+import {
   applySingleDeleteProposal,
   applySingleFormulaProposal,
+  applySingleRenameProposal,
   parseAiAssistantReply
 } from '@/core/aiFormulaAssistant'
 import {
@@ -534,6 +539,137 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     const compacted = assistant.compressContextNow()
     expect(compacted).toBe(true)
     expect(assistant.compressionCount).toBe(beforeManual + 1)
+
+    llmSpy.mockRestore()
+  })
+
+  it('loads formula skills strictly on demand with zero prompt interference during regular chat, and supports renaming library modules, sets, and states', async () => {
+    // 1. Pure chat triggers ZERO skills and emits ZERO JSON schemas / inventory prompts
+    expect(resolveTriggeredAiSkills('三阶 F2L 观察慢怎么练习？')).toEqual([])
+    expect(resolveTriggeredAiSkills('Explain how CFOP lookahead works')).toEqual([])
+    expect(resolveTriggeredAiSkills('帮我添加一条 3x3 六面回字公式到公式库')).toEqual(['formula-add'])
+    expect(resolveTriggeredAiSkills('帮我删除 4x4 公式库')).toEqual(['formula-delete'])
+    expect(resolveTriggeredAiSkills('把 OLL 重命名为 顶层翻色 OLL')).toEqual(['formula-rename'])
+    expect(resolveTriggeredAiSkills('把花式图案改名为精选花式，并加一条棋盘公式')).toEqual([
+      'formula-add',
+      'formula-rename'
+    ])
+
+    const purePrompt = buildAiAssistantPromptWithSkills({
+      locale: 'zh-CN',
+      activeMode: '3x3',
+      existingModules: [],
+      triggeredSkills: []
+    })
+    expect(purePrompt.loadedSkills).toEqual([])
+    expect(purePrompt.skillPrompt).toBe('')
+    expect(purePrompt.systemPrompt).not.toContain('sumo-formulas')
+    expect(purePrompt.systemPrompt).not.toContain('sumo-delete')
+    expect(purePrompt.systemPrompt).not.toContain('sumo-rename')
+
+    // 2. End-to-end store test: pure chat sends clean prompt; rename request loads ONLY formula-rename and executes rename
+    const library = useLibraryStore()
+    await library.loadMode('3x3')
+
+    saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      thinkingDepth: 'off',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      apiKey: 'sk-skill-test-key'
+    })
+
+    const bridge = platformBridge as Required<typeof platformBridge>
+    const llmSpy = vi.spyOn(bridge, 'runAiCompletion')
+    const assistant = useAiAssistantStore()
+
+    // Turn 1: Regular cubing question -> 0 skills loaded, 0 skill tokens, clean systemPrompt
+    llmSpy.mockResolvedValueOnce({
+      ok: true,
+      model: 'deepseek-chat',
+      protocol: 'openai-compat',
+      thinkingDepth: 'off',
+      latencyMs: 180,
+      content: '建议先放慢手速做无停顿练习。'
+    })
+    const chatReply = await assistant.sendMessage('三阶 F2L 怎么练观察？')
+    const chatSysPrompt = llmSpy.mock.calls[0]?.[0] ?? ''
+    expect(chatSysPrompt).not.toContain('sumo-formulas')
+    expect(chatSysPrompt).not.toContain('sumo-delete')
+    expect(chatSysPrompt).not.toContain('sumo-rename')
+    expect(chatSysPrompt).not.toContain('全阶公式库体系清单')
+    expect(chatReply?.loadedSkills).toBeUndefined()
+    expect(assistant.contextTelemetry.skillTokens).toBe(0)
+    expect(assistant.contextTelemetry.loadedSkills).toEqual([])
+
+    // Turn 2: Rename built-in module OLL -> loads ONLY formula-rename skill and renames in Dexie
+    llmSpy.mockResolvedValueOnce({
+      ok: true,
+      model: 'deepseek-chat',
+      protocol: 'openai-compat',
+      thinkingDepth: 'off',
+      latencyMs: 210,
+      content: [
+        '已帮你把 OLL 体系重命名为「顶层翻色 OLL」！',
+        '```sumo-rename',
+        JSON.stringify({
+          autoRename: true,
+          items: [
+            {
+              cubeMode: '3x3',
+              targetType: 'module',
+              moduleName: 'OLL',
+              newName: '顶层翻色 OLL',
+              reason: '按用户要求重命名'
+            }
+          ]
+        }),
+        '```'
+      ].join('\n')
+    })
+    const renameReply = await assistant.sendMessage('把三阶 OLL 重命名为 顶层翻色 OLL')
+    const renameSysPrompt = llmSpy.mock.calls[1]?.[0] ?? ''
+    expect(renameSysPrompt).toContain('sumo-rename')
+    expect(renameSysPrompt).not.toContain('sumo-formulas')
+    expect(renameSysPrompt).not.toContain('sumo-delete')
+    expect(renameReply?.loadedSkills).toEqual(['formula-rename'])
+    expect(assistant.contextTelemetry.skillTokens).toBeGreaterThan(0)
+    expect(renameReply?.renameProposals?.[0].status).toBe('renamed')
+    expect(renameReply?.renameProposals?.[0].oldName).toBe('OLL')
+    expect(library.modules.some((m) => m.name === '顶层翻色 OLL')).toBe(true)
+    expect(library.modules.some((m) => m.name === 'OLL')).toBe(false)
+
+    // Reloading 3x3 preserves the renamed module
+    await library.loadMode('3x3')
+    expect(library.modules.some((m) => m.name === '顶层翻色 OLL')).toBe(true)
+
+    // 3. Direct unit check for renaming a set (group) and a state (case)
+    const parsedRenameSetState = parseAiAssistantReply(
+      [
+        '```sumo-rename',
+        JSON.stringify({
+          autoRename: true,
+          items: [
+            { cubeMode: '3x3', targetType: 'set', moduleName: '层先法', setName: '1.底面十字', newName: '底层白十字' },
+            { cubeMode: '3x3', targetType: 'state', moduleName: 'PLL', code: 'PLL-T', newName: 'T 字换角棱' }
+          ]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    expect(parsedRenameSetState.renameProposals).toHaveLength(2)
+    const setRes = await applySingleRenameProposal(parsedRenameSetState.renameProposals[0], library)
+    expect(setRes.status).toBe('renamed')
+    expect(library.sets.some((s) => s.name === '底层白十字')).toBe(true)
+
+    const stateRes = await applySingleRenameProposal(parsedRenameSetState.renameProposals[1], library)
+    expect(stateRes.status).toBe('renamed')
+    expect(library.states.some((s) => s.code === 'PLL-T' && s.name === 'T 字换角棱')).toBe(true)
 
     llmSpy.mockRestore()
   })

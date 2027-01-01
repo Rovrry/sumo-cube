@@ -11,6 +11,7 @@ import {
   Database,
   History,
   MessageSquarePlus,
+  Pencil,
   Plus,
   RefreshCw,
   Send,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import GlassLens from '@/components/common/GlassLens.vue'
 import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
+import { getSkillDisplayName, type AiAssistantSkillId } from '@/core/aiAssistantSkills'
 import type { AiFormulaProposal } from '@/core/aiFormulaAssistant'
 import { AI_THINKING_DEPTH_OPTIONS } from '@/core/aiSolveAnalyzer'
 import { useI18n } from '@/i18n'
@@ -68,8 +70,8 @@ const starterPrompts = [
     en: 'Delete the 4x4 formula library'
   },
   {
-    zh: '帮我添加一条 4×4 翻单棱特殊情况公式',
-    en: 'Add a 4x4 OLL parity algorithm to my library'
+    zh: '把三阶 OLL 体系重命名为「顶层翻色 OLL」',
+    en: 'Rename the 3x3 OLL module to "Top Orientation OLL"'
   }
 ]
 
@@ -243,31 +245,24 @@ async function handleSend() {
 
   const addedCount = reply.proposals?.filter((p) => p.status === 'added').length ?? 0
   const deletedCount = reply.deleteProposals?.filter((d) => d.status === 'deleted').length ?? 0
-  if (addedCount > 0 && deletedCount > 0) {
+  const renamedCount = reply.renameProposals?.filter((r) => r.status === 'renamed').length ?? 0
+  const summaryParts: string[] = []
+  if (addedCount > 0) summaryParts.push(isEn.value ? `added ${addedCount}` : `新增 ${addedCount} 条`)
+  if (renamedCount > 0) summaryParts.push(isEn.value ? `renamed ${renamedCount}` : `重命名 ${renamedCount} 项`)
+  if (deletedCount > 0) summaryParts.push(isEn.value ? `deleted ${deletedCount}` : `删除 ${deletedCount} 项`)
+  if (summaryParts.length > 0) {
     ui.notify(
       isEn.value
-        ? `Added ${addedCount} and deleted ${deletedCount} formula item(s)`
-        : `AI 已自动新增 ${addedCount} 条并删除 ${deletedCount} 条公式库条目`,
+        ? `AI Assistant ${summaryParts.join(', ')} in your library`
+        : `AI 助手已自动${summaryParts.join('、')}`,
       'success',
       2800
     )
-  } else if (addedCount > 0) {
-    ui.notify(
-      isEn.value
-        ? `AI Assistant added ${addedCount} formula(s) to your library`
-        : `AI 助手已自动将 ${addedCount} 条公式加入公式库`,
-      'success',
-      2600
-    )
-  } else if (deletedCount > 0) {
-    ui.notify(
-      isEn.value
-        ? `AI Assistant deleted ${deletedCount} item(s) from your library`
-        : `AI 助手已从公式库删除 ${deletedCount} 项`,
-      'success',
-      2600
-    )
   }
+}
+
+function skillLabel(id: AiAssistantSkillId): string {
+  return getSkillDisplayName(id, settings.locale)
 }
 
 function handleStarterClick(promptText: string) {
@@ -302,6 +297,19 @@ async function handleManualDeleteProposal(msgId: string, delId: string) {
   if (updated?.status === 'deleted') {
     ui.notify(
       updated.statusMessage || (isEn.value ? 'Deleted from library' : '已从公式库删除'),
+      'success',
+      2200
+    )
+  } else if (updated?.statusMessage) {
+    ui.notify(updated.statusMessage, 'warning', 3000)
+  }
+}
+
+async function handleManualRenameProposal(msgId: string, renId: string) {
+  const updated = await assistant.renameProposalInLibrary(msgId, renId)
+  if (updated?.status === 'renamed') {
+    ui.notify(
+      updated.statusMessage || (isEn.value ? 'Renamed in library' : '已重命名公式库条目'),
       'success',
       2200
     )
@@ -816,6 +824,12 @@ function onSurfacePointerLeave() {
                     :style="{ width: `${Math.max(telemetry.systemTokens > 0 ? 1 : 0, telemetry.systemPercent)}%` }"
                   />
                   <div
+                    v-if="telemetry.skillTokens > 0"
+                    class="h-full transition-all duration-300"
+                    style="background: #14B8A6"
+                    :style="{ width: `${Math.max(1, telemetry.skillPercent)}%` }"
+                  />
+                  <div
                     v-if="telemetry.reasoningTokens > 0"
                     class="h-full transition-all duration-300"
                     style="background: #8B5CF6"
@@ -839,11 +853,34 @@ function onSurfacePointerLeave() {
                   <div class="flex items-center justify-between gap-2">
                     <span class="flex items-center gap-2" style="color: var(--text-primary)">
                       <span class="h-2.5 w-2.5 rounded-[3px]" style="background: #F97316" />
-                      {{ isEn ? 'System Prompt & Library' : '系统提示与公式库' }}
+                      {{ isEn ? 'System Prompt' : '系统提示' }}
                     </span>
                     <div class="flex items-center gap-3 font-mono tabular-nums">
                       <span style="color: var(--text-muted)">{{ formatTokens(telemetry.systemTokens) }}</span>
                       <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.systemPercent) }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2" data-testid="ai-context-skills-row">
+                    <span class="flex min-w-0 items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 shrink-0 rounded-[3px]" style="background: #14B8A6" />
+                      <span class="truncate">
+                        {{ isEn ? 'On-Demand Skills' : '按需技能' }}
+                        <span
+                          v-if="telemetry.loadedSkills.length > 0"
+                          class="ml-1 text-[10px] font-medium"
+                          style="color: var(--accent)"
+                        >
+                          ({{ telemetry.loadedSkills.map(skillLabel).join(' / ') }})
+                        </span>
+                        <span v-else class="ml-1 text-[10px]" style="color: var(--text-muted)">
+                          ({{ isEn ? 'Idle · 0 overhead' : '未加载 · 零干扰' }})
+                        </span>
+                      </span>
+                    </span>
+                    <div class="flex shrink-0 items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.skillTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.skillPercent) }}</span>
                     </div>
                   </div>
 
@@ -1050,8 +1087,8 @@ function onSurfacePointerLeave() {
               <p class="mt-1 max-w-md text-xs leading-relaxed" style="color: var(--text-muted)">
                 {{
                   isEn
-                    ? 'Switch models & thinking depth above anytime. Ask to add new 2x2 / 3x3 / 4x4 algorithms or delete any built-in or custom formulas you no longer need.'
-                    : '上方可随时切换模型、思考深度，并查看历史对话与上下文缓存记录。支持直接让 AI 自由添加或删除 2×2 / 3×3 / 4×4 任意内置或自定义公式。'
+                    ? 'Formula add / delete / rename skills load strictly on demand with zero prompt clutter during regular chat.'
+                    : '添加、删除、重命名公式库均已封装为按需 Skill：仅在需要操作公式库时动态加载，普通魔方问答零提示词干扰。'
                 }}
               </p>
 
@@ -1261,12 +1298,85 @@ function onSurfacePointerLeave() {
                     </div>
                   </div>
                 </div>
+
+                <!-- Structured AI Rename Library Cards -->
+                <div v-if="msg.renameProposals && msg.renameProposals.length > 0" class="mt-3 space-y-2">
+                  <div
+                    v-for="ren in msg.renameProposals"
+                    :key="ren.id"
+                    data-testid="ai-rename-proposal-card"
+                    class="rounded-xl border border-sky-500/30 bg-sky-500/8 p-2.5 text-left"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="rounded-md bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                          {{ ren.cubeMode }} · {{
+                            ren.targetType === 'module'
+                              ? isEn ? 'Module' : '体系'
+                              : ren.targetType === 'set'
+                                ? isEn ? 'Group' : '分组'
+                                : isEn ? 'Case' : '状态'
+                          }}
+                        </span>
+                        <span class="text-xs font-medium line-through opacity-70" style="color: var(--text-secondary)">
+                          {{ ren.oldName || ren.moduleName || ren.setName || ren.stateName || ren.code }}
+                        </span>
+                        <ArrowRight class="h-3 w-3 shrink-0 text-sky-500" />
+                        <span class="text-xs font-bold" style="color: var(--text-primary)">
+                          {{ ren.newName }}
+                        </span>
+                      </div>
+
+                      <span
+                        v-if="ren.status === 'renamed'"
+                        class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400"
+                      >
+                        <CheckCircle2 class="h-3 w-3" />
+                        {{ isEn ? 'Renamed' : '已自动重命名' }}
+                      </span>
+                      <span
+                        v-else-if="ren.status === 'not_found'"
+                        class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400"
+                      >
+                        {{ isEn ? 'Not found' : '未找到目标' }}
+                      </span>
+                      <span
+                        v-else-if="ren.status === 'error'"
+                        class="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-rose-600 dark:text-rose-400"
+                      >
+                        {{ isEn ? 'Failed' : '重命名失败' }}
+                      </span>
+                    </div>
+
+                    <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]" style="color: var(--text-muted)">
+                      <span>{{ ren.statusMessage || ren.reason }}</span>
+                      <button
+                        v-if="ren.status === 'pending'"
+                        type="button"
+                        data-testid="ai-proposal-rename-btn"
+                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                        @click="handleManualRenameProposal(msg.id, ren.id)"
+                      >
+                        <Pencil class="h-3 w-3" />
+                        <span>{{ isEn ? 'Confirm Rename' : '确认重命名' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5 px-1 text-[10px]" style="color: var(--text-muted)">
                 <span>{{ msg.createdAt }}</span>
                 <span v-if="msg.model" class="font-mono">· {{ msg.model }}</span>
                 <span v-if="msg.thinkingDepth" class="font-mono">· {{ depthLabel(msg.thinkingDepth) }}</span>
+                <span
+                  v-if="msg.loadedSkills && msg.loadedSkills.length > 0"
+                  data-testid="ai-loaded-skills-badge"
+                  class="rounded-full px-1.5 py-0.2 font-medium text-teal-600 dark:text-teal-400"
+                  style="background: rgba(20, 184, 166, 0.12)"
+                >
+                  Skill: {{ msg.loadedSkills.map(skillLabel).join(' / ') }}
+                </span>
                 <span v-if="msg.latencyMs">· {{ (msg.latencyMs / 1000).toFixed(1) }}s</span>
                 <span v-if="msg.usage && msg.usage.promptTokens > 0" class="font-mono text-sky-500">
                   · {{ isEn ? 'Cache' : '缓存' }} {{ formatPct((msg.usage.cachedTokens / msg.usage.promptTokens) * 100) }}
@@ -1327,8 +1437,8 @@ function onSurfacePointerLeave() {
                 rows="1"
                 :placeholder="
                   isEn
-                    ? 'Type a question, or ask AI to add/delete formulas...'
-                    : '输入魔方问题，或让 AI 自由添加 / 删除公式...'
+                    ? 'Type a question, or ask AI to add / delete / rename library items...'
+                    : '输入魔方问题，或让 AI 自由添加 / 删除 / 重命名公式库...'
                 "
                 class="cb-selectable max-h-28 min-h-[40px] flex-1 resize-none rounded-xl border px-3 py-2 text-[13px] leading-snug focus:border-[var(--accent)] focus:outline-none"
                 style="background: var(--bg-canvas); border-color: var(--border-subtle); color: var(--text-primary)"
