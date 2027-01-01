@@ -6,6 +6,7 @@ import { sanitizeSvg } from '@/core/svgSanitizer'
 import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 import { useSettingStore } from '@/stores/settingStore'
 import { processUploadedImage } from '@/utils/imageHandler'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 
 const props = defineProps<{
   open: boolean
@@ -142,15 +143,15 @@ function handleSave() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="cb-modal">
-      <div
-        v-if="open"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-        @click.self="emit('close')"
-      >
-      <div class="cb-glass-modal w-full max-w-lg rounded-2xl p-5">
-        <div class="flex items-center justify-between border-b pb-3">
+  <LiquidGlassDialog
+    :open="open"
+    max-width-class="max-w-lg"
+    max-height-class="max-h-[88dvh]"
+    z-index-class="z-[125]"
+    @close="emit('close')"
+  >
+    <div class="cb-scroll min-h-0 flex-1 overflow-y-auto p-5">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--border-subtle)">
           <h3 class="text-base font-semibold" style="color: var(--text-primary)">魔方图例编辑器</h3>
           <button type="button" class="rounded p-1 hover:bg-black/5" @click="emit('close')">
             <X class="h-4 w-4" style="color: var(--text-muted)" />
@@ -225,13 +226,11 @@ function handleSave() {
         </div>
 
         <div class="mt-5 flex justify-end gap-2">
-          <button type="button" class="cb-btn-ghost rounded-lg px-4 py-2 text-sm" @click="emit('close')">取消</button>
-          <button type="button" class="cb-btn-primary rounded-lg px-4 py-2 text-sm font-medium" @click="handleSave">
+          <button type="button" class="cb-btn-ghost h-10 rounded-full px-4 text-sm font-medium" @click="emit('close')">取消</button>
+          <button type="button" class="cb-btn-primary h-10 rounded-full px-5 text-sm font-semibold" @click="handleSave">
             保存图例
           </button>
         </div>
-      </div>
     </div>
-    </Transition>
-  </Teleport>
+  </LiquidGlassDialog>
 </template>

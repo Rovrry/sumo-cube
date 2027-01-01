@@ -5,6 +5,7 @@ import { validateFormula } from '@/core/formulaValidator'
 import type { CubeMode, FormulaRecord, GripHand } from '@/types/domain'
 import MoveKeyboard from '@/components/formula/MoveKeyboard.vue'
 import FormulaGraphic from '@/components/formula/FormulaGraphic.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 
 const props = defineProps<{
   open: boolean
@@ -73,15 +74,15 @@ function handleSubmit() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="cb-modal">
-      <div
-        v-if="open"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-        @click.self="emit('close')"
-      >
-      <div class="cb-glass-modal cb-scroll max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl p-5">
-        <div class="flex items-center justify-between border-b pb-3">
+  <LiquidGlassDialog
+    :open="open"
+    max-width-class="max-w-xl"
+    max-height-class="max-h-[88dvh]"
+    z-index-class="z-[125]"
+    @close="emit('close')"
+  >
+    <div class="cb-scroll min-h-0 flex-1 overflow-y-auto p-5">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--border-subtle)">
           <h3 class="text-base font-semibold" style="color: var(--text-primary)">
             {{ editingFormula ? '编辑公式' : '添加新公式' }}（{{ mode }}）
           </h3>
@@ -160,19 +161,17 @@ function handleSubmit() {
         </div>
 
         <div class="mt-5 flex justify-end gap-2">
-          <button type="button" class="cb-btn-ghost rounded-lg px-4 py-2 text-sm" @click="emit('close')">取消</button>
+          <button type="button" class="cb-btn-ghost h-10 rounded-full px-4 text-sm font-medium" @click="emit('close')">取消</button>
           <button
             type="button"
             data-testid="formula-save-btn"
-            class="cb-btn-primary rounded-lg px-4 py-2 text-sm font-medium"
+            class="cb-btn-primary h-10 rounded-full px-5 text-sm font-semibold"
             :disabled="!canSave"
             @click="handleSubmit"
           >
             保存公式
           </button>
         </div>
-      </div>
     </div>
-    </Transition>
-  </Teleport>
+  </LiquidGlassDialog>
 </template>

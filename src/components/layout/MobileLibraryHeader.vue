@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, Info, Search, Sparkles, X } from 'lucide-vue-next'
 import appIconUrl from '@/assets/app-icon.png'
 import GlassLens from '@/components/common/GlassLens.vue'
-import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS } from '@/config/cubeModes'
@@ -14,7 +14,6 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useUiStore } from '@/stores/uiStore'
 import { triggerMobileHaptic, useViewportLayout } from '@/utils/mobileEnv'
-import { modalMorphHooks } from '@/utils/modalMorph'
 import { resolveNextThemeMode, runLiquidThemeSweep, warmLiquidThemeSweep } from '@/utils/themeTransition'
 import type { CubeMode, ModuleRecord } from '@/types/domain'
 
@@ -29,42 +28,6 @@ const { isNarrowPhone } = useViewportLayout()
 const glassDisabled = computed(() => false)
 const lastCfopModuleId = ref<number | null>(null)
 const isDark = computed(() => settings.themeMode === 'dark')
-
-const menuModalCardRef = ref<HTMLElement | null>(null)
-const menuWaterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
-const menuSheenX = ref(50)
-const menuSheenY = ref(20)
-
-function updateMenuSheen(clientX: number, clientY: number) {
-  const el = menuModalCardRef.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  menuSheenX.value = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100))
-  menuSheenY.value = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100))
-}
-
-function handleMenuPointerDown(event: PointerEvent) {
-  updateMenuSheen(event.clientX, event.clientY)
-  menuWaterGlassRef.value?.handleTrail(event.clientX, event.clientY, true, false)
-}
-
-function handleMenuPointerMove(event: PointerEvent) {
-  updateMenuSheen(event.clientX, event.clientY)
-  const isDown = event.buttons > 0 || event.pointerType !== 'mouse'
-  menuWaterGlassRef.value?.handleTrail(event.clientX, event.clientY, isDown, event.pointerType === 'mouse' && !isDown)
-}
-
-function handleMenuPointerEnd() {
-  menuWaterGlassRef.value?.resetTrail()
-}
-
-function handleMenuTouchMove(event: TouchEvent) {
-  const t = event.touches[0]
-  if (!t) return
-  updateMenuSheen(t.clientX, t.clientY)
-  menuWaterGlassRef.value?.handleTrail(t.clientX, t.clientY, true, false)
-}
 
 function tileGlassStyle(active: boolean, activeExtra: Record<string, string | number> = {}) {
   if (active) {
@@ -373,86 +336,27 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- Unified In-Place Morphing Secondary Popup (Cube Order + Algorithm Systems/CFOP + Case Groups) -->
-    <Teleport to="body">
-      <Transition :css="false" v-bind="modalMorphHooks">
-        <div
-          v-if="ui.mobileLibraryPicker === 'menu'"
-          data-testid="mobile-library-menu-modal"
-          class="fixed inset-0 z-[120] flex items-start justify-center bg-black/48 px-3 pb-6 sm:px-6"
-          style="
-            padding-top: max(1rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.55rem));
-            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
-          "
-          @click.self="ui.closeMobileLibraryPicker()"
-        >
-          <div
-            ref="menuModalCardRef"
-            data-water-glass-modal="true"
-            class="cb-menu-liquid-modal relative flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
-            :style="{
-              '--cb-sheen-x': `${menuSheenX}%`,
-              '--cb-sheen-y': `${menuSheenY}%`,
-              isolation: 'isolate',
-              transform: 'translateZ(0)',
-              background: isDark ? '#12151f' : '#f4f7fc',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
-            }"
-            @pointerdown.capture="handleMenuPointerDown"
-            @pointermove.capture="handleMenuPointerMove"
-            @pointerup.capture="handleMenuPointerEnd"
-            @pointercancel.capture="handleMenuPointerEnd"
-            @pointerleave="handleMenuPointerEnd"
-            @touchmove.capture.passive="handleMenuTouchMove"
-            @touchend.capture="handleMenuPointerEnd"
-          >
-            <!-- Layer 0: Live Shallow-Water Optical Liquid Glass Backdrop -->
-            <ModalWaterGlass
-              ref="menuWaterGlassRef"
-              :source-el="null"
-              :is-dark="isDark"
-            />
-
-            <!-- Layer 1: Translucent Crystal Veil -->
-            <div
-              aria-hidden="true"
-              data-modal-bg-layer="true"
-              class="pointer-events-none absolute inset-0 z-[1]"
-              :style="{
-                background: isDark
-                  ? 'linear-gradient(165deg, rgba(22, 26, 36, 0.56) 0%, rgba(14, 17, 25, 0.72) 100%)'
-                  : 'linear-gradient(165deg, rgba(255, 255, 255, 0.66) 0%, rgba(242, 246, 252, 0.78) 100%)'
-              }"
-            />
-
-            <!-- Layer 2: Specular Edge Bevel & Pointer-Tracking Sheen -->
-            <div
-              aria-hidden="true"
-              data-modal-bg-layer="true"
-              class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]"
-              :style="{
-                background: isDark
-                  ? 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 20%), rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 42%, transparent 72%)'
-                  : 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 20%), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 44%, transparent 72%)',
-                boxShadow: isDark
-                  ? 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
-                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.06)'
-              }"
-            />
-
-            <!-- Layer 3: Foreground Interactive Liquid-Glass Content -->
-            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
-            <!-- Popup Header -->
-            <div
-              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
-              :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <span
-                  class="h-2.5 w-2.5 shrink-0 rounded-full"
-                  :style="{ backgroundColor: activeMethodTriggerColor }"
-                />
-                <span class="truncate text-xs font-bold" style="color: var(--text-primary)">
+    <!-- Unified LiquidGlassDialog Secondary Popup (Cube Order + Algorithm Systems/CFOP + Case Groups) -->
+    <LiquidGlassDialog
+      :open="ui.mobileLibraryPicker === 'menu'"
+      test-id="mobile-library-menu-modal"
+      max-width-class="max-w-md"
+      max-height-class="max-h-[82dvh]"
+      align="top"
+      z-index-class="z-[120]"
+      @close="ui.closeMobileLibraryPicker()"
+    >
+      <!-- Popup Header -->
+      <div
+        class="flex shrink-0 items-center justify-between gap-2 border-b px-5 py-3.5"
+        :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
+      >
+        <div class="flex min-w-0 items-center gap-2">
+          <span
+            class="h-2.5 w-2.5 shrink-0 rounded-full"
+            :style="{ backgroundColor: activeMethodTriggerColor }"
+          />
+          <span class="truncate text-xs font-bold" style="color: var(--text-primary)">
                   {{ menuHeaderSummary }}
                 </span>
               </div>
@@ -659,22 +563,18 @@ onBeforeUnmount(() => {
 
             <!-- Compact Done Footer -->
             <div
-              class="flex shrink-0 items-center justify-end border-t px-4 py-2.5"
+              class="flex shrink-0 items-center justify-end border-t px-5 py-3"
               :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
             >
               <button
                 type="button"
                 data-testid="mobile-library-menu-done"
-                class="cb-btn-primary rounded-xl px-4 py-1.5 text-xs font-semibold shadow-lg"
+                class="cb-btn-primary h-9 cursor-pointer rounded-full px-5 text-xs font-semibold shadow-sm"
                 @click="ui.closeMobileLibraryPicker()"
               >
                 {{ isEn ? 'Done' : '完成' }}
               </button>
             </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    </LiquidGlassDialog>
   </div>
 </template>

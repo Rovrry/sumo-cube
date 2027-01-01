@@ -16,6 +16,7 @@ import FormulaEditorModal from '@/components/formula/FormulaEditorModal.vue'
 import Cube3DPlayer from '@/components/cube3d/Cube3DPlayer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 
 const { t, isEn, entityName } = useI18n()
 const library = useLibraryStore()
@@ -776,28 +777,29 @@ async function dropFormula(targetId: number) {
     />
 
     <!-- Edit State Meta Modal -->
-    <Teleport to="body">
-      <Transition name="cb-modal">
-        <div v-if="showEditMeta" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showEditMeta = false">
-          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
-            <h3 class="text-base font-semibold">编辑状态信息</h3>
-            <div class="mt-4 space-y-3">
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称</label>
-                <input v-model="metaName" type="text" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
-                <textarea v-model="metaDesc" rows="3" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-            </div>
-            <div class="mt-5 flex justify-end gap-2">
-              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showEditMeta = false">取消</button>
-              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="saveMeta">保存</button>
-            </div>
+    <LiquidGlassDialog
+      :open="showEditMeta"
+      max-width-class="max-w-sm"
+      z-index-class="z-[125]"
+      @close="showEditMeta = false"
+    >
+      <div class="p-5">
+        <h3 class="text-base font-semibold" style="color: var(--text-primary)">编辑状态信息</h3>
+        <div class="mt-4 space-y-3">
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称</label>
+            <input v-model="metaName" type="text" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
+            <textarea v-model="metaDesc" rows="3" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
           </div>
         </div>
-      </Transition>
-    </Teleport>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="cb-btn-ghost h-9 rounded-full px-4 text-sm" @click="showEditMeta = false">取消</button>
+          <button type="button" class="cb-btn-primary h-9 rounded-full px-5 text-sm font-semibold" @click="saveMeta">保存</button>
+        </div>
+      </div>
+    </LiquidGlassDialog>
   </aside>
 </template>

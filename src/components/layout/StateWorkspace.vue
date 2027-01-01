@@ -20,6 +20,7 @@ import { useCylinderScroll } from '@/utils/useCylinderScroll'
 import { captureFlipRects, playFlipTransitions } from '@/utils/touchPhysics'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 import MobileLibraryHeader from '@/components/layout/MobileLibraryHeader.vue'
 import SafeSvgViewer from '@/components/legend/SafeSvgViewer.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -719,63 +720,65 @@ async function handleBatchRemoveOrDelete(permanent: boolean) {
     </div>
 
     <!-- Add State Modal -->
-    <Teleport to="body">
-      <Transition name="cb-modal">
-        <div v-if="showAddStateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showAddStateModal = false">
-          <div class="cb-glass-modal w-full max-w-md rounded-2xl p-5">
-            <div class="flex items-center justify-between border-b pb-3">
-              <h3 class="text-base font-semibold">添加新魔方状态</h3>
-              <button type="button" class="rounded p-1 hover:bg-black/5" @click="showAddStateModal = false">
-                <X class="h-4 w-4" style="color: var(--text-muted)" />
-              </button>
-            </div>
-            <div class="mt-4 space-y-3">
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称 *</label>
-                <input v-model="newStateName" type="text" placeholder="例如：COLL-U1 蝴蝶变体" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">短编号（可选）</label>
-                <input v-model="newStateCode" type="text" placeholder="例如：COLL-U1" class="w-full rounded-lg border px-3 py-2 font-mono text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
-                <input v-model="newStateDesc" type="text" placeholder="简短的贴纸特征观察提示" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-            </div>
-            <div class="mt-5 flex justify-end gap-2">
-              <button type="button" class="cb-btn-ghost rounded-lg px-4 py-2 text-sm" @click="showAddStateModal = false">取消</button>
-              <button type="button" class="cb-btn-primary rounded-lg px-4 py-2 text-sm font-medium" @click="createNewState">创建状态</button>
-            </div>
+    <LiquidGlassDialog
+      :open="showAddStateModal"
+      max-width-class="max-w-md"
+      z-index-class="z-[125]"
+      @close="showAddStateModal = false"
+    >
+      <div class="p-5">
+        <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--border-subtle)">
+          <h3 class="text-base font-semibold" style="color: var(--text-primary)">添加新魔方状态</h3>
+          <button type="button" class="rounded-full p-1 hover:bg-black/5" @click="showAddStateModal = false">
+            <X class="h-4 w-4" style="color: var(--text-muted)" />
+          </button>
+        </div>
+        <div class="mt-4 space-y-3">
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态名称 *</label>
+            <input v-model="newStateName" type="text" placeholder="例如：COLL-U1 蝴蝶变体" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">短编号（可选）</label>
+            <input v-model="newStateCode" type="text" placeholder="例如：COLL-U1" class="w-full rounded-xl border px-3 py-2 font-mono text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">识别描述</label>
+            <input v-model="newStateDesc" type="text" placeholder="简短的贴纸特征观察提示" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
           </div>
         </div>
-      </Transition>
-    </Teleport>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="cb-btn-ghost h-9 rounded-full px-4 text-sm" @click="showAddStateModal = false">取消</button>
+          <button type="button" class="cb-btn-primary h-9 rounded-full px-5 text-sm font-semibold" @click="createNewState">创建状态</button>
+        </div>
+      </div>
+    </LiquidGlassDialog>
 
     <!-- Batch Add to Set Modal -->
-    <Teleport to="body">
-      <Transition name="cb-modal">
-        <div v-if="showBatchSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showBatchSetModal = false">
-          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
-            <h3 class="text-base font-semibold">将选中状态添加到状态集</h3>
-            <div class="mt-4 space-y-1.5">
-              <label
-                v-for="s in customSetsInModule"
-                :key="s.id"
-                class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-                style="border-color: var(--border-subtle)"
-              >
-                <input v-model="targetBatchSetId" type="radio" :value="s.id" />
-                <span>{{ s.name }}</span>
-              </label>
-            </div>
-            <div class="mt-5 flex justify-end gap-2">
-              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showBatchSetModal = false">取消</button>
-              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="handleBatchAddToSet">确定添加</button>
-            </div>
-          </div>
+    <LiquidGlassDialog
+      :open="showBatchSetModal"
+      max-width-class="max-w-sm"
+      z-index-class="z-[125]"
+      @close="showBatchSetModal = false"
+    >
+      <div class="p-5">
+        <h3 class="text-base font-semibold" style="color: var(--text-primary)">将选中状态添加到状态集</h3>
+        <div class="mt-4 space-y-1.5">
+          <label
+            v-for="s in customSetsInModule"
+            :key="s.id"
+            class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm"
+            style="border-color: var(--border-subtle)"
+          >
+            <input v-model="targetBatchSetId" type="radio" :value="s.id" />
+            <span>{{ s.name }}</span>
+          </label>
         </div>
-      </Transition>
-    </Teleport>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="cb-btn-ghost h-9 rounded-full px-4 text-sm" @click="showBatchSetModal = false">取消</button>
+          <button type="button" class="cb-btn-primary h-9 rounded-full px-5 text-sm font-semibold" @click="handleBatchAddToSet">确定添加</button>
+        </div>
+      </div>
+    </LiquidGlassDialog>
   </section>
 </template>

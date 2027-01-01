@@ -29,6 +29,7 @@ import {
 import AiAnalysisReportModal from '@/components/ai/AiAnalysisReportModal.vue'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 import Cube2DNet from '@/components/smartcube/Cube2DNet.vue'
 import {
   applyMoveToCubies,
@@ -1691,28 +1692,20 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Smart Cube Connection Tutorial Secondary Modal (Platform-Isolated: Android-only on Android, Linux-only on Linux) -->
-    <Teleport to="body">
-      <Transition name="cb-about-modal">
-        <div
-          v-if="uiStore.smartCubeGuideOpen"
-          data-testid="smartcube-guide-panel"
-          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
-          style="
-            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
-            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
-          "
-          @click.self="uiStore.closeSmartCubeGuide()"
-        >
-          <div
-            class="cb-glass-modal flex max-h-[82dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] border shadow-2xl"
-            style="background: var(--bg-surface); border-color: var(--border-subtle)"
-          >
-            <!-- Modal Header -->
-            <div
-              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
-              style="border-color: var(--border-subtle)"
-            >
+    <!-- Smart Cube Connection Tutorial Secondary Modal (Platform-Isolated, Unified LiquidGlassDialog) -->
+    <LiquidGlassDialog
+      :open="uiStore.smartCubeGuideOpen"
+      test-id="smartcube-guide-panel"
+      max-width-class="max-w-2xl"
+      max-height-class="max-h-[82dvh]"
+      z-index-class="z-[120]"
+      @close="uiStore.closeSmartCubeGuide()"
+    >
+      <!-- Modal Header -->
+      <div
+        class="flex shrink-0 items-center justify-between gap-2 border-b px-5 py-4"
+        style="border-color: var(--border-subtle)"
+      >
               <div class="flex min-w-0 items-center gap-2">
                 <BookOpen class="h-4 w-4 shrink-0" style="color: var(--accent)" />
                 <h2 class="truncate text-sm font-bold" style="color: var(--text-primary)">
@@ -1877,10 +1870,7 @@ onUnmounted(() => {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    </LiquidGlassDialog>
 
     <!-- Wide-Screen L1–L3 AI Solve Analysis Report Modal -->
     <AiAnalysisReportModal

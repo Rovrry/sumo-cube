@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n'
 import { useUiStore } from '@/stores/uiStore'
 import GlassDateReel, { type DateSolveDaySummary } from '@/components/common/GlassDateReel.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 import PerMode3DDonutCard from '@/components/timer/PerMode3DDonutCard.vue'
 import StardustHeatmapCard, { type HeatmapMatrixCell } from '@/components/timer/StardustHeatmapCard.vue'
 import StatsFloppyDeck from '@/components/timer/StatsFloppyDeck.vue'
@@ -951,28 +952,20 @@ const historyScopeLabel = computed(() => {
       </Transition>
     </Teleport>
 
-    <!-- Solve History Secondary Modal -->
-    <Teleport to="body">
-      <Transition name="cb-about-modal">
-        <div
-          v-if="ui.timerHistoryOpen"
-          data-testid="timer-history-modal"
-          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
-          style="
-            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
-            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
-          "
-          @click.self="ui.closeTimerHistory()"
-        >
-          <div
-            class="cb-glass-modal flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-[22px] border shadow-2xl"
-            style="background: var(--bg-surface); border-color: var(--border-subtle)"
-          >
-            <!-- Modal Header -->
-            <div
-              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
-              style="border-color: var(--border-subtle)"
-            >
+    <!-- Solve History Secondary Modal (Unified LiquidGlassDialog) -->
+    <LiquidGlassDialog
+      :open="ui.timerHistoryOpen"
+      test-id="timer-history-modal"
+      max-width-class="max-w-lg"
+      max-height-class="max-h-[82dvh]"
+      z-index-class="z-[120]"
+      @close="ui.closeTimerHistory()"
+    >
+      <!-- Modal Header -->
+      <div
+        class="flex shrink-0 items-center justify-between gap-2 border-b px-5 py-4"
+        style="border-color: var(--border-subtle)"
+      >
               <div class="flex min-w-0 items-center gap-2">
                 <History class="h-4 w-4 shrink-0" style="color: var(--accent)" />
                 <h2 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
@@ -1128,9 +1121,6 @@ const historyScopeLabel = computed(() => {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    </LiquidGlassDialog>
   </div>
 </template>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount } from 'vue'
 import { Check, ChevronRight, Palette, RotateCcw, X } from 'lucide-vue-next'
 import GlassLens from '@/components/common/GlassLens.vue'
-import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 import { ALL_WCA_COLORS, WCA_COLOR_DEFS } from '@/core/cubeColorScheme'
 import { useI18n } from '@/i18n'
 import { useSettingStore } from '@/stores/settingStore'
@@ -28,42 +28,6 @@ const useModalTrigger = computed(() => props.compact)
 const palette = computed(() => settings.formulaColorPalette)
 const glassLensEnabled = computed(() => true)
 const isDark = computed(() => settings.themeMode === 'dark')
-
-const modalCardRef = ref<HTMLElement | null>(null)
-const waterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
-const sheenX = ref(50)
-const sheenY = ref(24)
-
-function updateCardSheen(clientX: number, clientY: number) {
-  const el = modalCardRef.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  sheenX.value = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100))
-  sheenY.value = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100))
-}
-
-function handleModalPointerDown(event: PointerEvent) {
-  updateCardSheen(event.clientX, event.clientY)
-  waterGlassRef.value?.handleTrail(event.clientX, event.clientY, true, false)
-}
-
-function handleModalPointerMove(event: PointerEvent) {
-  updateCardSheen(event.clientX, event.clientY)
-  const isDown = event.buttons > 0 || event.pointerType !== 'mouse'
-  waterGlassRef.value?.handleTrail(event.clientX, event.clientY, isDown, event.pointerType === 'mouse' && !isDown)
-}
-
-function handleModalPointerEnd() {
-  waterGlassRef.value?.resetTrail()
-}
-
-function handleModalTouchMove(event: TouchEvent) {
-  const t = event.touches[0]
-  if (!t) return
-  updateCardSheen(t.clientX, t.clientY)
-  waterGlassRef.value?.handleTrail(t.clientX, t.clientY, true, false)
-}
 
 function isLightColor(id: WcaColorId): boolean {
   return id === 'white' || id === 'yellow'
@@ -164,109 +128,49 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Compact Mode Secondary Modal (Unified Pill-to-Card Morph Animation) -->
-    <Teleport v-if="useModalTrigger" to="body">
-      <Transition name="cb-about-modal">
-        <div
-          v-if="ui.bottomColorOpen"
-          data-testid="bottom-color-modal"
-          class="fixed inset-0 z-[120] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
-          style="
-            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
-            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
-          "
-          @click.self="ui.closeBottomColor()"
-        >
-          <div
-            ref="modalCardRef"
-            data-water-glass-modal="true"
-            class="cb-color-liquid-modal relative flex max-h-[84dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
-            :style="{
-              '--cb-sheen-x': `${sheenX}%`,
-              '--cb-sheen-y': `${sheenY}%`,
-              isolation: 'isolate',
-              transform: 'translateZ(0)',
-              background: isDark ? '#12151f' : '#f4f7fc',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
-            }"
-            @pointerdown.capture="handleModalPointerDown"
-            @pointermove.capture="handleModalPointerMove"
-            @pointerup.capture="handleModalPointerEnd"
-            @pointercancel.capture="handleModalPointerEnd"
-            @pointerleave="handleModalPointerEnd"
-            @touchmove.capture.passive="handleModalTouchMove"
-            @touchend.capture="handleModalPointerEnd"
+    <!-- Compact Mode Secondary Modal (Unified LiquidGlassDialog) -->
+    <LiquidGlassDialog
+      v-if="useModalTrigger"
+      :open="ui.bottomColorOpen"
+      test-id="bottom-color-modal"
+      max-width-class="max-w-md"
+      z-index-class="z-[120]"
+      @close="ui.closeBottomColor()"
+    >
+      <!-- Modal Header -->
+      <div
+        class="flex shrink-0 items-center justify-between gap-2 border-b px-5 py-4"
+        :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
+      >
+        <div class="flex min-w-0 items-center gap-2">
+          <Palette class="h-4 w-4 shrink-0" style="color: var(--accent)" />
+          <h2 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+            {{ isEn ? 'Base & Front Orientation' : '换底色与朝向' }}
+          </h2>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            v-if="!palette.isCanonical"
+            type="button"
+            data-testid="bottom-color-modal-reset-btn"
+            class="cb-glass-action-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            style="color: var(--accent)"
+            @click="settings.resetFormulaColorScheme()"
           >
-            <!-- Layer 0: Live Shallow-Water Optical Liquid Glass Backdrop -->
-            <ModalWaterGlass
-              ref="waterGlassRef"
-              :source-el="null"
-              :is-dark="isDark"
-            />
-
-            <!-- Layer 1: Translucent Crystal Veil -->
-            <div
-              aria-hidden="true"
-              data-modal-bg-layer="true"
-              class="pointer-events-none absolute inset-0 z-[1]"
-              :style="{
-                background: isDark
-                  ? 'linear-gradient(165deg, rgba(22, 26, 36, 0.56) 0%, rgba(14, 17, 25, 0.72) 100%)'
-                  : 'linear-gradient(165deg, rgba(255, 255, 255, 0.66) 0%, rgba(242, 246, 252, 0.78) 100%)'
-              }"
-            />
-
-            <!-- Layer 2: Specular Edge Bevel & Pointer-Tracking Sheen -->
-            <div
-              aria-hidden="true"
-              data-modal-bg-layer="true"
-              class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]"
-              :style="{
-                background: isDark
-                  ? 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 24%), rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 42%, transparent 72%)'
-                  : 'radial-gradient(240px circle at var(--cb-sheen-x, 50%) var(--cb-sheen-y, 24%), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 44%, transparent 72%)',
-                boxShadow: isDark
-                  ? 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
-                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.06)'
-              }"
-            />
-
-            <!-- Layer 3: Foreground Interactive Liquid-Glass Content -->
-            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
-            <!-- Modal Header -->
-            <div
-              class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5"
-              :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <Palette class="h-4 w-4 shrink-0" style="color: var(--accent)" />
-                <h2 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
-                  {{ isEn ? 'Base & Front Orientation' : '换底色与朝向' }}
-                </h2>
-              </div>
-              <div class="flex shrink-0 items-center gap-1.5">
-                <button
-                  v-if="!palette.isCanonical"
-                  type="button"
-                  data-testid="bottom-color-modal-reset-btn"
-                  class="cb-glass-action-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
-                  style="color: var(--accent)"
-                  @click="settings.resetFormulaColorScheme()"
-                >
-                  <RotateCcw class="h-3 w-3" />
-                  <span>{{ isEn ? 'White Base' : '恢复白底' }}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="bottom-color-close-btn"
-                  :aria-label="isEn ? 'Close' : '关闭'"
-                  class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
-                  @click="ui.closeBottomColor()"
-                >
-                  <X class="h-4 w-4" />
-                </button>
-              </div>
-            </div>
+            <RotateCcw class="h-3 w-3" />
+            <span>{{ isEn ? 'White Base' : '恢复白底' }}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="bottom-color-close-btn"
+            :aria-label="isEn ? 'Close' : '关闭'"
+            class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
+            @click="ui.closeBottomColor()"
+          >
+            <X class="h-4 w-4" />
+          </button>
+        </div>
+      </div>
 
             <!-- Modal Body -->
             <div class="cb-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
@@ -460,7 +364,7 @@ onBeforeUnmount(() => {
 
             <!-- Modal Footer -->
             <div
-              class="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3"
+              class="flex shrink-0 items-center justify-between gap-2 border-t px-5 py-3.5"
               :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)' }"
             >
               <span class="text-[11px]" style="color: var(--text-muted)">
@@ -469,17 +373,13 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 data-testid="bottom-color-done-btn"
-                class="cb-btn-primary rounded-xl px-4 py-1.5 text-xs font-semibold shadow-lg"
+                class="cb-btn-primary h-9 cursor-pointer rounded-full px-5 text-xs font-semibold shadow-sm"
                 @click="ui.closeBottomColor()"
               >
                 {{ isEn ? 'Done' : '完成' }}
               </button>
             </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    </LiquidGlassDialog>
 
     <template v-if="!useModalTrigger">
     <!-- Bottom Color Selector (6 Large Tactile WCA Pill Buttons with Swatch + Label) -->

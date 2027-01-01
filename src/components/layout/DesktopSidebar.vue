@@ -22,6 +22,7 @@ import { ALL_MODES, MODE_SHORT_LABELS } from '@/config/cubeModes'
 import GlassLens from '@/components/common/GlassLens.vue'
 import GlassSegmented, { type GlassSegmentedOption } from '@/components/common/GlassSegmented.vue'
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
+import LiquidGlassDialog from '@/components/common/LiquidGlassDialog.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { useI18n } from '@/i18n'
 import { useAiAssistantStore } from '@/stores/aiAssistantStore'
@@ -880,66 +881,68 @@ function toggleThemeMode(event?: MouseEvent) {
     </div>
 
     <!-- Module Modal -->
-    <Teleport to="body">
-      <Transition name="cb-modal">
-        <div v-if="showModuleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showModuleModal = false">
-          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
-            <h3 class="text-base font-semibold">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
-            <div class="mt-4 space-y-3">
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块名称</label>
-                <input v-model="modFormName" type="text" placeholder="例如：COLL / Winter Variation" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
-                <input v-model="modFormDesc" type="text" placeholder="简短说明" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块标识色</label>
-                <div class="flex gap-2">
-                  <button
-                    v-for="c in ['#2563EB', '#4F46E5', '#9333EA', '#0D9488', '#D97706', '#DC2626']"
-                    :key="c"
-                    type="button"
-                    class="h-6 w-6 rounded-full border-2"
-                    :style="{ backgroundColor: c, borderColor: modFormColor === c ? 'var(--text-primary)' : 'transparent' }"
-                    @click="modFormColor = c"
-                  />
-                </div>
-              </div>
-            </div>
-            <div class="mt-5 flex justify-end gap-2">
-              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showModuleModal = false">取消</button>
-              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitModule">保存</button>
+    <LiquidGlassDialog
+      :open="showModuleModal"
+      max-width-class="max-w-sm"
+      z-index-class="z-[125]"
+      @close="showModuleModal = false"
+    >
+      <div class="p-5">
+        <h3 class="text-base font-semibold" style="color: var(--text-primary)">{{ editingModule ? '编辑模块' : '新建模块' }}</h3>
+        <div class="mt-4 space-y-3">
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块名称</label>
+            <input v-model="modFormName" type="text" placeholder="例如：COLL / Winter Variation" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
+            <input v-model="modFormDesc" type="text" placeholder="简短说明" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">模块标识色</label>
+            <div class="flex gap-2">
+              <button
+                v-for="c in ['#2563EB', '#4F46E5', '#9333EA', '#0D9488', '#D97706', '#DC2626']"
+                :key="c"
+                type="button"
+                class="h-6 w-6 rounded-full border-2"
+                :style="{ backgroundColor: c, borderColor: modFormColor === c ? 'var(--text-primary)' : 'transparent' }"
+                @click="modFormColor = c"
+              />
             </div>
           </div>
         </div>
-      </Transition>
-    </Teleport>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="cb-btn-ghost h-9 rounded-full px-4 text-sm" @click="showModuleModal = false">取消</button>
+          <button type="button" class="cb-btn-primary h-9 rounded-full px-5 text-sm font-semibold" @click="submitModule">保存</button>
+        </div>
+      </div>
+    </LiquidGlassDialog>
 
     <!-- Set Modal -->
-    <Teleport to="body">
-      <Transition name="cb-modal">
-        <div v-if="showSetModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" @click.self="showSetModal = false">
-          <div class="cb-glass-modal w-full max-w-sm rounded-2xl p-5">
-            <h3 class="text-base font-semibold">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
-            <div class="mt-4 space-y-3">
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态集名称</label>
-                <input v-model="setFormName" type="text" placeholder="例如：高频必背 / 弱项巩固" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
-                <input v-model="setFormDesc" type="text" placeholder="可选" class="w-full rounded-lg border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
-              </div>
-            </div>
-            <div class="mt-5 flex justify-end gap-2">
-              <button type="button" class="cb-btn-ghost rounded-lg px-3.5 py-1.5 text-sm" @click="showSetModal = false">取消</button>
-              <button type="button" class="cb-btn-primary rounded-lg px-3.5 py-1.5 text-sm" @click="submitSet">保存</button>
-            </div>
+    <LiquidGlassDialog
+      :open="showSetModal"
+      max-width-class="max-w-sm"
+      z-index-class="z-[125]"
+      @close="showSetModal = false"
+    >
+      <div class="p-5">
+        <h3 class="text-base font-semibold" style="color: var(--text-primary)">{{ editingSet ? '编辑状态集' : '新建状态集' }}</h3>
+        <div class="mt-4 space-y-3">
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">状态集名称</label>
+            <input v-model="setFormName" type="text" placeholder="例如：高频必背 / 弱项巩固" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs" style="color: var(--text-secondary)">描述</label>
+            <input v-model="setFormDesc" type="text" placeholder="可选" class="w-full rounded-xl border px-3 py-2 text-sm outline-none" style="background: var(--bg-surface-muted); color: var(--text-primary)" />
           </div>
         </div>
-      </Transition>
-    </Teleport>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="cb-btn-ghost h-9 rounded-full px-4 text-sm" @click="showSetModal = false">取消</button>
+          <button type="button" class="cb-btn-primary h-9 rounded-full px-5 text-sm font-semibold" @click="submitSet">保存</button>
+        </div>
+      </div>
+    </LiquidGlassDialog>
   </aside>
 </template>
