@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ChevronDown, Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Type, Upload, Waves } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { AlertTriangle, Check, ChevronDown, Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, ShieldCheck, Sparkles, Trash2, Type, Upload, Waves, X } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
 import GravityFontSlider from '@/components/common/GravityFontSlider.vue'
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
 import LiquidHueSlider from '@/components/common/LiquidHueSlider.vue'
+import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import PixelThemeToggle from '@/components/common/PixelThemeToggle.vue'
 import { ALL_MODES, MODE_LABELS, MODE_SHORT_LABELS, getModeLetters } from '@/config/cubeModes'
 import { db } from '@/db'
-import { resetCubeModeData, restoreMissingPresets } from '@/db/seed'
+import { resetCubeModesData, restoreMissingPresets } from '@/db/seed'
 import { useI18n } from '@/i18n'
 import { useAiMascotStore } from '@/stores/aiMascotStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
@@ -81,6 +82,104 @@ const activeLetterMode = ref<CubeMode>(modeStore.currentMode)
 const letterMapExpanded = ref(false)
 const backups = ref<BackupRecord[]>([])
 const busy = ref(false)
+const isDark = computed(() => settings.themeMode === 'dark')
+
+// Secondary Reset Formula Library Modal state (defaults to current mode only, never defaults to reset-all)
+type ResetScope = 'specific' | 'all'
+const resetModalOpen = ref(false)
+const resetScope = ref<ResetScope>('specific')
+const selectedResetModes = ref<CubeMode[]>([modeStore.currentMode])
+const resetBusy = ref(false)
+
+const effectiveResetModes = computed<CubeMode[]>(() =>
+  resetScope.value === 'all'
+    ? [...ALL_MODES]
+    : ALL_MODES.filter((m) => selectedResetModes.value.includes(m))
+)
+
+const resetConfirmLabel = computed(() => {
+  if (resetBusy.value) return isEn.value ? 'Resetting...' : '正在重置...'
+  if (resetScope.value === 'all') {
+    return isEn.value ? 'Reset All (2×2 / 3×3 / 4×4)' : '确认重置全部（2×2 / 3×3 / 4×4）'
+  }
+  const targets = effectiveResetModes.value
+  if (targets.length === 0) {
+    return isEn.value ? 'Select at least 1 puzzle' : '请至少选择一个阶数'
+  }
+  if (targets.length === 1) {
+    return isEn.value
+      ? `Reset ${MODE_SHORT_LABELS[targets[0]]}`
+      : `确认重置（${MODE_LABELS[targets[0]]}）`
+  }
+  return isEn.value
+    ? `Reset ${targets.length} Selected Puzzles`
+    : `确认重置所选 ${targets.length} 个阶数`
+})
+
+function liquidModalShellStyle() {
+  return {
+    isolation: 'isolate' as const,
+    transform: 'translateZ(0)',
+    background: isDark.value ? '#12151f' : '#f4f7fc',
+    borderColor: isDark.value ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.72)'
+  }
+}
+
+function liquidVeilStyle() {
+  return {
+    background: isDark.value
+      ? 'linear-gradient(165deg, rgba(22, 26, 36, 0.58) 0%, rgba(14, 17, 25, 0.74) 100%)'
+      : 'linear-gradient(165deg, rgba(255, 255, 255, 0.68) 0%, rgba(242, 246, 252, 0.80) 100%)'
+  }
+}
+
+function liquidRimStyle() {
+  return {
+    boxShadow: isDark.value
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.06)'
+  }
+}
+
+function modalDividerStyle() {
+  return {
+    borderColor: isDark.value ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)'
+  }
+}
+
+function openResetModal() {
+  resetScope.value = 'specific'
+  selectedResetModes.value = [modeStore.currentMode]
+  resetModalOpen.value = true
+}
+
+function closeResetModal() {
+  if (resetBusy.value) return
+  resetModalOpen.value = false
+}
+
+function selectResetScope(scope: ResetScope) {
+  resetScope.value = scope
+  if (scope === 'specific' && selectedResetModes.value.length === 0) {
+    selectedResetModes.value = [modeStore.currentMode]
+  }
+}
+
+function toggleResetMode(mode: CubeMode) {
+  resetScope.value = 'specific'
+  const exists = selectedResetModes.value.includes(mode)
+  if (exists) {
+    selectedResetModes.value = selectedResetModes.value.filter((m) => m !== mode)
+  } else {
+    selectedResetModes.value = ALL_MODES.filter((m) => m === mode || selectedResetModes.value.includes(m))
+  }
+}
+
+function handleSettingsEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape' && resetModalOpen.value) {
+    closeResetModal()
+  }
+}
 
 const letters = computed(() => getModeLetters(activeLetterMode.value))
 
@@ -234,10 +333,15 @@ async function refreshBackups() {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleSettingsEsc)
   await settings.loadLetterImages()
   await refreshBackups()
   await nextTick()
   updateCylinderCards()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleSettingsEsc)
 })
 
 watch(activePane, () => {
@@ -343,21 +447,40 @@ async function handleRestoreMissingPresets() {
   }
 }
 
-async function handleResetCurrentMode() {
-  const mode = modeStore.currentMode
-  const ok = await ui.confirm({
-    title: `重置 ${MODE_LABELS[mode]} 数据`,
-    message: `将先自动保存一份本地快照，再清空 ${MODE_LABELS[mode]} 的全部数据并恢复初始状态，确定继续？`,
-    confirmText: '确认重置',
-    danger: true
-  })
-  if (!ok) return
-  await createLocalSnapshot(`重置 ${mode} 前自动快照`)
-  await resetCubeModeData(mode)
-  await library.loadMode(mode)
-  await settings.loadLetterImages()
-  await refreshBackups()
-  ui.notify(`${MODE_LABELS[mode]} 已恢复初始数据`, 'success')
+async function handleConfirmResetModes() {
+  const targets = effectiveResetModes.value
+  if (targets.length === 0 || resetBusy.value) return
+  resetBusy.value = true
+  try {
+    const isResetAll = resetScope.value === 'all' || targets.length === ALL_MODES.length
+    const snapshotLabel = isResetAll
+      ? '重置全部阶数前自动快照'
+      : `重置 ${targets.join(' / ')} 前自动快照`
+    await createLocalSnapshot(snapshotLabel)
+    await resetCubeModesData(targets)
+    await library.loadMode(modeStore.currentMode)
+    await settings.loadLetterImages()
+    await refreshBackups()
+    resetModalOpen.value = false
+    if (isResetAll) {
+      ui.notify(
+        isEn.value
+          ? 'All puzzles (2×2 / 3×3 / 4×4) have been reset to defaults.'
+          : '全部阶数（2×2 / 3×3 / 4×4）已恢复初始数据',
+        'success'
+      )
+    } else {
+      const joined = targets.map((m) => modeDisplayLabel(m)).join(isEn.value ? ', ' : '、')
+      ui.notify(
+        isEn.value ? `${joined} reset to initial defaults.` : `${joined} 已恢复初始数据`,
+        'success'
+      )
+    }
+  } catch (err) {
+    ui.notify(err instanceof Error ? err.message : '重置失败', 'error')
+  } finally {
+    resetBusy.value = false
+  }
 }
 
 async function handleUploadLetterIcon(letter: string, event: Event) {
@@ -876,8 +999,13 @@ async function handleResetLetterIcon(letter: string) {
           <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleRestoreMissingPresets">
             <RefreshCw class="h-3.5 w-3.5" />{{ t('settings.restorePresets') }}
           </button>
-          <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10" @click="handleResetCurrentMode">
-            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }} ({{ modeDisplayLabel(modeStore.currentMode) }})
+          <button
+            type="button"
+            data-testid="settings-reset-library-btn"
+            class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
+            @click="openResetModal"
+          >
+            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }}
           </button>
         </div>
 
@@ -1015,5 +1143,236 @@ async function handleResetLetterIcon(letter: string) {
       </section>
       </div>
     </div>
+
+    <!-- ==================== SECONDARY MODAL: RESET FORMULA LIBRARY ==================== -->
+    <Teleport to="body">
+      <Transition name="cb-about-modal">
+        <div
+          v-if="resetModalOpen"
+          data-testid="settings-reset-modal"
+          class="fixed inset-0 z-[130] flex items-center justify-center bg-black/52 px-3 py-5 sm:px-6"
+          style="
+            padding-top: max(1.25rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem));
+            padding-bottom: max(1.25rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.65rem));
+          "
+          @click.self="closeResetModal"
+        >
+          <div
+            data-water-glass-modal="true"
+            class="relative flex max-h-[84dvh] w-full max-w-md flex-col overflow-hidden rounded-[26px] border shadow-2xl"
+            :style="liquidModalShellStyle()"
+          >
+            <ModalWaterGlass :source-el="null" :is-dark="isDark" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[1]" :style="liquidVeilStyle()" />
+            <div aria-hidden="true" data-modal-bg-layer="true" class="pointer-events-none absolute inset-0 z-[2] rounded-[26px]" :style="liquidRimStyle()" />
+
+            <div class="relative z-10 flex min-h-0 flex-1 flex-col">
+              <!-- Modal Header -->
+              <div class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3.5" :style="modalDividerStyle()">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-500">
+                    <AlertTriangle class="h-4 w-4" />
+                  </span>
+                  <div class="min-w-0">
+                    <h3 class="truncate text-sm font-semibold" style="color: var(--text-primary)">
+                      {{ isEn ? 'Reset Formula Library' : '重置公式库数据' }}
+                    </h3>
+                    <p class="truncate text-[11px]" style="color: var(--text-muted)">
+                      {{ isEn ? 'Choose specific puzzles or reset all puzzles' : '选择仅重置特定阶数，或一次性重置全部阶数' }}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  :aria-label="isEn ? 'Close' : '关闭'"
+                  :disabled="resetBusy"
+                  class="cb-glass-action-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-full disabled:opacity-40"
+                  @click="closeResetModal"
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+
+              <!-- Modal Body -->
+              <div class="cb-scroll flex flex-col gap-3 overflow-y-auto p-4">
+                <!-- Option 1: Specific Puzzles (Default) -->
+                <div
+                  data-testid="reset-scope-specific"
+                  role="button"
+                  tabindex="0"
+                  class="cursor-pointer rounded-2xl border p-3.5 transition-all"
+                  :style="
+                    resetScope === 'specific'
+                      ? {
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--accent)'
+                        }
+                      : {
+                          background: isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(255, 255, 255, 0.52)',
+                          borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)'
+                        }
+                  "
+                  @click="selectResetScope('specific')"
+                  @keydown.enter.prevent="selectResetScope('specific')"
+                >
+                  <div class="flex items-start justify-between gap-2.5">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 text-[13px] font-semibold" style="color: var(--text-primary)">
+                        <span>{{ isEn ? 'Reset Specific Puzzle(s)' : '重置特定阶数' }}</span>
+                        <span
+                          class="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                          style="background: var(--accent-soft); color: var(--accent)"
+                        >
+                          {{ isEn ? 'Default' : '默认' }}
+                        </span>
+                      </div>
+                      <p class="mt-1 text-[11px] leading-relaxed" style="color: var(--text-muted)">
+                        {{
+                          isEn
+                            ? 'Pick one or more puzzle modes to restore to factory presets. Unchecked puzzles remain untouched.'
+                            : '自由勾选需要恢复初始数据的魔方阶数，未勾选的阶数与自定义内容将完整保留。'
+                        }}
+                      </p>
+                    </div>
+                    <span
+                      class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors"
+                      :style="
+                        resetScope === 'specific'
+                          ? { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }
+                          : { borderColor: isDark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.22)' }
+                      "
+                    >
+                      <Check v-if="resetScope === 'specific'" class="h-3 w-3" />
+                    </span>
+                  </div>
+
+                  <!-- Specific Cube Mode Check Pills -->
+                  <div class="mt-3 grid grid-cols-3 gap-2" @click.stop>
+                    <button
+                      v-for="m in ALL_MODES"
+                      :key="m"
+                      type="button"
+                      :data-testid="`reset-mode-${m}`"
+                      :aria-pressed="resetScope === 'specific' && selectedResetModes.includes(m)"
+                      class="relative flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2.5 text-center transition-all active:scale-[0.97]"
+                      :style="
+                        resetScope === 'specific' && selectedResetModes.includes(m)
+                          ? {
+                              background: isDark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(239, 68, 68, 0.10)',
+                              borderColor: 'rgba(239, 68, 68, 0.65)',
+                              color: isDark ? '#fca5a5' : '#dc2626'
+                            }
+                          : {
+                              background: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.72)',
+                              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.10)',
+                              color: 'var(--text-secondary)'
+                            }
+                      "
+                      @click="toggleResetMode(m)"
+                    >
+                      <span class="text-xs font-semibold">{{ modeDisplayLabel(m) }}</span>
+                      <span
+                        v-if="m === modeStore.currentMode"
+                        class="rounded-full px-1.5 py-0.2 text-[9.5px] font-medium"
+                        :style="{
+                          background: isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.07)',
+                          color: 'var(--text-muted)'
+                        }"
+                      >
+                        {{ isEn ? 'Current' : '当前' }}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Option 2: Reset All Puzzles -->
+                <button
+                  type="button"
+                  data-testid="reset-scope-all"
+                  class="flex w-full cursor-pointer items-start justify-between gap-2.5 rounded-2xl border p-3.5 text-left transition-all"
+                  :style="
+                    resetScope === 'all'
+                      ? {
+                          background: isDark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(239, 68, 68, 0.09)',
+                          borderColor: 'rgba(239, 68, 68, 0.68)'
+                        }
+                      : {
+                          background: isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(255, 255, 255, 0.52)',
+                          borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.09)'
+                        }
+                  "
+                  @click="selectResetScope('all')"
+                >
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 text-[13px] font-semibold" :class="resetScope === 'all' ? 'text-red-500' : ''" :style="resetScope === 'all' ? undefined : { color: 'var(--text-primary)' }">
+                      <span>{{ isEn ? 'Reset All Puzzles (2×2 / 3×3 / 4×4)' : '重置全部阶数（2×2 / 3×3 / 4×4）' }}</span>
+                    </div>
+                    <p class="mt-1 text-[11px] leading-relaxed" style="color: var(--text-muted)">
+                      {{
+                        isEn
+                          ? 'Clears custom modules, states, formulas, and custom notation icons across all 3 puzzle modes and restores all official presets.'
+                          : '清空二阶、三阶、四阶全部自定义公式、状态与自定义图示，并统一恢复为官方初始预设。'
+                      }}
+                    </p>
+                  </div>
+                  <span
+                    class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors"
+                    :style="
+                      resetScope === 'all'
+                        ? { background: '#ef4444', borderColor: '#ef4444', color: '#ffffff' }
+                        : { borderColor: isDark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.22)' }
+                    "
+                  >
+                    <Check v-if="resetScope === 'all'" class="h-3 w-3" />
+                  </span>
+                </button>
+
+                <!-- Safety Auto-Snapshot Notice -->
+                <div
+                  class="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-[11px] leading-relaxed"
+                  :style="{
+                    background: isDark ? 'rgba(16, 185, 129, 0.10)' : 'rgba(16, 185, 129, 0.08)',
+                    borderColor: isDark ? 'rgba(16, 185, 129, 0.25)' : 'rgba(16, 185, 129, 0.22)',
+                    color: isDark ? '#a7f3d0' : '#047857'
+                  }"
+                >
+                  <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {{
+                      isEn
+                        ? 'Auto-backup protection: a local snapshot will be saved automatically before resetting so you can restore anytime.'
+                        : '安全保护：执行重置前将自动保存一份本地快照，随时可从「本地快照历史」一键还原。'
+                    }}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Modal Footer -->
+              <div class="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3" :style="modalDividerStyle()">
+                <button
+                  type="button"
+                  data-testid="reset-modal-cancel-btn"
+                  :disabled="resetBusy"
+                  class="cb-btn-ghost cursor-pointer rounded-xl px-3.5 py-2 text-xs font-medium disabled:opacity-40"
+                  @click="closeResetModal"
+                >
+                  {{ t('common.cancel') }}
+                </button>
+                <button
+                  type="button"
+                  data-testid="reset-modal-confirm-btn"
+                  :disabled="resetBusy || effectiveResetModes.length === 0"
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-red-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+                  @click="handleConfirmResetModes"
+                >
+                  <RotateCcw class="h-3.5 w-3.5" :class="resetBusy ? 'animate-spin' : ''" />
+                  <span>{{ resetConfirmLabel }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

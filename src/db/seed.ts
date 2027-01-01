@@ -459,3 +459,11 @@ export async function resetCubeModeData(cubeMode: CubeMode): Promise<void> {
   )
   await initSeedData(cubeMode)
 }
+
+export async function resetCubeModesData(modes: readonly CubeMode[]): Promise<CubeMode[]> {
+  const uniqueModes = Array.from(new Set(modes))
+  for (const mode of uniqueModes) {
+    await resetCubeModeData(mode)
+  }
+  return uniqueModes
+}

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { db } from '@/db'
-import { initSeedData, restoreMissingPresets } from '@/db/seed'
+import { initSeedData, resetCubeModesData, restoreMissingPresets } from '@/db/seed'
 import { exportAllDataJson, importDataJsonWithSnapshot } from '@/utils/backupCodec'
 import { useLibraryStore } from '@/stores/libraryStore'
 
@@ -289,5 +289,31 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     const res = await importDataJsonWithSnapshot(JSON.stringify(badUriPayload))
     expect(res.importedStates).toBe(1)
     expect((await db.states.toArray())[0].image).toBe('')
+  })
+
+  it('resetCubeModesData resets only selected specific cube modes or all modes cleanly without cross-mode interference', async () => {
+    await initSeedData('2x2')
+    await initSeedData('3x3')
+    await initSeedData('4x4')
+
+    // Mutate one custom module in each mode
+    const ts = new Date().toISOString()
+    await db.modules.add({ name: 'Custom-2x2', desc: '', type: 'custom', sort: 99, cubeMode: '2x2', color: '#111', createTime: ts })
+    await db.modules.add({ name: 'Custom-3x3', desc: '', type: 'custom', sort: 99, cubeMode: '3x3', color: '#222', createTime: ts })
+    await db.modules.add({ name: 'Custom-4x4', desc: '', type: 'custom', sort: 99, cubeMode: '4x4', color: '#333', createTime: ts })
+
+    // Reset only 2x2 -> 2x2 custom module cleared, 3x3 & 4x4 untouched
+    await resetCubeModesData(['2x2'])
+    expect(await db.modules.where('name').equals('Custom-2x2').count()).toBe(0)
+    expect(await db.modules.where('name').equals('Custom-3x3').count()).toBe(1)
+    expect(await db.modules.where('name').equals('Custom-4x4').count()).toBe(1)
+
+    // Reset all modes -> all custom modules cleared and official preset counts intact
+    await resetCubeModesData(['2x2', '3x3', '4x4'])
+    expect(await db.modules.where('name').equals('Custom-3x3').count()).toBe(0)
+    expect(await db.modules.where('name').equals('Custom-4x4').count()).toBe(0)
+    expect(await db.states.where('cubeMode').equals('2x2').count()).toBe(24)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(302)
+    expect(await db.states.where('cubeMode').equals('4x4').count()).toBe(18)
   })
 })
