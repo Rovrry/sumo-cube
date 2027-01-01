@@ -650,8 +650,8 @@ function onSurfacePointerLeave() {
               <p class="mt-1 max-w-md text-xs leading-relaxed" style="color: var(--text-muted)">
                 {{
                   isEn
-                    ? 'Switch models & thinking depth above anytime. Ask to add new 2x2 / 3x3 / 4x4 algorithms or delete custom formulas you no longer need.'
-                    : '上方可随时切换模型与思考深度。支持直接让 AI 新增 2×2 / 3×3 / 4×4 任意公式，也可让 AI 删除不需要的公式、状态或自定义体系。'
+                    ? 'Switch models & thinking depth above anytime. Ask to add new 2x2 / 3x3 / 4x4 algorithms or delete any built-in or custom formulas you no longer need.'
+                    : '上方可随时切换模型与思考深度。支持直接让 AI 新增 2×2 / 3×3 / 4×4 任意公式，也可自由删除内置或自定义公式、状态与体系。'
                 }}
               </p>
 
@@ -827,7 +827,7 @@ function onSurfacePointerLeave() {
                         v-else-if="del.status === 'error'"
                         class="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-rose-600 dark:text-rose-400"
                       >
-                        {{ isEn ? 'Protected' : '受保护/失败' }}
+                        {{ isEn ? 'Failed' : '删除失败' }}
                       </span>
                     </div>
 

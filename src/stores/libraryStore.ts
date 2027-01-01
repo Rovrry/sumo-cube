@@ -163,7 +163,6 @@ export const useLibraryStore = defineStore('library', () => {
   async function deleteModuleCascade(moduleId: number) {
     const mod = modules.value.find((m) => m.id === moduleId)
     if (!mod) return
-    if (mod.type === 'builtIn') throw new Error('内置模块不可删除')
 
     await db.transaction(
       'rw',

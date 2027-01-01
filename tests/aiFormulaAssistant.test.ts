@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { db } from '@/db'
+import { restoreMissingPresets } from '@/db/seed'
 import {
   applySingleDeleteProposal,
   applySingleFormulaProposal,
@@ -63,7 +64,7 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     expect(parsed.proposals[1].status).toBe('error')
   })
 
-  it('autonomously adds, deduplicates, and deletes formulas/states/custom modules while protecting built-in modules', async () => {
+  it('autonomously adds, deduplicates, and deletes both custom and built-in formulas/states/modules without auto-resurrecting', async () => {
     const library = useLibraryStore()
     await library.loadMode('3x3')
 
@@ -153,7 +154,22 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     expect(delModRes.status).toBe('deleted')
     expect(library.modules.some((m) => m.name === 'AI 花式图案')).toBe(false)
 
-    // Protect built-in official module (OLL) from cascade deletion
+    // Delete built-in state (e.g. PLL-T) and built-in official module (OLL) freely
+    const parsedDelBuiltInState = parseAiAssistantReply(
+      [
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [{ cubeMode: '3x3', targetType: 'state', moduleName: 'PLL', code: 'PLL-T', stateName: 'T-Perm' }]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    const delBuiltInStateRes = await applySingleDeleteProposal(parsedDelBuiltInState.deleteProposals[0], library)
+    expect(delBuiltInStateRes.status).toBe('deleted')
+    expect(library.states.some((s) => s.code === 'PLL-T')).toBe(false)
+
     const parsedDelBuiltIn = parseAiAssistantReply(
       [
         '```sumo-delete',
@@ -165,10 +181,25 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
       ].join('\n'),
       '3x3'
     )
-    const protectedRes = await applySingleDeleteProposal(parsedDelBuiltIn.deleteProposals[0], library)
-    expect(protectedRes.status).toBe('error')
-    expect(protectedRes.statusMessage).toContain('内置')
-    expect(library.modules.some((m) => m.name === 'OLL')).toBe(true)
+    const delBuiltInModRes = await applySingleDeleteProposal(parsedDelBuiltIn.deleteProposals[0], library)
+    expect(delBuiltInModRes.status).toBe('deleted')
+    expect(delBuiltInModRes.statusMessage).toContain('内置')
+    expect(library.modules.some((m) => m.name === 'OLL')).toBe(false)
+
+    // Deleting ALL modules in 2x2 must NOT auto-resurrect them on loadMode(), while restoreMissingPresets can bring them back
+    await library.loadMode('2x2')
+    const all2x2Ids = library.modules.map((m) => m.id!).filter(Boolean)
+    expect(all2x2Ids.length).toBeGreaterThan(0)
+    for (const id of all2x2Ids) {
+      await library.deleteModuleCascade(id)
+    }
+    expect(library.modules).toHaveLength(0)
+    await library.loadMode('2x2')
+    expect(library.modules).toHaveLength(0)
+
+    await restoreMissingPresets('2x2')
+    await library.loadMode('2x2')
+    expect(library.modules.length).toBeGreaterThan(0)
   })
 
   it('supports switching channels, models, and thinking depth inside AI chat and executes AI add/delete replies', async () => {

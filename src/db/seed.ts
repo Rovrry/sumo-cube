@@ -154,11 +154,11 @@ export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
   const vKey = versionKeyForMode(cubeMode)
 
   const existingModules = await db.modules.where('cubeMode').equals(cubeMode).count()
+  const versionRow = await db.settings.get(vKey)
   if (existingModules > 0) {
     // Non-destructive upgrade: when a newer official preset version ships,
     // automatically migrate updated built-in LBL curriculum & stage-masked SVGs (preserving mastery & custom edits)
     // and append missing official modules/states.
-    const versionRow = await db.settings.get(vKey)
     if (versionRow?.value !== pack.version) {
       if (cubeMode === '3x3' && isPresetVersionOlder(versionRow?.value, '1.5.0')) {
         await migrateLblPresetsToV15()
@@ -168,6 +168,12 @@ export async function initSeedData(cubeMode: CubeMode = '3x3'): Promise<void> {
       }
       await restoreMissingPresets(cubeMode)
     }
+    return
+  }
+
+  // If this cubeMode was already seeded at the current version and now has 0 modules,
+  // the user intentionally deleted all modules (including built-ins) — do NOT resurrect them automatically.
+  if (versionRow?.value === pack.version) {
     return
   }
 
@@ -440,7 +446,7 @@ export async function restoreMissingPresets(
 export async function resetCubeModeData(cubeMode: CubeMode): Promise<void> {
   await db.transaction(
     'rw',
-    [db.modules, db.sets, db.states, db.stateSetRel, db.formulas, db.letterImages],
+    [db.modules, db.sets, db.states, db.stateSetRel, db.formulas, db.letterImages, db.settings],
     async () => {
       await db.modules.where('cubeMode').equals(cubeMode).delete()
       await db.sets.where('cubeMode').equals(cubeMode).delete()
@@ -448,6 +454,7 @@ export async function resetCubeModeData(cubeMode: CubeMode): Promise<void> {
       await db.stateSetRel.where('cubeMode').equals(cubeMode).delete()
       await db.formulas.where('cubeMode').equals(cubeMode).delete()
       await db.letterImages.where('mode').equals(cubeMode).delete()
+      await db.settings.delete(versionKeyForMode(cubeMode))
     }
   )
   await initSeedData(cubeMode)

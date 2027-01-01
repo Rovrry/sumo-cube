@@ -329,15 +329,18 @@ async function submitModule() {
 async function confirmDeleteModule(mod: ModuleRecord) {
   if (!mod.id) return
   const ok = await ui.confirm({
-    title: '删除自定义模块',
-    message: `删除模块“${mod.name}”将同时清除其下全部状态集、状态与公式且不可恢复，确定继续？`,
+    title: mod.type === 'builtIn' ? '删除内置公式体系' : '删除自定义模块',
+    message:
+      mod.type === 'builtIn'
+        ? `删除内置体系“${mod.name}”将清除其下全部状态与公式（后续仍可在「设置 → 恢复缺失的官方预设」中一键还原），确定继续？`
+        : `删除模块“${mod.name}”将同时清除其下全部状态集、状态与公式且不可恢复，确定继续？`,
     confirmText: '确认删除',
     danger: true
   })
   if (!ok) return
   try {
     await library.deleteModuleCascade(mod.id)
-    ui.notify('已删除模块', 'success')
+    ui.notify(`已删除体系「${mod.name}」`, 'success')
   } catch (err) {
     ui.notify(err instanceof Error ? err.message : '删除失败', 'error')
   }
@@ -658,6 +661,15 @@ function toggleThemeMode(event?: MouseEvent) {
                             >
                               <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
                             </button>
+                            <button
+                              type="button"
+                              data-glass-no-drag=""
+                              class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
+                              title="删除体系"
+                              @click.stop="confirmDeleteModule(mod)"
+                            >
+                              <Trash2 class="h-3 w-3" />
+                            </button>
                           </div>
                         </div>
                         <div class="relative z-20 mt-1 h-[3px] w-full overflow-hidden rounded-full" style="background: var(--border-subtle)">
@@ -723,11 +735,10 @@ function toggleThemeMode(event?: MouseEvent) {
                       <Edit3 class="h-3 w-3" style="color: var(--text-muted)" />
                     </button>
                     <button
-                      v-if="entry.module.type === 'custom'"
                       type="button"
                       data-glass-no-drag=""
                       class="hidden rounded p-0.5 text-red-500 hover:bg-red-500/10 group-hover:inline-flex"
-                      title="删除模块"
+                      title="删除体系"
                       @click.stop="confirmDeleteModule(entry.module)"
                     >
                       <Trash2 class="h-3 w-3" />

@@ -125,7 +125,7 @@ export function buildAiAssistantSystemPrompt(
       '  ]',
       '}',
       '```',
-      'targetType can be "formula" (delete one algorithm), "state" (delete a case and its algorithms), or "module" (delete a custom module; built-in modules cannot be deleted).',
+      'targetType can be "formula" (delete one algorithm), "state" (delete a case and its algorithms), or "module" (delete a module/system). Both built-in and custom formulas, cases, and modules can be deleted freely when requested by the user.',,
       'Notation rules for adding: strictly use space-separated WCA notation valid for the target cubeMode (2x2: U R F D L B x y z; 3x3: + M E S Rw/r etc.; 4x4: + 2R 2U etc. space-separated).',
       'Do NOT emit `sumo-formulas` or `sumo-delete` when the user is only chatting without asking to modify the library.'
     ].join('\n')
@@ -155,8 +155,8 @@ export function buildAiAssistantSystemPrompt(
     '  ]',
     '}',
     '```',
-    '【重要能力 2：删除公式库中的公式 / 状态 / 自定义体系】',
-    '当用户明确要求删除、移除、清理某条公式、某个状态或某个自定义公式体系时，请在回复末尾附带唯一一个语言标记为 `sumo-delete` 的 JSON 代码块：',
+    '【重要能力 2：自由删除公式库中的公式 / 状态 / 体系（含内置与自定义）】',
+    '当用户明确要求删除、移除、清理某条公式、某个状态或某个公式体系（无论是内置官方体系还是自定义体系）时，请在回复末尾附带唯一一个语言标记为 `sumo-delete` 的 JSON 代码块：',
     '```sumo-delete',
     '{',
     '  "autoDelete": true,',
@@ -164,16 +164,16 @@ export function buildAiAssistantSystemPrompt(
     '    {',
     '      "cubeMode": "3x3",',
     '      "targetType": "state",',
-    '      "moduleName": "AI 花式图案",',
-    '      "code": "PAT-CUBE",',
-    '      "stateName": "六面回字",',
+    '      "moduleName": "OLL",',
+    '      "code": "OLL-21",',
+    '      "stateName": "OLL 21",',
     '      "formula": "",',
-    '      "reason": "按用户要求删除该自定义状态"',
+    '      "reason": "按用户要求删除该公式状态"',
     '    }',
     '  ]',
     '}',
     '```',
-    '其中 `targetType` 可选：`"formula"`（仅删除指定公式）、`"state"`（删除该状态及其公式）、`"module"`（删除自定义公式体系；内置官方体系受保护不可删除）。',
+    '其中 `targetType` 可选：`"formula"`（仅删除指定公式）、`"state"`（删除该状态及其公式）、`"module"`（删除整个公式体系，支持删除内置与自定义体系）。',
     '添加公式时的符号规范（每步用空格分隔，确保可通过校验与 3D 演示）：',
     '- 2x2：仅使用 U R F D L B（含 \'、2）及整体转动 x y z；',
     '- 3x3：使用 U R F D L B、中层 M E S、双层 Rw Lw Uw Dw Fw Bw（或 r l u d f b）、x y z；',
@@ -497,9 +497,12 @@ function normalizeAlgForCompare(raw: string): string {
   return raw.replace(/[()]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
+function normalizeMatchKey(raw: string): string {
+  return raw.toLowerCase().replace(/[\s\-_·()（）]+/g, '')
+}
+
 /**
- * Deletes a requested formula, state, or custom module from the Dexie-backed formula library.
- * Built-in official modules are strictly protected from cascade deletion.
+ * Deletes a requested formula, state, or module (both built-in and custom) from the Dexie-backed formula library.
  */
 export async function applySingleDeleteProposal(
   proposal: AiDeleteProposal,
@@ -511,7 +514,7 @@ export async function applySingleDeleteProposal(
       await library.loadMode(proposal.cubeMode)
     }
 
-    // 1. Delete custom module
+    // 1. Delete module (both built-in and custom)
     if (proposal.targetType === 'module') {
       const targetName = proposal.moduleName || proposal.stateName || proposal.code || ''
       const mod = findMatchingModule(library.modules, targetName)
@@ -522,18 +525,11 @@ export async function applySingleDeleteProposal(
           statusMessage: `未在 ${proposal.cubeMode} 中找到公式体系「${targetName}」`
         }
       }
-      if (mod.type === 'builtIn') {
-        return {
-          ...proposal,
-          status: 'error',
-          statusMessage: `「${mod.name}」为内置官方体系，受保护不可整块删除（可单独删除其中某条自定义公式）`
-        }
-      }
       await library.deleteModuleCascade(mod.id)
       return {
         ...proposal,
         status: 'deleted',
-        statusMessage: `已从 ${proposal.cubeMode} 删除自定义体系「${mod.name}」`
+        statusMessage: `已从 ${proposal.cubeMode} 删除${mod.type === 'builtIn' ? '内置' : '自定义'}体系「${mod.name}」`
       }
     }
 
@@ -550,15 +546,17 @@ export async function applySingleDeleteProposal(
       }
     }
 
-    const normCode = (proposal.code || '').trim().toLowerCase()
-    const normName = (proposal.stateName || '').trim().toLowerCase()
+    const normCode = normalizeMatchKey(proposal.code || '')
+    const normName = normalizeMatchKey(proposal.stateName || '')
     const matchedState = candidateStates.find((s) => {
-      const sc = s.code.trim().toLowerCase()
-      const sn = s.name.trim().toLowerCase()
+      const sc = normalizeMatchKey(s.code)
+      const sn = normalizeMatchKey(s.name)
       if (normCode && sc === normCode) return true
       if (normName && sn === normName) return true
+      if (normCode && sn === normCode) return true
+      if (normName && sc === normName) return true
       if (normName && (sn.includes(normName) || normName.includes(sn))) return true
-      if (normCode && sc.includes(normCode)) return true
+      if (normCode && (sc.includes(normCode) || sn.includes(normCode))) return true
       return false
     })
 
