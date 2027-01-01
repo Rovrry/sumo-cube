@@ -23,6 +23,7 @@ import {
 } from '@/stores/aiAssistantStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
+import { cleanReasoningText, renderAiMarkdownToHtml } from '@/utils/aiMarkdown'
 import { resetLocalAiGatewayForTests, saveLocalAiConfig } from '@/utils/mobileAiGateway'
 import { platformBridge } from '@/utils/platformBridge'
 
@@ -751,5 +752,28 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
 
     llmSpy.mockRestore()
     wrapper.unmount()
+  })
+
+  it('renders AI Markdown replies cleanly with zero raw asterisks and escapes XSS payloads safely', () => {
+    const html = renderAiMarkdownToHtml(
+      [
+        '### 能力说明',
+        '- 我**不能查看摄像头、魔方传感器**',
+        '* 支持 `R U R\' U\'` 演示',
+        '- 未闭合流式**加粗不会露出星号',
+        '<script>alert(1)</script>'
+      ].join('\n')
+    )
+    expect(html).toContain('<strong class="ai-md-strong">不能查看摄像头、魔方传感器</strong>')
+    expect(html).toContain('<code class="ai-md-code">R U R&#39; U&#39;</code>')
+    expect(html).toContain('<ul class="ai-md-ul">')
+    expect(html).not.toContain('*')
+    expect(html).not.toContain('###')
+    expect(html).not.toContain('<script>')
+    expect(html).toContain('&lt;script&gt;')
+
+    // Digit multiplication stays intact while stray asterisks are removed
+    expect(renderAiMarkdownToHtml('支持 3*3 和 **加粗**')).toContain('3*3')
+    expect(cleanReasoningText('### 思考\n* 检查 **F2L** 停顿')).toBe('思考\n• 检查 F2L 停顿')
   })
 })

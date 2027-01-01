@@ -40,6 +40,7 @@ import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { useUiStore } from '@/stores/uiStore'
+import { cleanReasoningText, renderAiMarkdownToHtml } from '@/utils/aiMarkdown'
 import type { AiThinkingDepth } from '@/types/domain'
 
 const router = useRouter()
@@ -113,11 +114,38 @@ const STAR_DUST: ReadonlyArray<{ x: number; y: number; s: number; d: number; o: 
 
 // Live ticking clock for active run elapsed & per-step durations
 const liveNow = ref<number>(performance.now())
+const visualKeyboardInsetPx = ref<number>(0)
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let placeholderTimer: ReturnType<typeof setInterval> | null = null
 
 const isDark = computed(() => settings.themeMode === 'dark')
 const telemetry = computed(() => assistant.contextTelemetry)
+
+const isTouchDevice = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(pointer: coarse)').matches
+
+const keyboardOpen = computed(
+  () => visualKeyboardInsetPx.value > 80 || (isTouchDevice() && inputFocused.value)
+)
+
+const showSuggestionPills = computed(
+  () =>
+    !assistant.busy &&
+    activeDrawer.value === 'none' &&
+    !keyboardOpen.value &&
+    assistant.messages.length === 0 &&
+    assistant.activeRun === null
+)
+
+function updateVisualViewportInset() {
+  if (typeof window === 'undefined' || !window.visualViewport) return
+  const vv = window.visualViewport
+  // Fallback keyboard inset when visualViewport shrinks relative to layout viewport (e.g. mobile browsers)
+  const occluded = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
+  visualKeyboardInsetPx.value = occluded > 60 ? occluded : 0
+}
 
 const hasExpandedTray = computed(
   () =>
@@ -326,12 +354,15 @@ watch(
       }
       void nextTick(() => {
         autoGrowTextarea()
-        if (import.meta.env.MODE !== 'test') {
+        updateVisualViewportInset()
+        // Desktop auto-focuses input immediately; touch phones wait for user tap so soft keyboard never pops up unprompted
+        if (import.meta.env.MODE !== 'test' && !isTouchDevice()) {
           textareaRef.value?.focus()
         }
       })
     } else {
       activeDrawer.value = 'none'
+      visualKeyboardInsetPx.value = 0
       stopTimers()
     }
   }
@@ -350,6 +381,9 @@ watch(draftInput, () => {
 
 onMounted(() => {
   window.addEventListener('keydown', handleEscKeydown)
+  window.visualViewport?.addEventListener('resize', updateVisualViewportInset)
+  window.visualViewport?.addEventListener('scroll', updateVisualViewportInset)
+  updateVisualViewportInset()
   if (assistant.modalOpen) {
     startTimers()
     if (!smartStore.aiConfigLoaded) {
@@ -360,6 +394,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleEscKeydown)
+  window.visualViewport?.removeEventListener('resize', updateVisualViewportInset)
+  window.visualViewport?.removeEventListener('scroll', updateVisualViewportInset)
   stopTimers()
 })
 
@@ -519,12 +555,15 @@ async function goToAiSettings() {
         role="dialog"
         aria-modal="true"
         :aria-label="isEn ? 'SuMo AI Assistant' : '素魔 AI 对话助手'"
-        class="ai-spotlight-backdrop fixed inset-0 z-[135] flex flex-col items-center justify-center px-3 py-4 sm:px-6"
+        class="ai-spotlight-backdrop fixed inset-0 z-[135] flex flex-col items-center justify-center overflow-hidden px-3 sm:px-6"
         :class="isDark ? 'is-dark' : 'is-light'"
-        style="
-          padding-top: max(1rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.5rem));
-          padding-bottom: max(1rem, calc(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem));
-        "
+        :style="{
+          paddingTop: 'max(1rem, calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 0.65rem))',
+          paddingBottom:
+            visualKeyboardInsetPx > 0
+              ? `calc(${visualKeyboardInsetPx}px + 0.65rem)`
+              : 'max(0.85rem, calc(max(var(--cb-safe-bottom, env(safe-area-inset-bottom, 0px)), var(--cb-ime-bottom, 0px)) + 0.65rem))'
+        }"
         @click.self="assistant.closeModal()"
       >
         <!-- Ambient Starfield Micro-Dust -->
@@ -544,8 +583,8 @@ async function goToAiSettings() {
           />
         </div>
 
-        <!-- Centered Spotlight Stage -->
-        <div class="relative z-10 flex w-full max-w-[660px] flex-col items-center">
+        <!-- Centered Spotlight Stage (strictly bounded inside safe-top .. keyboard-top!) -->
+        <div class="relative z-10 flex max-h-full min-h-0 w-full max-w-[660px] flex-col items-center sm:max-h-[84dvh]">
           <!-- Celestial Top Aurora Halo (intensifies when engaged / running) -->
           <div
             aria-hidden="true"
@@ -556,18 +595,18 @@ async function goToAiSettings() {
           <!-- Floating Luminous Command Capsule -->
           <div
             data-testid="ai-command-capsule"
-            class="ai-command-capsule relative flex w-full flex-col overflow-hidden"
+            class="ai-command-capsule relative flex max-h-full min-h-0 w-full flex-col overflow-hidden"
             :class="[isDark ? 'is-dark' : 'is-light', { 'is-engaged': isEngaged, 'is-expanded': hasExpandedTray }]"
           >
             <!-- Top Specular Rim Glow -->
             <div aria-hidden="true" class="ai-capsule-top-rim pointer-events-none" />
 
             <!-- ==================== UPWARD-EXPANDING UPPER TRAY ==================== -->
-            <div class="ai-tray-grid" :class="{ 'is-open': hasExpandedTray }">
-              <div class="min-h-0 overflow-hidden">
+            <div class="ai-tray-grid min-h-0" :class="{ 'is-open flex-1': hasExpandedTray }">
+              <div class="flex min-h-0 flex-col overflow-hidden">
                 <div
                   v-if="hasExpandedTray"
-                  class="flex max-h-[62dvh] flex-col border-b"
+                  class="flex min-h-0 flex-1 flex-col border-b"
                   :style="{ borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)' }"
                 >
                   <!-- Task / Tray Top Header Bar (matches video's title + live elapsed seconds) -->
@@ -1380,11 +1419,18 @@ async function goToAiSettings() {
                               {{ isEn ? 'Thinking process' : '查看思考过程' }}
                             </summary>
                             <div class="mt-1.5 whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
-                              {{ msg.reasoning }}
+                              {{ cleanReasoningText(msg.reasoning) }}
                             </div>
                           </details>
 
-                          <div class="whitespace-pre-wrap break-words">{{ msg.content }}</div>
+                          <!-- eslint-disable-next-line vue/no-v-html -->
+                          <div
+                            v-if="msg.role === 'assistant'"
+                            data-testid="ai-msg-rendered"
+                            class="ai-md-body break-words"
+                            v-html="renderAiMarkdownToHtml(msg.content)"
+                          />
+                          <div v-else class="whitespace-pre-wrap break-words">{{ msg.content }}</div>
 
                           <!-- Add Formula Action Cards -->
                           <div v-if="msg.proposals && msg.proposals.length > 0" class="mt-3 space-y-2">
@@ -1662,11 +1708,14 @@ async function goToAiSettings() {
                           color: 'var(--text-muted)'
                         }"
                       >
-                        {{ assistant.streamingReasoning }}
+                        {{ cleanReasoningText(assistant.streamingReasoning) }}
                       </div>
-                      <div v-if="assistant.streamingText" class="whitespace-pre-wrap break-words">
-                        {{ assistant.streamingText }}
-                      </div>
+                      <!-- eslint-disable-next-line vue/no-v-html -->
+                      <div
+                        v-if="assistant.streamingText"
+                        class="ai-md-body break-words"
+                        v-html="renderAiMarkdownToHtml(assistant.streamingText)"
+                      />
                     </div>
 
                     <!-- Error Banner -->
@@ -1683,7 +1732,7 @@ async function goToAiSettings() {
             </div>
 
             <!-- ==================== COMPOSER DOCK (ALWAYS ANCHORED AT BOTTOM) ==================== -->
-            <div class="relative z-10 flex flex-col gap-2.5 px-4 pb-3.5 pt-3.5">
+            <div class="relative z-10 flex shrink-0 flex-col gap-2.5 px-4 pb-3.5 pt-3.5">
               <!-- Editorial Input Area with Crossfading Italic Placeholder -->
               <div class="relative min-h-[34px]">
                 <Transition name="ai-ph-fade" mode="out-in">
@@ -1833,8 +1882,8 @@ async function goToAiSettings() {
           <!-- ==================== FLOATING SUGGESTION PILLS BELOW CAPSULE ==================== -->
           <Transition name="ai-pills-fade">
             <div
-              v-if="!assistant.busy && activeDrawer === 'none'"
-              class="mt-3.5 flex flex-wrap items-center justify-center gap-2 px-2"
+              v-if="showSuggestionPills"
+              class="mt-3.5 flex shrink-0 flex-wrap items-center justify-center gap-2 px-2"
             >
               <button
                 v-for="(item, idx) in starterPrompts"
@@ -2043,7 +2092,7 @@ async function goToAiSettings() {
 }
 
 .ai-tray-grid.is-open {
-  grid-template-rows: 1fr;
+  grid-template-rows: minmax(0, 1fr);
   opacity: 1;
 }
 
@@ -2259,5 +2308,81 @@ async function goToAiSettings() {
 .ai-pills-fade-leave-to {
   opacity: 0;
   transform: translateY(-6px);
+}
+
+/* Clean Formatted AI Markdown Output (Zero raw * / ** / ### noise) */
+.ai-md-body :deep(.ai-md-p) {
+  margin: 0;
+  line-height: 1.62;
+}
+.ai-md-body :deep(.ai-md-p + .ai-md-p),
+.ai-md-body :deep(.ai-md-p + .ai-md-ul),
+.ai-md-body :deep(.ai-md-p + .ai-md-ol),
+.ai-md-body :deep(.ai-md-ul + .ai-md-p),
+.ai-md-body :deep(.ai-md-ol + .ai-md-p),
+.ai-md-body :deep(.ai-md-heading + .ai-md-p),
+.ai-md-body :deep(.ai-md-heading + .ai-md-ul),
+.ai-md-body :deep(.ai-md-heading + .ai-md-ol) {
+  margin-top: 0.45rem;
+}
+.ai-md-body :deep(.ai-md-heading) {
+  margin-top: 0.55rem;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.ai-md-body :deep(.ai-md-heading:first-child) {
+  margin-top: 0;
+}
+.ai-md-body :deep(.ai-md-strong) {
+  font-weight: 700;
+}
+.ai-md-body :deep(.ai-md-ul),
+.ai-md-body :deep(.ai-md-ol) {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.ai-md-body :deep(.ai-md-ul) {
+  list-style: disc;
+}
+.ai-md-body :deep(.ai-md-ol) {
+  list-style: decimal;
+}
+.ai-md-body :deep(.ai-md-ul li),
+.ai-md-body :deep(.ai-md-ol li) {
+  line-height: 1.58;
+}
+.ai-md-body :deep(.ai-md-code) {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  background: rgba(148, 163, 184, 0.16);
+}
+.ai-md-body :deep(.ai-md-pre) {
+  margin: 0.45rem 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+.ai-md-body :deep(.ai-md-quote) {
+  margin: 0.35rem 0;
+  padding-left: 0.65rem;
+  border-left: 2px solid var(--accent);
+  opacity: 0.85;
+}
+.ai-md-body :deep(.ai-md-hr) {
+  margin: 0.5rem 0;
+  border: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
 }
 </style>

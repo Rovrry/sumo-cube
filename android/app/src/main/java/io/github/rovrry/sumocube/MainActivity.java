@@ -18,6 +18,7 @@ import com.getcapacitor.WebViewListener;
 public class MainActivity extends BridgeActivity {
     private int lastSafeTopDp = 0;
     private int lastSafeBottomDp = 0;
+    private int lastImeBottomDp = 0;
 
     private void pushSafeAreaInsetsToWebView() {
         if (getBridge() == null) return;
@@ -25,7 +26,8 @@ public class MainActivity extends BridgeActivity {
         if (webView == null) return;
         final String js =
             "document.documentElement.style.setProperty('--cb-safe-top','" + lastSafeTopDp + "px');" +
-            "document.documentElement.style.setProperty('--cb-safe-bottom','" + lastSafeBottomDp + "px');";
+            "document.documentElement.style.setProperty('--cb-safe-bottom','" + lastSafeBottomDp + "px');" +
+            "document.documentElement.style.setProperty('--cb-ime-bottom','" + lastImeBottomDp + "px');";
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
@@ -83,17 +85,26 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        // Let WebView bleed edge-to-edge behind top status bar & bottom gesture bar; expose exact CSS safe insets
+        // Let WebView bleed edge-to-edge behind top status bar & bottom gesture bar; expose exact CSS safe & IME insets
         View content = findViewById(android.R.id.content);
         if (content != null) {
             ViewCompat.setOnApplyWindowInsetsListener(content, (view, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                 );
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
                 float density = getResources().getDisplayMetrics().density;
                 if (density <= 0f) density = 1f;
                 lastSafeTopDp = Math.round(bars.top / density);
                 lastSafeBottomDp = Math.round(bars.bottom / density);
+                // Prevent double-counting if an OEM WebView already shrinks `view` height under adjustResize
+                View decor = getWindow() != null ? getWindow().getDecorView() : null;
+                int alreadyShrunkPx = 0;
+                if (decor != null && decor.getHeight() > 0 && view.getHeight() > 0) {
+                    alreadyShrunkPx = Math.max(0, decor.getHeight() - view.getHeight());
+                }
+                int remainingImePx = Math.max(0, ime.bottom - alreadyShrunkPx);
+                lastImeBottomDp = Math.round(remainingImePx / density);
                 view.setPadding(bars.left, 0, bars.right, 0);
                 pushSafeAreaInsetsToWebView();
                 return windowInsets;
