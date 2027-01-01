@@ -36,14 +36,6 @@ export interface AiAssistantMessage {
   latencyMs?: number
 }
 
-const AUTO_MANAGE_KEY = 'sumo-ai-assistant-autoadd'
-
-function readAutoManagePref(): boolean {
-  if (typeof localStorage === 'undefined') return true
-  const raw = localStorage.getItem(AUTO_MANAGE_KEY)
-  return raw === null ? true : raw !== 'false'
-}
-
 function nowStamp(): string {
   const d = new Date()
   const p = (n: number) => String(n).padStart(2, '0')
@@ -57,7 +49,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const streamingText = ref('')
   const streamingReasoning = ref('')
   const error = ref('')
-  const autoAddFormulas = ref<boolean>(readAutoManagePref())
+  const autoAddFormulas = ref<boolean>(true)
 
   // Live gateway model picker cache for in-chat channel/model switching
   const fetchedModelsByChannel = ref<Record<string, AiFetchedModelItem[]>>({})
@@ -107,9 +99,6 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   function setAutoAddFormulas(enabled: boolean) {
     autoAddFormulas.value = enabled
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AUTO_MANAGE_KEY, enabled ? 'true' : 'false')
-    }
   }
 
   function clearHistory() {

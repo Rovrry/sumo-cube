@@ -311,7 +311,7 @@ function onSurfacePointerLeave() {
 
           <!-- Modal Header -->
           <div
-            class="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3"
+            class="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
             style="border-color: var(--border-subtle)"
           >
             <div class="flex min-w-0 items-center gap-2.5">
@@ -336,40 +336,6 @@ function onSurfacePointerLeave() {
             </div>
 
             <div class="flex shrink-0 items-center gap-1.5">
-              <!-- Auto-Manage Formulas Toggle (Add + Delete) -->
-              <button
-                type="button"
-                data-testid="ai-assistant-autoadd-toggle"
-                class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors"
-                :style="
-                  assistant.autoAddFormulas
-                    ? {
-                        borderColor: 'var(--accent)',
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent)'
-                      }
-                    : {
-                        borderColor: 'var(--border-subtle)',
-                        background: 'var(--bg-surface-muted)',
-                        color: 'var(--text-muted)'
-                      }
-                "
-                @click="assistant.setAutoAddFormulas(!assistant.autoAddFormulas)"
-              >
-                <Plus class="h-3 w-3" />
-                <span>
-                  {{
-                    isEn
-                      ? assistant.autoAddFormulas
-                        ? 'Auto Edit Library: ON'
-                        : 'Auto Edit Library: OFF'
-                      : assistant.autoAddFormulas
-                        ? '自由增删公式：开'
-                        : '自由增删公式：关'
-                  }}
-                </span>
-              </button>
-
               <button
                 v-if="assistant.hasHistory"
                 type="button"
