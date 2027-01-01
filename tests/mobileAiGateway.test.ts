@@ -239,12 +239,12 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     wrapper.unmount()
   })
 
-  it('uses gateway-advertised thinking levels when present and falls back to all 6 defaults when absent', async () => {
+  it('uses gateway-advertised thinking levels (including Max) when present and falls back to all 7 defaults when absent', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           data: [
-            { id: 'o4-mini', reasoning_efforts: ['low', 'medium', 'high'] },
+            { id: 'o4-mini', reasoning_efforts: ['low', 'medium', 'high', 'max'] },
             { id: 'deepseek-chat' }
           ]
         }),
@@ -260,23 +260,24 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     expect(fetched.ok).toBe(true)
     const o4 = fetched.models.find((m) => m.id === 'o4-mini')
     const ds = fetched.models.find((m) => m.id === 'deepseek-chat')
-    expect(o4?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high'])
+    expect(o4?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high', 'max'])
     expect(ds?.thinkingLevels).toBeUndefined()
 
     setActivePinia(createPinia())
     const wrapper = mount(AiModelConfigCard, { attachTo: document.body })
     await flushPromises()
 
-    // Before fetching gateway levels: all 6 default tiers are visible
-    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(6)
+    // Before fetching gateway levels: all 7 default tiers (Off..Max) are visible
+    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(7)
+    expect(wrapper.find('[data-testid="ai-thinking-max"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ai-thinking-gateway-badge"]').exists()).toBe(false)
 
-    // Mock gateway returning model with explicit thinking levels
+    // Mock gateway returning model with explicit thinking levels including max
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           data: [
-            { id: 'deepseek-chat', supported_reasoning_efforts: ['low', 'high'] },
+            { id: 'deepseek-chat', supported_reasoning_efforts: ['low', 'high', 'max'] },
             { id: 'plain-model' }
           ]
         }),
@@ -297,14 +298,15 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     await wrapper.find('[data-testid="ai-fetch-models-btn"]').trigger('click')
     await flushPromises()
 
-    // Matched model 'deepseek-chat' advertised ['low', 'high'] -> shows Off + Low + High (3 tiers) with gateway badge
+    // Matched model 'deepseek-chat' advertised ['low', 'high', 'max'] -> shows Off + Low + High + Max (4 tiers) with gateway badge
     expect(wrapper.find('[data-testid="ai-thinking-gateway-badge"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(3)
+    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(4)
     expect(wrapper.find('[data-testid="ai-thinking-low"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ai-thinking-high"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ai-thinking-max"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ai-thinking-xhigh"]').exists()).toBe(false)
 
-    // Picking 'plain-model' (no gateway thinking metadata) restores all 6 default tiers
+    // Picking 'plain-model' (no gateway thinking metadata) restores all 7 default tiers
     const plainOption = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>('[data-testid="ai-fetched-models-select"] button')
     ).find((b) => b.textContent?.includes('plain-model'))
@@ -312,7 +314,7 @@ describe('Multi-channel & multi-key AI gateway (Android/Web + UI)', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="ai-thinking-gateway-badge"]').exists()).toBe(false)
-    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(6)
+    expect(wrapper.findAll('[data-testid^="ai-thinking-"][role="radio"]').length).toBe(7)
     wrapper.unmount()
   })
 })

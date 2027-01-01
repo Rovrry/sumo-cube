@@ -53,7 +53,7 @@ interface StoredAiConfigFile {
   channels?: StoredAiChannelEntry[]
 }
 
-const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
+const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 const DEFAULT_STORED: StoredAiConfigFile = {
   enabled: false,
@@ -105,7 +105,17 @@ function normalizeDepthList(list: unknown): AiThinkingDepth[] | undefined {
 
 function extractEntryThinkingLevels(entry: Record<string, unknown>): AiThinkingDepth[] | undefined {
   const containers: Array<Record<string, unknown>> = [entry]
-  for (const nestedKey of ['capabilities', 'reasoning', 'thinking', 'metadata', 'config', 'limits']) {
+  for (const nestedKey of [
+    'capabilities',
+    'reasoning',
+    'thinking',
+    'metadata',
+    'config',
+    'limits',
+    'architecture',
+    'extra',
+    'parameters'
+  ]) {
     const nested = entry[nestedKey]
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
       containers.push(nested as Record<string, unknown>)
@@ -120,25 +130,33 @@ function extractEntryThinkingLevels(entry: Record<string, unknown>): AiThinkingD
     'supported_thinking_levels',
     'thinking_efforts',
     'thinking_modes',
+    'effort_levels',
     'efforts',
     'levels',
     'supported_levels',
     'supported_efforts'
   ]
   const found = new Set<AiThinkingDepth>()
+  const addToken = (raw: unknown) => {
+    if (typeof raw !== 'string') return
+    const t = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+    if (t === 'off' || t === 'none' || t === 'disabled' || t === 'false' || t === '0') found.add('off')
+    else if (t === 'minimal' || t === 'min' || t === 'lowest') found.add('minimal')
+    else if (t === 'low') found.add('low')
+    else if (t === 'medium' || t === 'med' || t === 'mid' || t === 'standard' || t === 'normal') found.add('medium')
+    else if (t === 'high') found.add('high')
+    else if (t === 'xhigh' || t === 'extra_high' || t === 'very_high') found.add('xhigh')
+    else if (t === 'max' || t === 'maximum' || t === 'ultra' || t === 'unlimited') found.add('max')
+  }
   for (const box of containers) {
     for (const key of candidateKeys) {
       const val = box[key]
-      if (!Array.isArray(val)) continue
-      for (const raw of val) {
-        if (typeof raw !== 'string') continue
-        const t = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
-        if (t === 'off' || t === 'none' || t === 'disabled' || t === 'false' || t === '0') found.add('off')
-        else if (t === 'minimal' || t === 'min' || t === 'lowest') found.add('minimal')
-        else if (t === 'low') found.add('low')
-        else if (t === 'medium' || t === 'med' || t === 'mid' || t === 'standard' || t === 'normal') found.add('medium')
-        else if (t === 'high') found.add('high')
-        else if (t === 'xhigh' || t === 'extra_high' || t === 'very_high' || t === 'max' || t === 'maximum' || t === 'ultra') found.add('xhigh')
+      if (Array.isArray(val)) {
+        for (const raw of val) addToken(raw)
+      } else if (typeof val === 'string' && /[,/|]/.test(val)) {
+        for (const part of val.split(/[,/|]+/)) addToken(part)
+      } else if (val && typeof val === 'object') {
+        for (const k of Object.keys(val as Record<string, unknown>)) addToken(k)
       }
     }
   }
@@ -760,7 +778,8 @@ export function buildThinkingRequestBody(params: {
         low: 1024,
         medium: 4096,
         high: 8192,
-        xhigh: 16384
+        xhigh: 16384,
+        max: 32768
       }
       const budget = budgetMap[depth]
       const body: Record<string, unknown> = {
@@ -790,7 +809,8 @@ export function buildThinkingRequestBody(params: {
     low: Math.max(1600, params.maxTokens),
     medium: Math.max(2600, params.maxTokens),
     high: Math.max(3800, params.maxTokens),
-    xhigh: Math.max(5200, params.maxTokens)
+    xhigh: Math.max(5200, params.maxTokens),
+    max: Math.max(8192, params.maxTokens)
   }
 
   const baseBody: Record<string, unknown> = {
@@ -975,7 +995,8 @@ async function callLlmRaw(params: {
     low: 48000,
     medium: 65000,
     high: 95000,
-    xhigh: 130000
+    xhigh: 130000,
+    max: 160000
   }
   const timeoutMs = params.timeoutMs ?? timeoutByDepth[params.thinkingDepth]
   const reqId = params.requestId || `ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

@@ -38,10 +38,11 @@ export const AI_THINKING_DEPTH_OPTIONS: ReadonlyArray<{
   { id: 'low', label: 'Low', labelEn: 'Low', desc: '轻度推理，兼顾速度与条理', descEn: 'Light reasoning, balanced speed & clarity' },
   { id: 'medium', label: 'Medium', labelEn: 'Medium', desc: '标准深度推理，适合常规复盘诊断', descEn: 'Standard reasoning for regular solve analysis' },
   { id: 'high', label: 'High', labelEn: 'High', desc: '深度慢思考，细致拆解替代解法', descEn: 'Deep thinking for complex alg alternatives' },
-  { id: 'xhigh', label: 'XHigh', labelEn: 'XHigh', desc: '极限深度推理，全面剖析复杂复原链路', descEn: 'Maximum-depth exhaustive reasoning (slowest)' }
+  { id: 'xhigh', label: 'XHigh', labelEn: 'XHigh', desc: '超高深度推理，全面剖析复杂复原链路', descEn: 'Extra-high exhaustive reasoning' },
+  { id: 'max', label: 'Max', labelEn: 'Max', desc: '极限满血思考，释放模型最高推理深度', descEn: 'Maximum unbounded reasoning effort' }
 ]
 
-const CANONICAL_DEPTH_ORDER: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
+const CANONICAL_DEPTH_ORDER: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 function mapRawThinkingToken(raw: unknown): AiThinkingDepth | null {
   if (typeof raw !== 'string') return null
@@ -52,19 +53,28 @@ function mapRawThinkingToken(raw: unknown): AiThinkingDepth | null {
   if (token === 'low') return 'low'
   if (token === 'medium' || token === 'med' || token === 'mid' || token === 'standard' || token === 'normal') return 'medium'
   if (token === 'high') return 'high'
-  if (token === 'xhigh' || token === 'extra_high' || token === 'very_high' || token === 'max' || token === 'maximum' || token === 'ultra') {
-    return 'xhigh'
-  }
+  if (token === 'xhigh' || token === 'extra_high' || token === 'very_high') return 'xhigh'
+  if (token === 'max' || token === 'maximum' || token === 'ultra' || token === 'unlimited') return 'max'
   return null
 }
 
 /**
  * Extracts normalized thinking/reasoning depth levels from a gateway `/models` entry if provided.
- * Returns `undefined` when the gateway does not advertise explicit depth levels (caller keeps default 6 tiers).
+ * Returns `undefined` when the gateway does not advertise explicit depth levels (caller keeps all 7 default tiers up to Max).
  */
 export function extractGatewayThinkingLevels(entry: Record<string, unknown>): AiThinkingDepth[] | undefined {
   const containers: Array<Record<string, unknown>> = [entry]
-  for (const nestedKey of ['capabilities', 'reasoning', 'thinking', 'metadata', 'config', 'limits']) {
+  for (const nestedKey of [
+    'capabilities',
+    'reasoning',
+    'thinking',
+    'metadata',
+    'config',
+    'limits',
+    'architecture',
+    'extra',
+    'parameters'
+  ]) {
     const nested = entry[nestedKey]
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
       containers.push(nested as Record<string, unknown>)
@@ -80,6 +90,7 @@ export function extractGatewayThinkingLevels(entry: Record<string, unknown>): Ai
     'supported_thinking_levels',
     'thinking_efforts',
     'thinking_modes',
+    'effort_levels',
     'efforts',
     'levels',
     'supported_levels',
@@ -87,14 +98,28 @@ export function extractGatewayThinkingLevels(entry: Record<string, unknown>): Ai
   ]
 
   const found = new Set<AiThinkingDepth>()
-  for (const box of containers) {
-    for (const key of candidateKeys) {
-      const val = box[key]
-      if (!Array.isArray(val)) continue
+  const collectValue = (val: unknown) => {
+    if (Array.isArray(val)) {
       for (const item of val) {
         const mapped = mapRawThinkingToken(item)
         if (mapped) found.add(mapped)
       }
+    } else if (typeof val === 'string' && /[,/|]/.test(val)) {
+      for (const part of val.split(/[,/|]+/)) {
+        const mapped = mapRawThinkingToken(part)
+        if (mapped) found.add(mapped)
+      }
+    } else if (val && typeof val === 'object') {
+      for (const objKey of Object.keys(val as Record<string, unknown>)) {
+        const mapped = mapRawThinkingToken(objKey)
+        if (mapped) found.add(mapped)
+      }
+    }
+  }
+
+  for (const box of containers) {
+    for (const key of candidateKeys) {
+      if (key in box) collectValue(box[key])
     }
   }
 
@@ -106,7 +131,7 @@ export function extractGatewayThinkingLevels(entry: Record<string, unknown>): Ai
 
 /**
  * Resolves the UI thinking depth options: uses gateway-provided levels when present,
- * otherwise preserves all 6 built-in default English tiers.
+ * otherwise preserves all 7 built-in default English tiers (Off through Max).
  */
 export function resolveThinkingDepthOptions(gatewayLevels?: AiThinkingDepth[]) {
   if (!Array.isArray(gatewayLevels) || gatewayLevels.length === 0) {

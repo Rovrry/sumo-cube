@@ -191,7 +191,8 @@ const thinkingGridClass = computed(() => {
   if (n === 3) return 'grid-cols-3'
   if (n === 4) return 'grid-cols-2 sm:grid-cols-4'
   if (n === 5) return 'grid-cols-3 sm:grid-cols-5'
-  return 'grid-cols-3 sm:grid-cols-6'
+  if (n === 6) return 'grid-cols-3 sm:grid-cols-6'
+  return 'grid-cols-4 sm:grid-cols-7'
 })
 
 function syncThinkingLevelsForModel(modelId: string, models: AiFetchedModelItem[]) {

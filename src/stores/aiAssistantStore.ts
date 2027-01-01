@@ -55,10 +55,16 @@ export interface AiChatSession {
   totalCompletionTokens: number
   avgTokPerSec: number
   lastSystemTokens: number
+  compressionCount?: number
+  compressedSummary?: string
+  compressedUpToIndex?: number
 }
 
+export const DEFAULT_CONTEXT_WINDOW_TOKENS = 512_000
 const SESSIONS_STORAGE_KEY = 'sumo-ai-assistant-sessions-v1'
 const MAX_SAVED_SESSIONS = 30
+const KEEP_RECENT_VERBATIM_MESSAGES = 4
+const MAX_COMPRESSED_SUMMARY_CHARS = 3200
 
 function nowStamp(): string {
   const d = new Date()
@@ -84,12 +90,8 @@ export function estimateTextTokens(text: string): number {
   return Math.max(1, Math.round(cjk / 1.45 + other / 3.8))
 }
 
-export function inferModelContextWindow(model: string): number {
-  const m = (model || '').toLowerCase()
-  if (/gemini-2|gemini-1\.5|gemini-2\.5|gemini-3/.test(m)) return 1_000_000
-  if (/claude-3|claude-4|sonnet|opus|haiku|o3|o4|gpt-5/.test(m)) return 200_000
-  if (/deepseek|gpt-4o|gpt-4\.1|qwen|glm-4|moonshot|kimi/.test(m)) return 128_000
-  return 64_000
+export function inferModelContextWindow(_model?: string): number {
+  return DEFAULT_CONTEXT_WINDOW_TOKENS
 }
 
 function readStoredSessions(): AiChatSession[] {
@@ -132,7 +134,10 @@ function createEmptySession(model = '', depth: AiThinkingDepth = 'off'): AiChatS
     totalCachedTokens: 0,
     totalCompletionTokens: 0,
     avgTokPerSec: 0,
-    lastSystemTokens: 0
+    lastSystemTokens: 0,
+    compressionCount: 0,
+    compressedSummary: '',
+    compressedUpToIndex: 0
   }
 }
 
@@ -149,6 +154,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const error = ref('')
   const autoAddFormulas = ref<boolean>(true)
   const lastSystemPromptTokens = ref<number>(sessions.value[0]?.lastSystemTokens ?? 0)
+  const compressionCount = ref<number>(sessions.value[0]?.compressionCount ?? 0)
+  const compressedSummary = ref<string>(sessions.value[0]?.compressedSummary ?? '')
+  const compressedUpToIndex = ref<number>(sessions.value[0]?.compressedUpToIndex ?? 0)
 
   // Live gateway model picker cache for in-chat channel/model switching
   const fetchedModelsByChannel = ref<Record<string, AiFetchedModelItem[]>>({})
@@ -192,7 +200,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     return opts.some((o) => o.id === cur) ? cur : opts[0]?.id ?? 'off'
   })
 
-  // Context window & Prompt Cache telemetry (drives the live context/cache panel)
+  // Context window & Prompt Cache telemetry (default 512k context, auto-compresses when exceeded)
   const contextTelemetry = computed(() => {
     const smartStore = useSmartCubeStore()
     const modelName = smartStore.aiConfig.model || activeSession.value?.model || ''
@@ -201,10 +209,13 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const lastAssistant = assistantMsgs[assistantMsgs.length - 1]
 
     const systemTokens = lastSystemPromptTokens.value || (messages.value.length > 0 ? 520 : 0)
+    const summaryTokens = compressedSummary.value ? estimateTextTokens(compressedSummary.value) : 0
+    const activeMsgs = messages.value.slice(Math.max(0, compressedUpToIndex.value))
+
     let userMsgTokens = 0
     let assistantReplyTokens = 0
     let reasoningTokens = 0
-    for (const m of messages.value) {
+    for (const m of activeMsgs) {
       if (m.role === 'user') {
         userMsgTokens += estimateTextTokens(m.content)
       } else {
@@ -213,15 +224,17 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       }
     }
 
+    const activeWindowEstimate = systemTokens + summaryTokens + userMsgTokens + assistantReplyTokens
     const lastUsage = lastAssistant?.usage
-    const usedTokens = lastUsage
-      ? Math.min(limitTokens, Math.max(lastUsage.totalTokens, systemTokens + userMsgTokens + assistantReplyTokens))
-      : Math.min(limitTokens, systemTokens + userMsgTokens + assistantReplyTokens)
+    const usedTokens =
+      lastUsage && compressedUpToIndex.value === 0
+        ? Math.min(limitTokens, Math.max(lastUsage.totalTokens, activeWindowEstimate))
+        : Math.min(limitTokens, activeWindowEstimate)
     const remainingTokens = Math.max(0, limitTokens - usedTokens)
     const usedPercent = limitTokens > 0 ? Math.min(100, (usedTokens / limitTokens) * 100) : 0
 
     // Prompt cache reuse vs fresh input on latest step
-    const lastPromptTokens = lastUsage?.promptTokens ?? (systemTokens + userMsgTokens)
+    const lastPromptTokens = lastUsage?.promptTokens ?? (systemTokens + summaryTokens + userMsgTokens)
     const lastCachedTokens = lastUsage?.cachedTokens ?? 0
     const lastFreshInputTokens = Math.max(0, lastPromptTokens - lastCachedTokens)
     const lastCacheHitRate = lastPromptTokens > 0 ? (lastCachedTokens / lastPromptTokens) * 100 : 0
@@ -256,6 +269,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       usedPercent,
       systemTokens,
       systemPercent: pct(systemTokens),
+      compressedSummaryTokens: summaryTokens,
+      compressedSummaryPercent: pct(summaryTokens),
       messagesTokens: userMsgTokens + assistantReplyTokens,
       messagesPercent: pct(userMsgTokens + assistantReplyTokens),
       reasoningTokens,
@@ -271,9 +286,81 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       sessionCachedTokens,
       sessionCacheHitRate,
       avgTokPerSec,
-      turnCount: assistantMsgs.length
+      turnCount: assistantMsgs.length,
+      compressionCount: compressionCount.value
     }
   })
+
+  function buildDigestFromMessages(slice: AiAssistantMessage[]): string {
+    const lines: string[] = []
+    for (const m of slice) {
+      const roleTag = m.role === 'user' ? '用户' : 'AI'
+      const body = m.content.replace(/\s+/g, ' ').trim()
+      const clipped = body.length > 120 ? `${body.slice(0, 120)}…` : body
+      const actionTags: string[] = []
+      if (m.proposals?.length) {
+        const added = m.proposals.filter((p) => p.status === 'added').map((p) => `${p.cubeMode}:${p.stateName}`)
+        if (added.length) actionTags.push(`[新增:${added.join(',')}]`)
+      }
+      if (m.deleteProposals?.length) {
+        const deleted = m.deleteProposals
+          .filter((d) => d.status === 'deleted')
+          .map((d) => `${d.cubeMode}:${d.stateName || d.moduleName || d.targetType}`)
+        if (deleted.length) actionTags.push(`[删除:${deleted.join(',')}]`)
+      }
+      lines.push(`- ${roleTag}: ${clipped}${actionTags.length ? ` ${actionTags.join(' ')}` : ''}`)
+    }
+    return lines.join('\n')
+  }
+
+  function compressContextIfNeeded(systemTokens = 0, force = false): boolean {
+    const startIdx = Math.max(0, compressedUpToIndex.value)
+    const activeMsgs = messages.value.slice(startIdx)
+    const summaryTokens = compressedSummary.value ? estimateTextTokens(compressedSummary.value) : 0
+    const activeTokens = activeMsgs.reduce((acc, m) => acc + estimateTextTokens(m.content), 0)
+    const totalActiveTokens = systemTokens + summaryTokens + activeTokens
+
+    if (!force && totalActiveTokens <= DEFAULT_CONTEXT_WINDOW_TOKENS) {
+      return false
+    }
+
+    // Keep latest verbatim messages intact while folding older turns into a compact rolling summary
+    let keepCount = Math.min(KEEP_RECENT_VERBATIM_MESSAGES, Math.max(1, activeMsgs.length - 1))
+    if (!force) {
+      while (keepCount > 1) {
+        const tailTokens = activeMsgs
+          .slice(activeMsgs.length - keepCount)
+          .reduce((acc, m) => acc + estimateTextTokens(m.content), 0)
+        if (systemTokens + summaryTokens + tailTokens <= DEFAULT_CONTEXT_WINDOW_TOKENS) break
+        keepCount--
+      }
+    }
+    const cutCount = activeMsgs.length - keepCount
+    if (cutCount <= 0) {
+      if (!force) return false
+      // If forced on a tiny session, still compact everything before the very last message if any
+      if (activeMsgs.length < 2) return false
+    }
+
+    const effectiveCut = Math.max(1, cutCount)
+    const toFold = activeMsgs.slice(0, effectiveCut)
+    const digest = buildDigestFromMessages(toFold)
+    const combined = compressedSummary.value
+      ? `${compressedSummary.value}\n${digest}`
+      : digest
+    compressedSummary.value =
+      combined.length > MAX_COMPRESSED_SUMMARY_CHARS
+        ? `…${combined.slice(combined.length - MAX_COMPRESSED_SUMMARY_CHARS)}`
+        : combined
+    compressedUpToIndex.value = startIdx + effectiveCut
+    compressionCount.value += 1
+    syncActiveSessionToStorage()
+    return true
+  }
+
+  function compressContextNow(): boolean {
+    return compressContextIfNeeded(lastSystemPromptTokens.value, true)
+  }
 
   function syncActiveSessionToStorage() {
     const smartStore = useSmartCubeStore()
@@ -320,7 +407,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         totalCachedTokens,
         totalCompletionTokens,
         avgTokPerSec: speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0,
-        lastSystemTokens: lastSystemPromptTokens.value
+        lastSystemTokens: lastSystemPromptTokens.value,
+        compressionCount: compressionCount.value,
+        compressedSummary: compressedSummary.value,
+        compressedUpToIndex: compressedUpToIndex.value
       }
       const next = [updated, ...sessions.value.filter((_, idx) => idx !== existingIdx)].slice(0, MAX_SAVED_SESSIONS)
       sessions.value = next
@@ -336,7 +426,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         totalCachedTokens,
         totalCompletionTokens,
         avgTokPerSec: speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0,
-        lastSystemTokens: lastSystemPromptTokens.value
+        lastSystemTokens: lastSystemPromptTokens.value,
+        compressionCount: compressionCount.value,
+        compressedSummary: compressedSummary.value,
+        compressedUpToIndex: compressedUpToIndex.value
       }
       activeSessionId.value = created.id
       const next = [created, ...sessions.value].slice(0, MAX_SAVED_SESSIONS)
@@ -354,6 +447,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     activeSessionId.value = fresh.id
     messages.value = []
     lastSystemPromptTokens.value = 0
+    compressionCount.value = 0
+    compressedSummary.value = ''
+    compressedUpToIndex.value = 0
     error.value = ''
   }
 
@@ -366,6 +462,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     activeSessionId.value = target.id
     messages.value = [...target.messages]
     lastSystemPromptTokens.value = target.lastSystemTokens || 0
+    compressionCount.value = target.compressionCount || 0
+    compressedSummary.value = target.compressedSummary || ''
+    compressedUpToIndex.value = target.compressedUpToIndex || 0
     error.value = ''
   }
 
@@ -378,10 +477,16 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         activeSessionId.value = next[0].id
         messages.value = [...next[0].messages]
         lastSystemPromptTokens.value = next[0].lastSystemTokens || 0
+        compressionCount.value = next[0].compressionCount || 0
+        compressedSummary.value = next[0].compressedSummary || ''
+        compressedUpToIndex.value = next[0].compressedUpToIndex || 0
       } else {
         activeSessionId.value = ''
         messages.value = []
         lastSystemPromptTokens.value = 0
+        compressionCount.value = 0
+        compressedSummary.value = ''
+        compressedUpToIndex.value = 0
       }
     }
   }
@@ -394,6 +499,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     activeSessionId.value = ''
     messages.value = []
     lastSystemPromptTokens.value = 0
+    compressionCount.value = 0
+    compressedSummary.value = ''
+    compressedUpToIndex.value = 0
     error.value = ''
     persistSessions([])
   }
@@ -648,20 +756,28 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     messages.value = [...messages.value, userMsg]
     syncActiveSessionToStorage()
 
-    const historyTurns: AiChatTurn[] = messages.value.slice(-10).map((m) => ({
-      role: m.role,
-      content: m.content
-    }))
-
     const allModesSummary = await buildAllModesContextSummary()
-    const systemPrompt = buildAiAssistantSystemPrompt(
+    const baseSystemPrompt = buildAiAssistantSystemPrompt(
       settings.locale,
       modeStore.currentMode,
       library.modules,
       allModesSummary
     )
-    const sysTokens = estimateTextTokens(systemPrompt)
+    const sysTokens = estimateTextTokens(baseSystemPrompt)
     lastSystemPromptTokens.value = sysTokens
+
+    // Auto-compress older turns cleanly whenever total context exceeds the 512k default window
+    compressContextIfNeeded(sysTokens, false)
+
+    const systemPrompt = compressedSummary.value
+      ? `${baseSystemPrompt}\n\n[已压缩历史对话摘要]\n${compressedSummary.value}`
+      : baseSystemPrompt
+
+    const activeSlice = messages.value.slice(Math.max(0, compressedUpToIndex.value))
+    const historyTurns: AiChatTurn[] = activeSlice.map((m) => ({
+      role: m.role,
+      content: m.content
+    }))
 
     const depth = effectiveThinkingDepth.value
     const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -800,6 +916,8 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     isGatewayProvidedDepth,
     effectiveThinkingDepth,
     contextTelemetry,
+    compressionCount,
+    compressedSummary,
     hasHistory,
     openModal,
     closeModal,
@@ -812,6 +930,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     selectSession,
     deleteSession,
     clearAllSessions,
+    compressContextNow,
     clearHistory,
     cancelActiveRequest,
     addProposalToLibrary,

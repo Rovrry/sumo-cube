@@ -57,6 +57,7 @@ function depthLabel(depth?: string): string {
   if (depth === 'medium') return 'Medium'
   if (depth === 'high') return 'High'
   if (depth === 'xhigh') return 'XHigh'
+  if (depth === 'max') return 'Max'
   return depth || ''
 }
 

@@ -5,6 +5,7 @@ import {
   analyzeMoveMistakesAndRotations,
   analyzeSolveL1L3Local,
   buildL1L3SystemPrompt,
+  extractGatewayThinkingLevels,
   extractStreamingCoachingPreview,
   formatAnalysisReportToMarkdown,
   mergeExternalLlmIntoReport
@@ -121,9 +122,29 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     expect(md).toContain('替代优化解法')
   })
 
-  it('maps 6 English thinking depths cleanly across OpenAI, Anthropic, and Ollama protocols and strips inline <think> tags', () => {
-    expect(AI_THINKING_DEPTH_OPTIONS.map((o) => o.id)).toEqual(['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
-    expect(AI_THINKING_DEPTH_OPTIONS.map((o) => o.label)).toEqual(['Off', 'Minimal', 'Low', 'Medium', 'High', 'XHigh'])
+  it('maps 7 English thinking depths (including Max) cleanly across OpenAI, Anthropic, and Ollama protocols and extracts gateway Max levels accurately', () => {
+    expect(AI_THINKING_DEPTH_OPTIONS.map((o) => o.id)).toEqual(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+    expect(AI_THINKING_DEPTH_OPTIONS.map((o) => o.label)).toEqual(['Off', 'Minimal', 'Low', 'Medium', 'High', 'XHigh', 'Max'])
+
+    // Gateway extraction preserves Max separately from XHigh across arrays, comma strings, and object maps
+    expect(
+      extractGatewayThinkingLevels({
+        id: 'deepseek-reasoner',
+        capabilities: { reasoning_efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }
+      })
+    ).toEqual(['off', 'low', 'medium', 'high', 'xhigh', 'max'])
+    expect(
+      extractGatewayThinkingLevels({
+        id: 'deepseek-r2',
+        thinking: { levels: 'minimal, high, maximum' }
+      })
+    ).toEqual(['off', 'minimal', 'high', 'max'])
+    expect(
+      extractGatewayThinkingLevels({
+        id: 'custom-reasoner',
+        parameters: { effort_levels: { low: 1024, high: 8192, max: 32768 } }
+      })
+    ).toEqual(['off', 'low', 'high', 'max'])
 
     const oaiMinimal = buildThinkingRequestBody({
       protocol: 'openai-compat',
@@ -159,6 +180,18 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     expect(oaiXHigh.reasoning_effort).toBe('xhigh')
     expect(oaiXHigh.max_tokens).toBe(5200)
 
+    const oaiMax = buildThinkingRequestBody({
+      protocol: 'openai-compat',
+      model: 'deepseek-reasoner',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'max',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(oaiMax.reasoning_effort).toBe('max')
+    expect(oaiMax.max_tokens).toBe(8192)
+
     const claudeMed = buildThinkingRequestBody({
       protocol: 'anthropic',
       model: 'claude-sonnet-4-20250514',
@@ -181,6 +214,17 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
       includeThinkingParams: true
     })
     expect(claudeXHigh.thinking).toEqual({ type: 'enabled', budget_tokens: 16384 })
+
+    const claudeMax = buildThinkingRequestBody({
+      protocol: 'anthropic',
+      model: 'claude-sonnet-4-20250514',
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      thinkingDepth: 'max',
+      maxTokens: 1600,
+      includeThinkingParams: true
+    })
+    expect(claudeMax.thinking).toEqual({ type: 'enabled', budget_tokens: 32768 })
 
     const ollamaLow = buildThinkingRequestBody({
       protocol: 'ollama',

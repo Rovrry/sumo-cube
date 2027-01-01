@@ -20,7 +20,7 @@ import type {
 } from '@/types/domain'
 
 const STORAGE_KEY = 'sumo-ai-gateway-v2'
-const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']
+const VALID_DEPTHS: readonly AiThinkingDepth[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 interface LocalStoredKey {
   id: string
@@ -785,7 +785,8 @@ function buildThinkingBody(params: {
         low: 1024,
         medium: 4096,
         high: 8192,
-        xhigh: 16384
+        xhigh: 16384,
+        max: 32768
       }
       const budget = budgetMap[depth]
       const body: Record<string, unknown> = {
@@ -815,7 +816,8 @@ function buildThinkingBody(params: {
     low: Math.max(1600, params.maxTokens),
     medium: Math.max(2600, params.maxTokens),
     high: Math.max(3800, params.maxTokens),
-    xhigh: Math.max(5200, params.maxTokens)
+    xhigh: Math.max(5200, params.maxTokens),
+    max: Math.max(8192, params.maxTokens)
   }
   const body: Record<string, unknown> = {
     model: params.model,
@@ -1082,7 +1084,8 @@ async function callMobileLlmRaw(params: {
     low: 48000,
     medium: 65000,
     high: 95000,
-    xhigh: 130000
+    xhigh: 130000,
+    max: 160000
   }
   const timeoutMs = params.timeoutMs ?? timeoutByDepth[params.thinkingDepth]
 

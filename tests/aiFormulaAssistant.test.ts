@@ -8,7 +8,11 @@ import {
   applySingleFormulaProposal,
   parseAiAssistantReply
 } from '@/core/aiFormulaAssistant'
-import { useAiAssistantStore } from '@/stores/aiAssistantStore'
+import {
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  inferModelContextWindow,
+  useAiAssistantStore
+} from '@/stores/aiAssistantStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { resetLocalAiGatewayForTests, saveLocalAiConfig } from '@/utils/mobileAiGateway'
@@ -464,6 +468,72 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
 
     assistant.deleteSession(firstSessionId)
     expect(assistant.sessions).toHaveLength(1)
+
+    llmSpy.mockRestore()
+  })
+
+  it('defaults context window to 512k tokens and auto-compresses older messages when exceeding 512k', async () => {
+    expect(DEFAULT_CONTEXT_WINDOW_TOKENS).toBe(512_000)
+    expect(inferModelContextWindow('deepseek-chat')).toBe(512_000)
+    expect(inferModelContextWindow('deepseek-reasoner')).toBe(512_000)
+    expect(inferModelContextWindow('')).toBe(512_000)
+
+    const library = useLibraryStore()
+    await library.loadMode('3x3')
+
+    saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-reasoner',
+      thinkingDepth: 'max',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      apiKey: 'sk-compress-test-key'
+    })
+
+    const bridge = platformBridge as Required<typeof platformBridge>
+    const llmSpy = vi.spyOn(bridge, 'runAiCompletion').mockResolvedValue({
+      ok: true,
+      model: 'deepseek-reasoner',
+      protocol: 'openai-compat',
+      thinkingDepth: 'max',
+      latencyMs: 320,
+      content: '压缩测试回复完成'
+    })
+
+    const assistant = useAiAssistantStore()
+    expect(assistant.contextTelemetry.limitTokens).toBe(512_000)
+    expect(assistant.compressionCount).toBe(0)
+
+    // Seed 6 large historical messages totaling > 512k estimated tokens (~110k tokens each)
+    const bigBlock = '魔'.repeat(160_000)
+    for (let i = 0; i < 6; i++) {
+      assistant.messages.push({
+        id: `seed-${i}`,
+        role: i % 2 === 0 ? 'user' : 'assistant',
+        content: `第${i + 1}轮超大记录：${bigBlock}`,
+        createdAt: '00:01'
+      })
+    }
+
+    const reply = await assistant.sendMessage('请继续分析当前公式')
+    expect(reply).not.toBeNull()
+    expect(assistant.compressionCount).toBeGreaterThanOrEqual(1)
+    expect(assistant.compressedSummary).toContain('第1轮超大记录')
+    expect(assistant.contextTelemetry.compressedSummaryTokens).toBeGreaterThan(0)
+    expect(assistant.contextTelemetry.usedTokens).toBeLessThanOrEqual(512_000)
+
+    // Verify system prompt sent to model includes compressed history digest
+    const sentSystemPrompt = llmSpy.mock.calls[0]?.[0] ?? ''
+    expect(sentSystemPrompt).toContain('[已压缩历史对话摘要]')
+
+    // Verify manual compression works cleanly as well
+    const beforeManual = assistant.compressionCount
+    const compacted = assistant.compressContextNow()
+    expect(compacted).toBe(true)
+    expect(assistant.compressionCount).toBe(beforeManual + 1)
 
     llmSpy.mockRestore()
   })

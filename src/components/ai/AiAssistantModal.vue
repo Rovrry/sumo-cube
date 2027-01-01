@@ -79,7 +79,8 @@ const thinkingGridClass = computed(() => {
   if (n === 3) return 'grid-cols-3'
   if (n === 4) return 'grid-cols-4'
   if (n === 5) return 'grid-cols-5'
-  return 'grid-cols-3 sm:grid-cols-6'
+  if (n === 6) return 'grid-cols-3 sm:grid-cols-6'
+  return 'grid-cols-4 sm:grid-cols-7'
 })
 
 const filteredGatewayModels = computed(() => {
@@ -762,22 +763,35 @@ function onSurfacePointerLeave() {
               class="cb-scroll max-h-[54dvh] space-y-3 overflow-y-auto rounded-2xl border p-3.5 text-xs"
               style="background: var(--bg-canvas); border-color: var(--border-subtle)"
             >
-              <!-- Section 1: Context Window Usage & Multi-Segment Progress Bar -->
+              <!-- Section 1: Context Window Usage (Default 512k, Auto-Compresses When Exceeded) -->
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-medium" style="color: var(--text-muted)">
-                    {{ isEn ? 'Context Window' : '上下文窗口' }}
+                    {{ isEn ? 'Context Window (512k Auto-Compact)' : '上下文窗口（默认 512k · 超限自动压缩）' }}
                   </span>
-                  <span
-                    class="rounded-full border px-2 py-0.5 font-mono text-[10px]"
-                    style="border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-muted)"
-                  >
-                    {{
-                      isEn
-                        ? `${telemetry.turnCount} turns${telemetry.lastEstimated ? ' · est' : ''}`
-                        : `已对话 ${telemetry.turnCount} 轮${telemetry.lastEstimated ? ' · 估算' : ''}`
-                    }}
-                  </span>
+                  <div class="flex items-center gap-1.5">
+                    <span
+                      data-testid="ai-context-compression-badge"
+                      class="rounded-full border px-2 py-0.5 font-mono text-[10px]"
+                      style="border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-muted)"
+                    >
+                      {{
+                        isEn
+                          ? `Compressed ${telemetry.compressionCount}×`
+                          : `已压缩 ${telemetry.compressionCount} 次`
+                      }}
+                    </span>
+                    <button
+                      v-if="assistant.messages.length >= 4"
+                      type="button"
+                      data-testid="ai-context-compress-btn"
+                      class="cursor-pointer rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors hover:border-[var(--accent)]"
+                      style="border-color: var(--border-subtle); background: var(--bg-surface); color: var(--accent)"
+                      @click="assistant.compressContextNow()"
+                    >
+                      {{ isEn ? 'Compact' : '压缩' }}
+                    </button>
+                  </div>
                 </div>
 
                 <div class="flex items-baseline justify-between gap-2">
@@ -830,6 +844,20 @@ function onSurfacePointerLeave() {
                     <div class="flex items-center gap-3 font-mono tabular-nums">
                       <span style="color: var(--text-muted)">{{ formatTokens(telemetry.systemTokens) }}</span>
                       <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.systemPercent) }}</span>
+                    </div>
+                  </div>
+
+                  <div
+                    v-if="telemetry.compressedSummaryTokens > 0"
+                    class="flex items-center justify-between gap-2"
+                  >
+                    <span class="flex items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 rounded-[3px]" style="background: #10B981" />
+                      {{ isEn ? 'Compressed Memory' : '压缩历史摘要' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.compressedSummaryTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.compressedSummaryPercent) }}</span>
                     </div>
                   </div>
 
