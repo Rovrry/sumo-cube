@@ -337,6 +337,17 @@ export interface AiStreamChunkEvent {
   done?: boolean
 }
 
+export interface AiTokenUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  cachedTokens: number
+  cacheCreationTokens?: number
+  reasoningTokens?: number
+  /** True when gateway omitted usage and values were locally estimated */
+  estimated?: boolean
+}
+
 export interface AiLlmCompletionResult {
   ok: boolean
   content?: string
@@ -345,6 +356,7 @@ export interface AiLlmCompletionResult {
   model?: string
   protocol?: AiApiProtocol
   thinkingDepth?: AiThinkingDepth
+  usage?: AiTokenUsage
   cancelled?: boolean
   error?: string
 }

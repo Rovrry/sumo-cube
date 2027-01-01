@@ -15,7 +15,8 @@ import type {
   AiLlmCompletionOptions,
   AiLlmCompletionResult,
   AiStreamChunkEvent,
-  AiThinkingDepth
+  AiThinkingDepth,
+  AiTokenUsage
 } from '@/types/domain'
 
 const STORAGE_KEY = 'sumo-ai-gateway-v2'
@@ -826,6 +827,9 @@ function buildThinkingBody(params: {
   }
   if (params.stream) {
     body.stream = true
+    if (params.protocol === 'openai-compat') {
+      body.stream_options = { include_usage: true }
+    }
   }
   if (depth === 'off') {
     body.temperature = 0.25
@@ -863,9 +867,43 @@ function extractContentString(raw: unknown): string {
   return ''
 }
 
-function parseSseFallbackText(rawText: string): { content: string; reasoningContent: string } {
+function extractMobileUsage(raw: unknown): AiTokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const u = raw as Record<string, unknown>
+  const prompt = Number(u.prompt_tokens ?? u.input_tokens ?? u.prompt_eval_count ?? 0)
+  const completion = Number(u.completion_tokens ?? u.output_tokens ?? u.eval_count ?? 0)
+  const total = Number(u.total_tokens ?? prompt + completion)
+  const promptDetails =
+    u.prompt_tokens_details && typeof u.prompt_tokens_details === 'object'
+      ? (u.prompt_tokens_details as Record<string, unknown>)
+      : undefined
+  const completionDetails =
+    u.completion_tokens_details && typeof u.completion_tokens_details === 'object'
+      ? (u.completion_tokens_details as Record<string, unknown>)
+      : undefined
+  const cached = Number(
+    promptDetails?.cached_tokens ??
+      u.prompt_cache_hit_tokens ??
+      u.cache_read_input_tokens ??
+      0
+  )
+  const cacheCreate = Number(u.cache_creation_input_tokens ?? 0)
+  const reasoning = Number(completionDetails?.reasoning_tokens ?? 0)
+  if (prompt <= 0 && completion <= 0 && total <= 0) return undefined
+  return {
+    promptTokens: Math.max(0, Math.round(prompt || 0)),
+    completionTokens: Math.max(0, Math.round(completion || 0)),
+    totalTokens: Math.max(0, Math.round(total || prompt + completion)),
+    cachedTokens: Math.max(0, Math.min(Math.round(prompt || total), Math.round(cached || 0))),
+    cacheCreationTokens: cacheCreate > 0 ? Math.round(cacheCreate) : undefined,
+    reasoningTokens: reasoning > 0 ? Math.round(reasoning) : undefined
+  }
+}
+
+function parseSseFallbackText(rawText: string): { content: string; reasoningContent: string; usage?: AiTokenUsage } {
   const contentParts: string[] = []
   const reasonParts: string[] = []
+  let usage: AiTokenUsage | undefined
   for (const line of rawText.split(/\r?\n/)) {
     const trimmed = line.trim()
     if (!trimmed.startsWith('data:')) continue
@@ -873,6 +911,26 @@ function parseSseFallbackText(rawText: string): { content: string; reasoningCont
     if (!payload || payload === '[DONE]') continue
     try {
       const json = JSON.parse(payload) as Record<string, unknown>
+      const direct = extractMobileUsage(json.usage)
+      if (direct) {
+        usage = {
+          promptTokens: direct.promptTokens || usage?.promptTokens || 0,
+          completionTokens: direct.completionTokens || usage?.completionTokens || 0,
+          totalTokens:
+            direct.totalTokens ||
+            (direct.promptTokens || usage?.promptTokens || 0) +
+              (direct.completionTokens || usage?.completionTokens || 0),
+          cachedTokens: direct.cachedTokens || usage?.cachedTokens || 0,
+          cacheCreationTokens: direct.cacheCreationTokens ?? usage?.cacheCreationTokens,
+          reasoningTokens: direct.reasoningTokens ?? usage?.reasoningTokens
+        }
+      }
+      if (json.type === 'message_start' && json.message && typeof json.message === 'object') {
+        const msgUsage = extractMobileUsage((json.message as Record<string, unknown>).usage)
+        if (msgUsage) {
+          usage = { ...msgUsage, completionTokens: usage?.completionTokens || msgUsage.completionTokens }
+        }
+      }
       const choices = Array.isArray(json.choices) ? json.choices : []
       const first = choices[0] as Record<string, unknown> | undefined
       const delta = (first?.delta ?? first?.message ?? {}) as Record<string, unknown>
@@ -899,11 +957,12 @@ function parseSseFallbackText(rawText: string): { content: string; reasoningCont
   const split = splitThinkTags(contentParts.join(''))
   return {
     content: split.content,
-    reasoningContent: (reasonParts.join('').trim() || split.reasoning || '').trim()
+    reasoningContent: (reasonParts.join('').trim() || split.reasoning || '').trim(),
+    usage
   }
 }
 
-function parseCompletionText(protocol: AiApiProtocol, rawText: string): { content: string; reasoningContent: string } {
+function parseCompletionText(protocol: AiApiProtocol, rawText: string): { content: string; reasoningContent: string; usage?: AiTokenUsage } {
   const trimmed = rawText.trim()
   if (!trimmed) return { content: '', reasoningContent: '' }
 
@@ -923,6 +982,8 @@ function parseCompletionText(protocol: AiApiProtocol, rawText: string): { conten
     return { content: split.content, reasoningContent: split.reasoning || '' }
   }
 
+  const usage = extractMobileUsage(json.usage ?? json)
+
   if (protocol === 'anthropic' || (Array.isArray(json.content) && !Array.isArray(json.choices))) {
     const blocks = Array.isArray(json.content) ? json.content : []
     const textParts: string[] = []
@@ -936,7 +997,7 @@ function parseCompletionText(protocol: AiApiProtocol, rawText: string): { conten
         textParts.push(blk.text)
       }
     }
-    return { content: textParts.join('\n').trim(), reasoningContent: thinkParts.join('\n').trim() }
+    return { content: textParts.join('\n').trim(), reasoningContent: thinkParts.join('\n').trim(), usage }
   }
 
   const choices = Array.isArray(json.choices) ? json.choices : []
@@ -963,7 +1024,8 @@ function parseCompletionText(protocol: AiApiProtocol, rawText: string): { conten
   const split = splitThinkTags(rawContent)
   return {
     content: split.content,
-    reasoningContent: (explicitReasoning.trim() || split.reasoning || '').trim()
+    reasoningContent: (explicitReasoning.trim() || split.reasoning || '').trim(),
+    usage
   }
 }
 
@@ -1095,7 +1157,8 @@ async function callMobileLlmRaw(params: {
       latencyMs,
       model: params.model.trim(),
       protocol: params.protocol,
-      thinkingDepth: params.thinkingDepth
+      thinkingDepth: params.thinkingDepth,
+      usage: parsed.usage
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

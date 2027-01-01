@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { db } from '@/db'
 import {
   applySingleDeleteProposal,
   applySingleFormulaProposal,
@@ -20,7 +21,9 @@ import type {
   AiChatTurn,
   AiFetchedModelItem,
   AiGatewaySavePayload,
-  AiThinkingDepth
+  AiThinkingDepth,
+  AiTokenUsage,
+  CubeMode
 } from '@/types/domain'
 
 export interface AiAssistantMessage {
@@ -34,7 +37,28 @@ export interface AiAssistantMessage {
   model?: string
   thinkingDepth?: AiThinkingDepth
   latencyMs?: number
+  usage?: AiTokenUsage
+  tokPerSec?: number
 }
+
+export interface AiChatSession {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  model: string
+  thinkingDepth: AiThinkingDepth
+  messages: AiAssistantMessage[]
+  totalTokens: number
+  totalPromptTokens: number
+  totalCachedTokens: number
+  totalCompletionTokens: number
+  avgTokPerSec: number
+  lastSystemTokens: number
+}
+
+const SESSIONS_STORAGE_KEY = 'sumo-ai-assistant-sessions-v1'
+const MAX_SAVED_SESSIONS = 30
 
 function nowStamp(): string {
   const d = new Date()
@@ -42,14 +66,89 @@ function nowStamp(): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+function nowDateTimeLabel(): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+export function estimateTextTokens(text: string): number {
+  if (!text) return 0
+  let cjk = 0
+  let other = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0x4e00 && code <= 0x9fff) cjk++
+    else other++
+  }
+  return Math.max(1, Math.round(cjk / 1.45 + other / 3.8))
+}
+
+export function inferModelContextWindow(model: string): number {
+  const m = (model || '').toLowerCase()
+  if (/gemini-2|gemini-1\.5|gemini-2\.5|gemini-3/.test(m)) return 1_000_000
+  if (/claude-3|claude-4|sonnet|opus|haiku|o3|o4|gpt-5/.test(m)) return 200_000
+  if (/deepseek|gpt-4o|gpt-4\.1|qwen|glm-4|moonshot|kimi/.test(m)) return 128_000
+  return 64_000
+}
+
+function readStoredSessions(): AiChatSession[] {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    const raw = localStorage.getItem(SESSIONS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages))
+      .slice(0, MAX_SAVED_SESSIONS)
+  } catch {
+    return []
+  }
+}
+
+function persistSessions(list: AiChatSession[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(list.slice(0, MAX_SAVED_SESSIONS)))
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function createEmptySession(model = '', depth: AiThinkingDepth = 'off'): AiChatSession {
+  const stamp = nowDateTimeLabel()
+  return {
+    id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: '新对话',
+    createdAt: stamp,
+    updatedAt: stamp,
+    model,
+    thinkingDepth: depth,
+    messages: [],
+    totalTokens: 0,
+    totalPromptTokens: 0,
+    totalCachedTokens: 0,
+    totalCompletionTokens: 0,
+    avgTokPerSec: 0,
+    lastSystemTokens: 0
+  }
+}
+
 export const useAiAssistantStore = defineStore('aiAssistant', () => {
   const modalOpen = ref(false)
-  const messages = ref<AiAssistantMessage[]>([])
+  const sessions = ref<AiChatSession[]>(readStoredSessions())
+  const activeSessionId = ref<string>(sessions.value[0]?.id ?? '')
+  const messages = ref<AiAssistantMessage[]>(
+    sessions.value[0] ? [...sessions.value[0].messages] : []
+  )
   const busy = ref(false)
   const streamingText = ref('')
   const streamingReasoning = ref('')
   const error = ref('')
   const autoAddFormulas = ref<boolean>(true)
+  const lastSystemPromptTokens = ref<number>(sessions.value[0]?.lastSystemTokens ?? 0)
 
   // Live gateway model picker cache for in-chat channel/model switching
   const fetchedModelsByChannel = ref<Record<string, AiFetchedModelItem[]>>({})
@@ -59,6 +158,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   let activeRequestId: string | null = null
 
   const hasHistory = computed(() => messages.value.length > 0)
+
+  const activeSession = computed<AiChatSession | null>(() => {
+    return sessions.value.find((s) => s.id === activeSessionId.value) ?? null
+  })
 
   const activeChannel = computed(() => {
     const smartStore = useSmartCubeStore()
@@ -89,6 +192,212 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     return opts.some((o) => o.id === cur) ? cur : opts[0]?.id ?? 'off'
   })
 
+  // Context window & Prompt Cache telemetry (drives the live context/cache panel)
+  const contextTelemetry = computed(() => {
+    const smartStore = useSmartCubeStore()
+    const modelName = smartStore.aiConfig.model || activeSession.value?.model || ''
+    const limitTokens = inferModelContextWindow(modelName)
+    const assistantMsgs = messages.value.filter((m) => m.role === 'assistant')
+    const lastAssistant = assistantMsgs[assistantMsgs.length - 1]
+
+    const systemTokens = lastSystemPromptTokens.value || (messages.value.length > 0 ? 520 : 0)
+    let userMsgTokens = 0
+    let assistantReplyTokens = 0
+    let reasoningTokens = 0
+    for (const m of messages.value) {
+      if (m.role === 'user') {
+        userMsgTokens += estimateTextTokens(m.content)
+      } else {
+        assistantReplyTokens += m.usage?.completionTokens ?? estimateTextTokens(m.content)
+        reasoningTokens += m.usage?.reasoningTokens ?? (m.reasoning ? estimateTextTokens(m.reasoning) : 0)
+      }
+    }
+
+    const lastUsage = lastAssistant?.usage
+    const usedTokens = lastUsage
+      ? Math.min(limitTokens, Math.max(lastUsage.totalTokens, systemTokens + userMsgTokens + assistantReplyTokens))
+      : Math.min(limitTokens, systemTokens + userMsgTokens + assistantReplyTokens)
+    const remainingTokens = Math.max(0, limitTokens - usedTokens)
+    const usedPercent = limitTokens > 0 ? Math.min(100, (usedTokens / limitTokens) * 100) : 0
+
+    // Prompt cache reuse vs fresh input on latest step
+    const lastPromptTokens = lastUsage?.promptTokens ?? (systemTokens + userMsgTokens)
+    const lastCachedTokens = lastUsage?.cachedTokens ?? 0
+    const lastFreshInputTokens = Math.max(0, lastPromptTokens - lastCachedTokens)
+    const lastCacheHitRate = lastPromptTokens > 0 ? (lastCachedTokens / lastPromptTokens) * 100 : 0
+
+    // Session totals across all turns
+    let sessionTotalTokens = 0
+    let sessionPromptTokens = 0
+    let sessionCachedTokens = 0
+    let speedSum = 0
+    let speedCount = 0
+    for (const m of assistantMsgs) {
+      if (m.usage) {
+        sessionTotalTokens += m.usage.totalTokens
+        sessionPromptTokens += m.usage.promptTokens
+        sessionCachedTokens += m.usage.cachedTokens
+      }
+      if (m.tokPerSec && m.tokPerSec > 0) {
+        speedSum += m.tokPerSec
+        speedCount++
+      }
+    }
+    const sessionCacheHitRate = sessionPromptTokens > 0 ? (sessionCachedTokens / sessionPromptTokens) * 100 : 0
+    const avgTokPerSec = speedCount > 0 ? speedSum / speedCount : 0
+
+    const pct = (n: number) => (limitTokens > 0 ? Math.min(100, (n / limitTokens) * 100) : 0)
+
+    return {
+      model: modelName,
+      limitTokens,
+      usedTokens,
+      remainingTokens,
+      usedPercent,
+      systemTokens,
+      systemPercent: pct(systemTokens),
+      messagesTokens: userMsgTokens + assistantReplyTokens,
+      messagesPercent: pct(userMsgTokens + assistantReplyTokens),
+      reasoningTokens,
+      reasoningPercent: pct(reasoningTokens),
+      remainingPercent: pct(remainingTokens),
+      lastPromptTokens,
+      lastCachedTokens,
+      lastFreshInputTokens,
+      lastCacheHitRate,
+      lastEstimated: Boolean(lastUsage?.estimated),
+      sessionTotalTokens,
+      sessionPromptTokens,
+      sessionCachedTokens,
+      sessionCacheHitRate,
+      avgTokPerSec,
+      turnCount: assistantMsgs.length
+    }
+  })
+
+  function syncActiveSessionToStorage() {
+    const smartStore = useSmartCubeStore()
+    if (messages.value.length === 0) {
+      persistSessions(sessions.value)
+      return
+    }
+
+    const firstUser = messages.value.find((m) => m.role === 'user')
+    const rawTitle = firstUser?.content.replace(/\s+/g, ' ').trim() || '新对话'
+    const title = rawTitle.length > 22 ? `${rawTitle.slice(0, 22)}…` : rawTitle
+
+    let totalTokens = 0
+    let totalPromptTokens = 0
+    let totalCachedTokens = 0
+    let totalCompletionTokens = 0
+    let speedSum = 0
+    let speedCount = 0
+    for (const m of messages.value) {
+      if (m.role === 'assistant' && m.usage) {
+        totalTokens += m.usage.totalTokens
+        totalPromptTokens += m.usage.promptTokens
+        totalCachedTokens += m.usage.cachedTokens
+        totalCompletionTokens += m.usage.completionTokens
+      }
+      if (m.tokPerSec && m.tokPerSec > 0) {
+        speedSum += m.tokPerSec
+        speedCount++
+      }
+    }
+
+    const existingIdx = sessions.value.findIndex((s) => s.id === activeSessionId.value)
+    const nowLabel = nowDateTimeLabel()
+    if (existingIdx >= 0) {
+      const updated: AiChatSession = {
+        ...sessions.value[existingIdx],
+        title,
+        updatedAt: nowLabel,
+        model: smartStore.aiConfig.model || sessions.value[existingIdx].model,
+        thinkingDepth: effectiveThinkingDepth.value,
+        messages: [...messages.value],
+        totalTokens,
+        totalPromptTokens,
+        totalCachedTokens,
+        totalCompletionTokens,
+        avgTokPerSec: speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0,
+        lastSystemTokens: lastSystemPromptTokens.value
+      }
+      const next = [updated, ...sessions.value.filter((_, idx) => idx !== existingIdx)].slice(0, MAX_SAVED_SESSIONS)
+      sessions.value = next
+      persistSessions(next)
+    } else {
+      const created: AiChatSession = {
+        ...createEmptySession(smartStore.aiConfig.model, effectiveThinkingDepth.value),
+        title,
+        updatedAt: nowLabel,
+        messages: [...messages.value],
+        totalTokens,
+        totalPromptTokens,
+        totalCachedTokens,
+        totalCompletionTokens,
+        avgTokPerSec: speedCount > 0 ? Math.round((speedSum / speedCount) * 10) / 10 : 0,
+        lastSystemTokens: lastSystemPromptTokens.value
+      }
+      activeSessionId.value = created.id
+      const next = [created, ...sessions.value].slice(0, MAX_SAVED_SESSIONS)
+      sessions.value = next
+      persistSessions(next)
+    }
+  }
+
+  function createNewSession() {
+    if (busy.value) {
+      void cancelActiveRequest()
+    }
+    const smartStore = useSmartCubeStore()
+    const fresh = createEmptySession(smartStore.aiConfig.model, effectiveThinkingDepth.value)
+    activeSessionId.value = fresh.id
+    messages.value = []
+    lastSystemPromptTokens.value = 0
+    error.value = ''
+  }
+
+  function selectSession(sessionId: string) {
+    if (busy.value) {
+      void cancelActiveRequest()
+    }
+    const target = sessions.value.find((s) => s.id === sessionId)
+    if (!target) return
+    activeSessionId.value = target.id
+    messages.value = [...target.messages]
+    lastSystemPromptTokens.value = target.lastSystemTokens || 0
+    error.value = ''
+  }
+
+  function deleteSession(sessionId: string) {
+    const next = sessions.value.filter((s) => s.id !== sessionId)
+    sessions.value = next
+    persistSessions(next)
+    if (activeSessionId.value === sessionId) {
+      if (next[0]) {
+        activeSessionId.value = next[0].id
+        messages.value = [...next[0].messages]
+        lastSystemPromptTokens.value = next[0].lastSystemTokens || 0
+      } else {
+        activeSessionId.value = ''
+        messages.value = []
+        lastSystemPromptTokens.value = 0
+      }
+    }
+  }
+
+  function clearAllSessions() {
+    if (busy.value) {
+      void cancelActiveRequest()
+    }
+    sessions.value = []
+    activeSessionId.value = ''
+    messages.value = []
+    lastSystemPromptTokens.value = 0
+    error.value = ''
+    persistSessions([])
+  }
+
   function openModal() {
     modalOpen.value = true
   }
@@ -102,11 +411,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
   }
 
   function clearHistory() {
-    if (busy.value) {
-      void cancelActiveRequest()
-    }
-    messages.value = []
-    error.value = ''
+    createNewSession()
   }
 
   function buildFullSavePayload(patch: {
@@ -190,7 +495,6 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const levels = thinkingLevels !== undefined ? thinkingLevels : cached?.thinkingLevels
     const payload = buildFullSavePayload({
       model: clean,
-      // Explicitly pass [] when model has no gateway thinking levels so previous model's subset clears cleanly
       supportedThinkingLevels: levels && levels.length > 0 ? levels : []
     })
     await smartStore.saveAiGatewayConfig(payload)
@@ -224,7 +528,6 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         ...fetchedModelsByChannel.value,
         [chId]: res.models
       }
-      // Sync current model's gateway-advertised thinking levels if present
       const currentMatch = res.models.find((m) => m.id === smartStore.aiConfig.model)
       if (currentMatch) {
         const nextLevels = currentMatch.thinkingLevels ?? []
@@ -266,6 +569,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const nextList = [...msg.proposals]
     nextList[idx] = updated
     msg.proposals = nextList
+    syncActiveSessionToStorage()
     return updated
   }
 
@@ -280,7 +584,32 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     const nextList = [...msg.deleteProposals]
     nextList[idx] = updated
     msg.deleteProposals = nextList
+    syncActiveSessionToStorage()
     return updated
+  }
+
+  async function buildAllModesContextSummary(): Promise<string> {
+    const library = useLibraryStore()
+    const parts: string[] = []
+    try {
+      const allMods = await db.modules.toArray()
+      const byMode: Record<CubeMode, string[]> = { '2x2': [], '3x3': [], '4x4': [] }
+      for (const m of allMods) {
+        if (m.cubeMode in byMode) {
+          byMode[m.cubeMode].push(m.name)
+        }
+      }
+      // Include default preset names for modes not yet seeded so AI knows 2x2/4x4 exact names immediately
+      const summary2 = byMode['2x2'].length > 0 ? byMode['2x2'].join('、') : 'Ortega 面先法、CLL 精选'
+      const summary3 = byMode['3x3'].length > 0 ? byMode['3x3'].join('、') : library.modules.map((m) => m.name).join('、')
+      const summary4 = byMode['4x4'].length > 0 ? byMode['4x4'].join('、') : '降阶法 / Yau 核心、四阶特殊情况 (Parity)'
+      parts.push(`全阶公式库体系清单 — 2x2:[${summary2}]；3x3:[${summary3}]；4x4:[${summary4}]`)
+    } catch {
+      // Ignore Dexie read failure in constrained environments
+    }
+    const custom = buildLibraryCustomSummary(library)
+    if (custom) parts.push(custom)
+    return parts.join('\n')
   }
 
   async function sendMessage(rawText: string): Promise<AiAssistantMessage | null> {
@@ -317,25 +646,30 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       createdAt: nowStamp()
     }
     messages.value = [...messages.value, userMsg]
+    syncActiveSessionToStorage()
 
     const historyTurns: AiChatTurn[] = messages.value.slice(-10).map((m) => ({
       role: m.role,
       content: m.content
     }))
 
-    const customSummary = buildLibraryCustomSummary(library)
+    const allModesSummary = await buildAllModesContextSummary()
     const systemPrompt = buildAiAssistantSystemPrompt(
       settings.locale,
       modeStore.currentMode,
       library.modules,
-      customSummary
+      allModesSummary
     )
+    const sysTokens = estimateTextTokens(systemPrompt)
+    lastSystemPromptTokens.value = sysTokens
+
     const depth = effectiveThinkingDepth.value
     const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     activeRequestId = requestId
     busy.value = true
     streamingText.value = ''
     streamingReasoning.value = ''
+    const t0 = performance.now()
 
     const unsubscribe = platformBridge.onAiStreamChunk?.((ev) => {
       if (ev.requestId !== requestId) return
@@ -388,19 +722,53 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         resolvedDeletes = appliedDeletes
       }
 
+      const latencyMs = Math.max(1, res.latencyMs ?? Math.round(performance.now() - t0))
+      const reasoningFinal = res.reasoningContent || streamingReasoning.value.trim() || undefined
+
+      // Use real gateway usage if provided; otherwise compute accurate local token & prefix-cache estimate
+      let usage: AiTokenUsage
+      if (res.usage && (res.usage.promptTokens > 0 || res.usage.completionTokens > 0)) {
+        usage = res.usage
+      } else {
+        const priorPrefixTokens =
+          sysTokens +
+          historyTurns.slice(0, -1).reduce((acc, t) => acc + estimateTextTokens(t.content), 0)
+        const freshTurnTokens = estimateTextTokens(text)
+        const promptTokens = priorPrefixTokens + freshTurnTokens
+        const completionTokens = estimateTextTokens(res.content) + (reasoningFinal ? estimateTextTokens(reasoningFinal) : 0)
+        // Multi-turn calls reuse the system prompt + prior messages prefix when prompt caching is active
+        const cachedTokens = historyTurns.length > 1 ? priorPrefixTokens : 0
+        usage = {
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          cachedTokens,
+          reasoningTokens: reasoningFinal ? estimateTextTokens(reasoningFinal) : undefined,
+          estimated: true
+        }
+      }
+
+      const tokPerSec =
+        latencyMs > 0 && usage.completionTokens > 0
+          ? Math.round((usage.completionTokens / (latencyMs / 1000)) * 10) / 10
+          : undefined
+
       const assistantMsg: AiAssistantMessage = {
         id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'assistant',
         content: parsed.displayText || res.content.trim(),
-        reasoning: res.reasoningContent || streamingReasoning.value.trim() || undefined,
+        reasoning: reasoningFinal,
         proposals: resolvedProposals.length > 0 ? resolvedProposals : undefined,
         deleteProposals: resolvedDeletes.length > 0 ? resolvedDeletes : undefined,
         createdAt: nowStamp(),
         model: res.model || smartStore.aiConfig.model,
         thinkingDepth: res.thinkingDepth ?? depth,
-        latencyMs: res.latencyMs
+        latencyMs,
+        usage,
+        tokPerSec
       }
       messages.value = [...messages.value, assistantMsg]
+      syncActiveSessionToStorage()
       return assistantMsg
     } finally {
       unsubscribe?.()
@@ -415,6 +783,9 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
 
   return {
     modalOpen,
+    sessions,
+    activeSessionId,
+    activeSession,
     messages,
     busy,
     streamingText,
@@ -428,6 +799,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     availableThinkingOptions,
     isGatewayProvidedDepth,
     effectiveThinkingDepth,
+    contextTelemetry,
     hasHistory,
     openModal,
     closeModal,
@@ -436,6 +808,10 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
     switchChannel,
     switchModel,
     fetchActiveChannelModels,
+    createNewSession,
+    selectSession,
+    deleteSession,
+    clearAllSessions,
     clearHistory,
     cancelActiveRequest,
     addProposalToLibrary,

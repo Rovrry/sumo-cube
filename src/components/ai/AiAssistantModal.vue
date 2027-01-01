@@ -8,6 +8,9 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Database,
+  History,
+  MessageSquarePlus,
   Plus,
   RefreshCw,
   Send,
@@ -22,7 +25,7 @@ import ModalWaterGlass from '@/components/common/ModalWaterGlass.vue'
 import type { AiFormulaProposal } from '@/core/aiFormulaAssistant'
 import { AI_THINKING_DEPTH_OPTIONS } from '@/core/aiSolveAnalyzer'
 import { useI18n } from '@/i18n'
-import { useAiAssistantStore } from '@/stores/aiAssistantStore'
+import { inferModelContextWindow, useAiAssistantStore, type AiChatSession } from '@/stores/aiAssistantStore'
 import { useCubeModeStore } from '@/stores/cubeModeStore'
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSettingStore } from '@/stores/settingStore'
@@ -44,8 +47,10 @@ const draftInput = ref('')
 const scrollAreaRef = ref<HTMLDivElement | null>(null)
 const waterGlassRef = ref<InstanceType<typeof ModalWaterGlass> | null>(null)
 
-// Inline channel & model switcher popover state
+// Inline drawers inside modal (mutually exclusive for clean mobile ergonomics)
 const showModelSwitcher = ref(false)
+const showHistoryPanel = ref(false)
+const showCachePanel = ref(false)
 const modelSearchQuery = ref('')
 const customModelInput = ref('')
 
@@ -59,8 +64,8 @@ const starterPrompts = [
     en: 'Add a smooth left-hand Sune alternative to OLL'
   },
   {
-    zh: '帮我删除公式库里的六面回字自定义公式',
-    en: 'Delete the custom cube-in-a-cube formula from my library'
+    zh: '帮我删除 4x4 公式库',
+    en: 'Delete the 4x4 formula library'
   },
   {
     zh: '帮我添加一条 4×4 翻单棱特殊情况公式',
@@ -86,9 +91,47 @@ const filteredGatewayModels = computed(() => {
   )
 })
 
+const telemetry = computed(() => assistant.contextTelemetry)
+
+function formatTokens(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '0'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
+  return String(Math.round(n))
+}
+
+function formatPct(p: number): string {
+  if (!Number.isFinite(p) || p <= 0) return '0.0%'
+  return `${Math.min(100, p).toFixed(1)}%`
+}
+
+function sessionCacheHitPct(sess: AiChatSession): number {
+  if (!sess.totalPromptTokens) return 0
+  return Math.min(100, (sess.totalCachedTokens / sess.totalPromptTokens) * 100)
+}
+
+function sessionContextPct(sess: AiChatSession): number {
+  const lim = inferModelContextWindow(sess.model)
+  if (!lim) return 0
+  const lastAssistant = [...sess.messages].reverse().find((m) => m.role === 'assistant')
+  const used = lastAssistant?.usage?.totalTokens ?? sess.totalTokens
+  return Math.min(100, (used / lim) * 100)
+}
+
+function sessionUsedTokens(sess: AiChatSession): number {
+  const lastAssistant = [...sess.messages].reverse().find((m) => m.role === 'assistant')
+  return lastAssistant?.usage?.totalTokens ?? sess.totalTokens
+}
+
 function depthLabel(depth?: AiThinkingDepth): string {
   const opt = AI_THINKING_DEPTH_OPTIONS.find((o) => o.id === (depth ?? 'off'))
   return opt?.label ?? 'Off'
+}
+
+function togglePanel(which: 'model' | 'history' | 'cache') {
+  showModelSwitcher.value = which === 'model' ? !showModelSwitcher.value : false
+  showHistoryPanel.value = which === 'history' ? !showHistoryPanel.value : false
+  showCachePanel.value = which === 'cache' ? !showCachePanel.value : false
 }
 
 function scrollToBottom() {
@@ -117,7 +160,6 @@ watch(
         void smartStore.loadAiConfig()
       }
       customModelInput.value = smartStore.aiConfig.model || ''
-      // Silently fetch active channel models once per session if configured and not yet cached
       if (
         import.meta.env.MODE !== 'test' &&
         smartStore.isAiConfigured &&
@@ -128,6 +170,8 @@ watch(
       }
     } else {
       showModelSwitcher.value = false
+      showHistoryPanel.value = false
+      showCachePanel.value = false
     }
   }
 )
@@ -175,10 +219,24 @@ async function handleSelectThinkingDepth(depth: AiThinkingDepth) {
   await assistant.setThinkingDepth(depth)
 }
 
+function handleSelectSession(sessionId: string) {
+  assistant.selectSession(sessionId)
+  showHistoryPanel.value = false
+  showCachePanel.value = false
+}
+
+function handleNewSession() {
+  assistant.createNewSession()
+  showHistoryPanel.value = false
+  showCachePanel.value = false
+}
+
 async function handleSend() {
   const text = draftInput.value.trim()
   if (!text || assistant.busy) return
   draftInput.value = ''
+  showHistoryPanel.value = false
+  showCachePanel.value = false
   const reply = await assistant.sendMessage(text)
   if (!reply) return
 
@@ -328,24 +386,67 @@ function onSurfacePointerLeave() {
                 <p class="truncate text-[11px]" style="color: var(--text-muted)">
                   {{
                     isEn
-                      ? 'Keyboard/IME chat · AI can freely add or delete formulas'
-                      : '默认输入法对话 · AI 可按需自由添加或删除公式库条目'
+                      ? 'IME chat · Add/delete formulas across 2x2 / 3x3 / 4x4'
+                      : '默认输入法对话 · 自由增删 2×2 / 3×3 / 4×4 公式库'
                   }}
                 </p>
               </div>
             </div>
 
             <div class="flex shrink-0 items-center gap-1.5">
+              <!-- New Chat Button -->
               <button
-                v-if="assistant.hasHistory"
                 type="button"
-                data-testid="ai-assistant-clear-btn"
-                :title="isEn ? 'Clear chat' : '清空对话'"
+                data-testid="ai-assistant-new-session-btn"
+                :title="isEn ? 'New chat' : '新建对话'"
                 class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                style="border-color: var(--border-subtle); color: var(--text-muted)"
-                @click="assistant.clearHistory()"
+                style="border-color: var(--border-subtle); color: var(--text-secondary)"
+                @click="handleNewSession"
               >
-                <Trash2 class="h-3.5 w-3.5" />
+                <MessageSquarePlus class="h-3.5 w-3.5" />
+              </button>
+
+              <!-- Chat History Drawer Button -->
+              <button
+                type="button"
+                data-testid="ai-assistant-history-btn"
+                :title="isEn ? 'Chat history' : '历史对话记录'"
+                class="relative flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                :style="
+                  showHistoryPanel
+                    ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent)' }
+                    : { borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
+                "
+                @click="togglePanel('history')"
+              >
+                <History class="h-3.5 w-3.5" />
+                <span class="hidden sm:inline">{{ isEn ? 'History' : '历史' }}</span>
+                <span
+                  v-if="assistant.sessions.length > 0"
+                  class="rounded-full px-1 font-mono text-[9.5px] tabular-nums"
+                  style="background: var(--bg-surface-muted); color: var(--text-muted)"
+                >
+                  {{ assistant.sessions.length }}
+                </span>
+              </button>
+
+              <!-- Context & Cache Telemetry Button -->
+              <button
+                type="button"
+                data-testid="ai-assistant-cache-btn"
+                :title="isEn ? 'Context & prompt cache telemetry' : '上下文与缓存记录'"
+                class="flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                :style="
+                  showCachePanel
+                    ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent)' }
+                    : { borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
+                "
+                @click="togglePanel('cache')"
+              >
+                <Database class="h-3.5 w-3.5" />
+                <span class="font-mono text-[10.5px] tabular-nums">
+                  {{ telemetry.turnCount > 0 ? formatPct(telemetry.lastCacheHitRate) : isEn ? 'Cache' : '缓存' }}
+                </span>
               </button>
 
               <button
@@ -373,7 +474,7 @@ function onSurfacePointerLeave() {
                 data-testid="ai-assistant-model-switcher-btn"
                 class="inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors hover:border-[var(--accent)]"
                 style="background: var(--bg-canvas); border-color: var(--border-subtle); color: var(--text-primary)"
-                @click="showModelSwitcher = !showModelSwitcher"
+                @click="togglePanel('model')"
               >
                 <span class="shrink-0 text-[10.5px] font-semibold" style="color: var(--accent)">
                   {{ assistant.activeChannel?.name || 'AI' }}
@@ -454,14 +555,13 @@ function onSurfacePointerLeave() {
               </button>
             </div>
 
-            <!-- Collapsible Channel & Model Switcher Drawer -->
+            <!-- Drawer A: Channel & Model Switcher -->
             <div
               v-if="showModelSwitcher"
               data-testid="ai-assistant-model-drawer"
               class="space-y-2.5 rounded-xl border p-3 text-xs"
               style="background: var(--bg-surface); border-color: var(--border-subtle)"
             >
-              <!-- Channels Row -->
               <div v-if="(smartStore.aiConfig.channels?.length ?? 0) > 0" class="space-y-1">
                 <div class="flex items-center justify-between">
                   <span class="text-[11px] font-semibold" style="color: var(--text-muted)">
@@ -497,7 +597,6 @@ function onSurfacePointerLeave() {
                 </div>
               </div>
 
-              <!-- Model Fetch + Manual Input -->
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-semibold" style="color: var(--text-muted)">
@@ -576,6 +675,313 @@ function onSurfacePointerLeave() {
                 </div>
               </div>
             </div>
+
+            <!-- Drawer B: Persistent Multi-Session Chat History -->
+            <div
+              v-if="showHistoryPanel"
+              data-testid="ai-assistant-history-panel"
+              class="space-y-2 rounded-xl border p-3 text-xs"
+              style="background: var(--bg-surface); border-color: var(--border-subtle)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold" style="color: var(--text-primary)">
+                  {{ isEn ? `Saved Conversations (${assistant.sessions.length})` : `历史对话记录（${assistant.sessions.length}）` }}
+                </span>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90"
+                    style="background: var(--accent-soft); color: var(--accent)"
+                    @click="handleNewSession"
+                  >
+                    <Plus class="h-3 w-3" />
+                    <span>{{ isEn ? 'New' : '新建' }}</span>
+                  </button>
+                  <button
+                    v-if="assistant.sessions.length > 0"
+                    type="button"
+                    data-testid="ai-history-clear-all-btn"
+                    class="cursor-pointer text-[11px] text-rose-500 hover:underline"
+                    @click="assistant.clearAllSessions()"
+                  >
+                    {{ isEn ? 'Clear All' : '清空全部' }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="assistant.sessions.length === 0" class="py-4 text-center text-[11.5px]" style="color: var(--text-muted)">
+                {{ isEn ? 'No saved conversations yet.' : '暂无历史对话记录，发条消息后将自动保存。' }}
+              </div>
+
+              <div v-else class="cb-scroll max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
+                <div
+                  v-for="sess in assistant.sessions"
+                  :key="sess.id"
+                  :data-testid="`ai-history-item-${sess.id}`"
+                  class="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 transition-colors"
+                  :style="
+                    sess.id === assistant.activeSessionId
+                      ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)' }
+                      : { borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }
+                  "
+                >
+                  <button
+                    type="button"
+                    class="min-w-0 flex-1 cursor-pointer text-left"
+                    @click="handleSelectSession(sess.id)"
+                  >
+                    <div class="truncate text-[12px] font-semibold" style="color: var(--text-primary)">
+                      {{ sess.title }}
+                    </div>
+                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]" style="color: var(--text-muted)">
+                      <span>{{ sess.updatedAt }}</span>
+                      <span>· {{ Math.ceil(sess.messages.length / 2) }} {{ isEn ? 'turns' : '轮' }}</span>
+                      <span v-if="sess.model" class="truncate max-w-[110px]">· {{ sess.model }}</span>
+                      <span v-if="sess.totalPromptTokens > 0" class="text-sky-500">
+                        · {{ isEn ? 'Cache' : '缓存' }} {{ formatPct(sessionCacheHitPct(sess)) }}
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    :data-testid="`ai-history-delete-${sess.id}`"
+                    :title="isEn ? 'Delete conversation' : '删除该条历史'"
+                    class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-rose-500/80 transition-colors hover:bg-rose-500/12 hover:text-rose-500"
+                    @click.stop="assistant.deleteSession(sess.id)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawer C: Context Window & Prompt Cache Telemetry (Inspired by IDE Context Monitor) -->
+            <div
+              v-if="showCachePanel"
+              data-testid="ai-assistant-cache-panel"
+              class="cb-scroll max-h-[54dvh] space-y-3 overflow-y-auto rounded-2xl border p-3.5 text-xs"
+              style="background: var(--bg-canvas); border-color: var(--border-subtle)"
+            >
+              <!-- Section 1: Context Window Usage & Multi-Segment Progress Bar -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-medium" style="color: var(--text-muted)">
+                    {{ isEn ? 'Context Window' : '上下文窗口' }}
+                  </span>
+                  <span
+                    class="rounded-full border px-2 py-0.5 font-mono text-[10px]"
+                    style="border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-muted)"
+                  >
+                    {{
+                      isEn
+                        ? `${telemetry.turnCount} turns${telemetry.lastEstimated ? ' · est' : ''}`
+                        : `已对话 ${telemetry.turnCount} 轮${telemetry.lastEstimated ? ' · 估算' : ''}`
+                    }}
+                  </span>
+                </div>
+
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-[15px] font-bold tracking-tight" style="color: var(--text-primary)">
+                    {{ isEn ? `Used ${formatPct(telemetry.usedPercent)}` : `已使用 ${formatPct(telemetry.usedPercent)}` }}
+                  </span>
+                  <span class="font-mono text-[12px] tabular-nums" style="color: var(--text-muted)">
+                    {{ formatTokens(telemetry.usedTokens) }} / {{ formatTokens(telemetry.limitTokens) }}
+                  </span>
+                </div>
+
+                <!-- Multi-segment Context Progress Bar -->
+                <div class="flex h-2 w-full overflow-hidden rounded-full" style="background: var(--bg-surface-muted)">
+                  <div
+                    class="h-full transition-all duration-300"
+                    style="background: #3B82F6"
+                    :style="{ width: `${Math.max(telemetry.messagesTokens > 0 ? 1.5 : 0, telemetry.messagesPercent)}%` }"
+                  />
+                  <div
+                    class="h-full transition-all duration-300"
+                    style="background: #F97316"
+                    :style="{ width: `${Math.max(telemetry.systemTokens > 0 ? 1 : 0, telemetry.systemPercent)}%` }"
+                  />
+                  <div
+                    v-if="telemetry.reasoningTokens > 0"
+                    class="h-full transition-all duration-300"
+                    style="background: #8B5CF6"
+                    :style="{ width: `${Math.max(1, telemetry.reasoningPercent)}%` }"
+                  />
+                </div>
+
+                <!-- Breakdown Rows -->
+                <div class="space-y-1.5 pt-0.5 text-[11.5px]">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="flex items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 rounded-[3px]" style="background: #3B82F6" />
+                      {{ isEn ? 'Messages' : '对话消息' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.messagesTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.messagesPercent) }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="flex items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 rounded-[3px]" style="background: #F97316" />
+                      {{ isEn ? 'System Prompt & Library' : '系统提示与公式库' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.systemTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.systemPercent) }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="flex items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 rounded-[3px]" style="background: #8B5CF6" />
+                      {{ isEn ? 'Reasoning Tokens' : '思考推理消耗' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.reasoningTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.reasoningPercent) }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="flex items-center gap-2" style="color: var(--text-secondary)">
+                      <span class="h-2.5 w-2.5 rounded-[3px]" style="background: var(--border-strong)" />
+                      {{ isEn ? 'Remaining Space' : '剩余空间' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.remainingTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-secondary)">{{ formatPct(telemetry.remainingPercent) }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Section 2: Prompt Cache Reuse vs Fresh Input (Blue + Amber Dual Bar) -->
+              <div class="space-y-2 border-t pt-2.5" style="border-color: var(--border-subtle)">
+                <div class="flex h-2 w-full overflow-hidden rounded-full" style="background: var(--bg-surface-muted)">
+                  <div
+                    class="h-full transition-all duration-300"
+                    style="background: #3B82F6"
+                    :style="{ width: `${telemetry.lastPromptTokens > 0 ? telemetry.lastCacheHitRate : 0}%` }"
+                  />
+                  <div
+                    class="h-full transition-all duration-300"
+                    style="background: #F59E0B"
+                    :style="{ width: `${telemetry.lastPromptTokens > 0 ? Math.max(0, 100 - telemetry.lastCacheHitRate) : 0}%` }"
+                  />
+                </div>
+
+                <div class="space-y-1.5 text-[11.5px]">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="flex items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 rounded-full" style="background: #3B82F6" />
+                      {{ isEn ? 'Cached Context Reused' : '缓存复用上下文' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.lastCachedTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">{{ formatPct(telemetry.lastCacheHitRate) }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="flex items-center gap-2" style="color: var(--text-primary)">
+                      <span class="h-2.5 w-2.5 rounded-full" style="background: #F59E0B" />
+                      {{ isEn ? 'Fresh Input This Step' : '本步新增输入' }}
+                    </span>
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span style="color: var(--text-muted)">{{ formatTokens(telemetry.lastFreshInputTokens) }}</span>
+                      <span class="w-11 text-right font-semibold" style="color: var(--text-primary)">
+                        {{ formatPct(telemetry.lastPromptTokens > 0 ? Math.max(0, 100 - telemetry.lastCacheHitRate) : 0) }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Section 3: Saved Session Cache Records -->
+              <div class="space-y-2 border-t pt-2.5" style="border-color: var(--border-subtle)">
+                <div class="flex items-center gap-1.5 text-[11px] font-semibold" style="color: var(--text-muted)">
+                  <Database class="h-3.5 w-3.5" />
+                  <span>{{ isEn ? 'Session Cache Records' : '会话缓存记录' }}</span>
+                  <span
+                    class="rounded-full px-1.5 py-0.2 font-mono text-[10px]"
+                    style="background: var(--bg-surface); color: var(--text-secondary)"
+                  >
+                    {{ assistant.sessions.length }}
+                  </span>
+                </div>
+
+                <div v-if="assistant.sessions.length === 0" class="py-2 text-center text-[11px]" style="color: var(--text-muted)">
+                  {{ isEn ? 'Send a message to start tracking prompt cache hits.' : '发送对话后将自动记录每轮上下文与缓存命中数据。' }}
+                </div>
+
+                <div v-else class="space-y-1.5">
+                  <button
+                    v-for="sess in assistant.sessions.slice(0, 6)"
+                    :key="sess.id"
+                    type="button"
+                    class="w-full cursor-pointer rounded-xl border p-2.5 text-left transition-colors hover:border-[var(--accent)]"
+                    :style="
+                      sess.id === assistant.activeSessionId
+                        ? { borderColor: 'var(--accent)', background: 'var(--bg-surface)' }
+                        : { borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }
+                    "
+                    @click="handleSelectSession(sess.id)"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex min-w-0 items-center gap-1.5">
+                        <span
+                          class="h-2 w-2 shrink-0 rounded-full"
+                          :style="{ background: sess.id === assistant.activeSessionId ? '#3B82F6' : '#10B981' }"
+                        />
+                        <span class="truncate text-[12px] font-semibold" style="color: var(--text-primary)">
+                          {{ sess.title }}
+                        </span>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1.5 font-mono text-[10px]">
+                        <span
+                          class="max-w-[92px] truncate rounded border px-1.5 py-0.5"
+                          style="border-color: var(--border-subtle); color: var(--text-muted)"
+                        >
+                          {{ sess.model || 'AI' }}
+                        </span>
+                        <span
+                          class="rounded-full px-1.5 py-0.5 font-semibold"
+                          style="background: var(--bg-canvas); color: var(--text-secondary)"
+                        >
+                          {{ Math.ceil(sess.messages.length / 2) }}
+                        </span>
+                        <span class="font-bold" style="color: var(--text-primary)">
+                          {{ Math.round(sessionContextPct(sess)) }}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="mt-1.5 flex items-center gap-2">
+                      <div class="h-1.5 flex-1 overflow-hidden rounded-full" style="background: var(--bg-surface-muted)">
+                        <div
+                          class="h-full rounded-full"
+                          :style="{
+                            width: `${Math.max(2, sessionContextPct(sess))}%`,
+                            background: sess.id === assistant.activeSessionId ? '#3B82F6' : '#10B981'
+                          }"
+                        />
+                      </div>
+                      <span class="shrink-0 font-mono text-[10px] tabular-nums" style="color: var(--text-muted)">
+                        {{ formatTokens(sessionUsedTokens(sess)) }} / {{ formatTokens(inferModelContextWindow(sess.model)) }}
+                      </span>
+                    </div>
+
+                    <div class="mt-1 flex flex-wrap items-center gap-3 font-mono text-[10.5px] tabular-nums" style="color: var(--text-muted)">
+                      <span>{{ isEn ? 'Total' : '总' }} {{ formatTokens(sess.totalTokens) }}</span>
+                      <span>{{ isEn ? 'Cache' : '缓存' }} {{ formatPct(sessionCacheHitPct(sess)) }}</span>
+                      <span v-if="sess.avgTokPerSec > 0">{{ sess.avgTokPerSec.toFixed(1) }} tok/s</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- API Unconfigured Warning Bar -->
@@ -617,7 +1023,7 @@ function onSurfacePointerLeave() {
                 {{
                   isEn
                     ? 'Switch models & thinking depth above anytime. Ask to add new 2x2 / 3x3 / 4x4 algorithms or delete any built-in or custom formulas you no longer need.'
-                    : '上方可随时切换模型与思考深度。支持直接让 AI 新增 2×2 / 3×3 / 4×4 任意公式，也可自由删除内置或自定义公式、状态与体系。'
+                    : '上方可随时切换模型、思考深度，并查看历史对话与上下文缓存记录。支持直接让 AI 自由添加或删除 2×2 / 3×3 / 4×4 任意内置或自定义公式。'
                 }}
               </p>
 
@@ -654,7 +1060,6 @@ function onSurfacePointerLeave() {
                       }
                 "
               >
-                <!-- Optional Collapsible Reasoning Block -->
                 <details
                   v-if="msg.role === 'assistant' && msg.reasoning"
                   class="mb-2 rounded-xl border px-2.5 py-1.5 text-[11px]"
@@ -769,10 +1174,18 @@ function onSurfacePointerLeave() {
                     <div class="flex flex-wrap items-center justify-between gap-1.5">
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="rounded-md bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                          {{ del.cubeMode }} · {{ del.targetType === 'module' ? (isEn ? 'Module' : '体系') : del.targetType === 'state' ? (isEn ? 'Case' : '状态') : isEn ? 'Formula' : '公式' }}
+                          {{ del.cubeMode }} · {{
+                            del.targetType === 'mode'
+                              ? isEn ? 'Full Mode' : '整阶公式库'
+                              : del.targetType === 'module'
+                                ? isEn ? 'Module' : '体系'
+                                : del.targetType === 'state'
+                                  ? isEn ? 'Case' : '状态'
+                                  : isEn ? 'Formula' : '公式'
+                          }}
                         </span>
                         <span class="text-xs font-bold" style="color: var(--text-primary)">
-                          {{ del.stateName || del.moduleName || del.code || del.formula }}
+                          {{ del.stateName || del.moduleName || del.code || del.formula || `${del.cubeMode} 全部公式库` }}
                         </span>
                       </div>
 
@@ -827,10 +1240,14 @@ function onSurfacePointerLeave() {
                 <span v-if="msg.model" class="font-mono">· {{ msg.model }}</span>
                 <span v-if="msg.thinkingDepth" class="font-mono">· {{ depthLabel(msg.thinkingDepth) }}</span>
                 <span v-if="msg.latencyMs">· {{ (msg.latencyMs / 1000).toFixed(1) }}s</span>
+                <span v-if="msg.usage && msg.usage.promptTokens > 0" class="font-mono text-sky-500">
+                  · {{ isEn ? 'Cache' : '缓存' }} {{ formatPct((msg.usage.cachedTokens / msg.usage.promptTokens) * 100) }}
+                </span>
+                <span v-if="msg.tokPerSec" class="font-mono">· {{ msg.tokPerSec }} tok/s</span>
               </div>
             </div>
 
-            <!-- Live Streaming Bubble (Works on BOTH Linux Desktop & Android Native SSE!) -->
+            <!-- Live Streaming Bubble -->
             <div v-if="assistant.busy" class="flex flex-col items-start gap-1">
               <div
                 data-testid="ai-assistant-streaming-bubble"

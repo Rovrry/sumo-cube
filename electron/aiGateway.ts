@@ -14,7 +14,8 @@ import type {
   AiLlmCompletionOptions,
   AiLlmCompletionResult,
   AiStreamChunkEvent,
-  AiThinkingDepth
+  AiThinkingDepth,
+  AiTokenUsage
 } from '../src/types/domain'
 
 interface StoredAiKeyEntry {
@@ -803,6 +804,9 @@ export function buildThinkingRequestBody(params: {
 
   if (params.stream) {
     baseBody.stream = true
+    if (params.protocol === 'openai-compat') {
+      baseBody.stream_options = { include_usage: true }
+    }
   }
 
   if (depth === 'off') {
@@ -815,11 +819,45 @@ export function buildThinkingRequestBody(params: {
   return baseBody
 }
 
+function extractUsageFromObject(raw: unknown): AiTokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const u = raw as Record<string, unknown>
+  const prompt = Number(u.prompt_tokens ?? u.input_tokens ?? u.prompt_eval_count ?? 0)
+  const completion = Number(u.completion_tokens ?? u.output_tokens ?? u.eval_count ?? 0)
+  const total = Number(u.total_tokens ?? prompt + completion)
+  const promptDetails = (u.prompt_tokens_details && typeof u.prompt_tokens_details === 'object'
+    ? (u.prompt_tokens_details as Record<string, unknown>)
+    : undefined)
+  const completionDetails = (u.completion_tokens_details && typeof u.completion_tokens_details === 'object'
+    ? (u.completion_tokens_details as Record<string, unknown>)
+    : undefined)
+  const cached = Number(
+    promptDetails?.cached_tokens ??
+      u.prompt_cache_hit_tokens ??
+      u.cache_read_input_tokens ??
+      0
+  )
+  const cacheCreate = Number(u.cache_creation_input_tokens ?? 0)
+  const reasoning = Number(completionDetails?.reasoning_tokens ?? 0)
+
+  if (!Number.isFinite(prompt) && !Number.isFinite(completion)) return undefined
+  if (prompt <= 0 && completion <= 0 && total <= 0) return undefined
+  return {
+    promptTokens: Math.max(0, Math.round(prompt || 0)),
+    completionTokens: Math.max(0, Math.round(completion || 0)),
+    totalTokens: Math.max(0, Math.round(total || prompt + completion)),
+    cachedTokens: Math.max(0, Math.min(Math.round(prompt || total), Math.round(cached || 0))),
+    cacheCreationTokens: cacheCreate > 0 ? Math.round(cacheCreate) : undefined,
+    reasoningTokens: reasoning > 0 ? Math.round(reasoning) : undefined
+  }
+}
+
 function parseNonStreamCompletionJson(
   protocol: AiApiProtocol,
   rawText: string
-): { content: string; reasoningContent: string } {
+): { content: string; reasoningContent: string; usage?: AiTokenUsage } {
   const json = JSON.parse(rawText) as Record<string, unknown>
+  const usage = extractUsageFromObject(json.usage ?? json)
   if (protocol === 'anthropic') {
     const blocks = Array.isArray(json.content) ? json.content : []
     const textParts: string[] = []
@@ -835,7 +873,8 @@ function parseNonStreamCompletionJson(
     }
     return {
       content: textParts.join('\n').trim(),
-      reasoningContent: thinkParts.join('\n\n').trim()
+      reasoningContent: thinkParts.join('\n\n').trim(),
+      usage
     }
   }
 
@@ -873,7 +912,8 @@ function parseNonStreamCompletionJson(
           : ''
   return {
     content: split.content,
-    reasoningContent: explicitReason || split.reasoning || ''
+    reasoningContent: explicitReason || split.reasoning || '',
+    usage
   }
 }
 
@@ -973,7 +1013,17 @@ async function callLlmRaw(params: {
       if (!res.ok) {
         const rawText = await res.text()
         const latencyMs = Math.max(1, Date.now() - t0)
-        return { res, latencyMs, rawText, streamed: false, content: '', reasoningContent: '', abortEntry, timedOut }
+        return {
+          res,
+          latencyMs,
+          rawText,
+          streamed: false,
+          content: '',
+          reasoningContent: '',
+          usage: undefined,
+          abortEntry,
+          timedOut
+        }
       }
 
       const contentType = (res.headers.get('content-type') || '').toLowerCase()
@@ -999,6 +1049,7 @@ async function callLlmRaw(params: {
           streamed: false,
           content: parsed.content,
           reasoningContent: parsed.reasoningContent,
+          usage: parsed.usage,
           abortEntry,
           timedOut
         }
@@ -1010,11 +1061,45 @@ async function callLlmRaw(params: {
       let lineBuf = ''
       let rawTextAcc = ''
       let explicitReasonAcc = ''
+      let streamedUsage: AiTokenUsage | undefined
+
+      const mergeStreamUsage = (payload: string) => {
+        if (!payload || payload === '[DONE]') return
+        try {
+          const json = JSON.parse(payload) as Record<string, unknown>
+          const direct = extractUsageFromObject(json.usage)
+          if (direct) {
+            streamedUsage = {
+              promptTokens: direct.promptTokens || streamedUsage?.promptTokens || 0,
+              completionTokens: direct.completionTokens || streamedUsage?.completionTokens || 0,
+              totalTokens:
+                direct.totalTokens ||
+                (direct.promptTokens || streamedUsage?.promptTokens || 0) +
+                  (direct.completionTokens || streamedUsage?.completionTokens || 0),
+              cachedTokens: direct.cachedTokens || streamedUsage?.cachedTokens || 0,
+              cacheCreationTokens: direct.cacheCreationTokens ?? streamedUsage?.cacheCreationTokens,
+              reasoningTokens: direct.reasoningTokens ?? streamedUsage?.reasoningTokens
+            }
+          }
+          if (json.type === 'message_start' && json.message && typeof json.message === 'object') {
+            const msgUsage = extractUsageFromObject((json.message as Record<string, unknown>).usage)
+            if (msgUsage) {
+              streamedUsage = {
+                ...msgUsage,
+                completionTokens: streamedUsage?.completionTokens || msgUsage.completionTokens
+              }
+            }
+          }
+        } catch {
+          // Ignore non-JSON chunk
+        }
+      }
 
       const processLine = (line: string) => {
         const trimmed = line.trim()
         if (!trimmed || trimmed.startsWith(':') || trimmed.startsWith('event:')) return
         const payload = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed
+        mergeStreamUsage(payload)
         const chunk = parseSseDeltaChunk(params.protocol, payload)
         if (chunk.deltaReasoning) {
           explicitReasonAcc += chunk.deltaReasoning
@@ -1060,6 +1145,7 @@ async function callLlmRaw(params: {
         streamed: true,
         content: split.content,
         reasoningContent: (explicitReasonAcc.trim() || split.reasoning || '').trim(),
+        usage: streamedUsage,
         abortEntry,
         timedOut
       }
@@ -1087,7 +1173,7 @@ async function callLlmRaw(params: {
       attempt = await sendAttempt(false)
     }
 
-    const { res, latencyMs, rawText, content, reasoningContent } = attempt
+    const { res, latencyMs, rawText, content, reasoningContent, usage } = attempt
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) {
         return { ok: false, latencyMs, error: `鉴权失败 (${res.status})：请检查 API Key 是否有效或有余额` }
@@ -1117,7 +1203,8 @@ async function callLlmRaw(params: {
       latencyMs,
       model: params.model,
       protocol: params.protocol,
-      thinkingDepth: params.thinkingDepth
+      thinkingDepth: params.thinkingDepth,
+      usage
     }
   } catch (err) {
     const tagged = err as Error & { __cancelledByUser?: boolean; __timedOut?: boolean }

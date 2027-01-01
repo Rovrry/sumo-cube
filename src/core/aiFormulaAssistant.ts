@@ -22,7 +22,7 @@ export interface AiFormulaProposal {
   targetStateId?: number
 }
 
-export type AiDeleteTargetType = 'formula' | 'state' | 'module'
+export type AiDeleteTargetType = 'formula' | 'state' | 'module' | 'mode'
 
 export interface AiDeleteProposal {
   id: string
@@ -48,11 +48,21 @@ export interface ParsedAiAssistantReply {
 const VALID_MODES = new Set<CubeMode>(['2x2', '3x3', '4x4'])
 const VALID_HANDS = new Set<GripHand>(['top', 'middle', 'bottom', ''])
 
-function normalizeCubeMode(raw: unknown, fallback: CubeMode = '3x3'): CubeMode {
-  const s = String(raw || '').trim().toLowerCase()
-  if (s === '2x2' || s === '2' || s === '二阶') return '2x2'
-  if (s === '3x3' || s === '3' || s === '三阶') return '3x3'
-  if (s === '4x4' || s === '4' || s === '四阶') return '4x4'
+function normalizeCubeMode(raw: unknown, fallback: CubeMode = '3x3', hintText = ''): CubeMode {
+  const clean = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[×*]/g, 'x')
+    .replace(/\s+/g, '')
+  if (/^(2x2|2x2x2|2|2阶|二阶)/.test(clean) || clean.includes('2x2') || clean.includes('二阶')) return '2x2'
+  if (/^(4x4|4x4x4|4|4阶|四阶)/.test(clean) || clean.includes('4x4') || clean.includes('四阶')) return '4x4'
+  if (/^(3x3|3x3x3|3|3阶|三阶)/.test(clean) || clean.includes('3x3') || clean.includes('三阶')) return '3x3'
+
+  // Fallback inference from moduleName/stateName/code when LLM omitted cubeMode
+  const hint = hintText.toLowerCase().replace(/[×*]/g, 'x')
+  if (/4x4|四阶|4阶|yau|降阶|parity|l2e|l2c|redux4/.test(hint)) return '4x4'
+  if (/2x2|二阶|2阶|ortega|cll/.test(hint)) return '2x2'
+
   return VALID_MODES.has(fallback) ? fallback : '3x3'
 }
 
@@ -64,11 +74,42 @@ function normalizeHand(raw: unknown): GripHand {
   return VALID_HANDS.has(s as GripHand) ? (s as GripHand) : 'middle'
 }
 
-function normalizeDeleteTargetType(raw: unknown, hasFormula: boolean, hasState: boolean): AiDeleteTargetType {
+function isWholeModeName(raw?: string): boolean {
+  if (!raw) return false
+  const clean = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[×*]/g, 'x')
+    .replace(/\s+/g, '')
+  return /^(\*|all|全部|全部体系|所有|所有公式|公式库|(2x2|3x3|4x4|二阶|三阶|四阶|2阶|3阶|4阶)(魔方)?(全部)?(公式库|体系)?)$/.test(clean)
+}
+
+function normalizeDeleteTargetType(
+  raw: unknown,
+  hasFormula: boolean,
+  hasState: boolean,
+  moduleName?: string
+): AiDeleteTargetType {
   const s = String(raw || '').trim().toLowerCase()
-  if (s === 'module' || s === 'system' || s === '体系' || s === '模块') return 'module'
+  if (
+    s === 'mode' ||
+    s === 'all' ||
+    s === 'library' ||
+    s === 'cube' ||
+    s === 'cube_mode' ||
+    s === '阶数' ||
+    s === '整阶' ||
+    s === '全部' ||
+    s === '公式库'
+  ) {
+    return 'mode'
+  }
+  if (s === 'module' || s === 'system' || s === '体系' || s === '模块') {
+    return isWholeModeName(moduleName) ? 'mode' : 'module'
+  }
   if (s === 'state' || s === 'case' || s === '状态') return 'state'
   if (s === 'formula' || s === 'alg' || s === 'algorithm' || s === '公式') return 'formula'
+  if (isWholeModeName(moduleName) && !hasFormula && !hasState) return 'mode'
   if (hasFormula) return 'formula'
   if (hasState) return 'state'
   return 'module'
@@ -125,7 +166,7 @@ export function buildAiAssistantSystemPrompt(
       '  ]',
       '}',
       '```',
-      'targetType can be "formula" (delete one algorithm), "state" (delete a case and its algorithms), or "module" (delete a module/system). Both built-in and custom formulas, cases, and modules can be deleted freely when requested by the user.',,
+      'targetType can be "formula" (delete one algorithm), "state" (delete a case and its algorithms), "module" (delete one module/system), or "mode" (clear ALL modules in the target cubeMode, e.g. deleting the entire 4x4 library). Both built-in and custom formulas, cases, and modules can be deleted freely when requested by the user.',,,
       'Notation rules for adding: strictly use space-separated WCA notation valid for the target cubeMode (2x2: U R F D L B x y z; 3x3: + M E S Rw/r etc.; 4x4: + 2R 2U etc. space-separated).',
       'Do NOT emit `sumo-formulas` or `sumo-delete` when the user is only chatting without asking to modify the library.'
     ].join('\n')
@@ -173,7 +214,7 @@ export function buildAiAssistantSystemPrompt(
     '  ]',
     '}',
     '```',
-    '其中 `targetType` 可选：`"formula"`（仅删除指定公式）、`"state"`（删除该状态及其公式）、`"module"`（删除整个公式体系，支持删除内置与自定义体系）。',
+    '其中 `targetType` 可选：`"formula"`（仅删除指定公式）、`"state"`（删除该状态及其公式）、`"module"`（删除某个公式体系，如 4x4 的 `降阶法 / Yau 核心` 或 `四阶特殊情况 (Parity)`）、`"mode"`（清空整个阶数的全部公式库，例如用户说「删除 4x4 公式库」时直接使用 `{"cubeMode":"4x4","targetType":"mode"}`）。内置与自定义均支持自由删除。',
     '添加公式时的符号规范（每步用空格分隔，确保可通过校验与 3D 演示）：',
     '- 2x2：仅使用 U R F D L B（含 \'、2）及整体转动 x y z；',
     '- 3x3：使用 U R F D L B、中层 M E S、双层 Rw Lw Uw Dw Fw Bw（或 r l u d f b）、x y z；',
@@ -264,19 +305,24 @@ export function parseAiAssistantReply(rawText: string, defaultMode: CubeMode = '
       for (let i = 0; i < rawItems.length; i++) {
         const rec = rawItems[i]
         if (!rec || typeof rec !== 'object') continue
-        const cubeMode = normalizeCubeMode(rec.cubeMode ?? rec.mode, defaultMode)
         const moduleName = String(rec.moduleName ?? rec.module ?? rec.system ?? '').trim() || undefined
         const stateName = String(rec.stateName ?? rec.name ?? rec.title ?? '').trim() || undefined
         const code = String(rec.code ?? '').trim() || undefined
         const formula = String(rec.formula ?? rec.alg ?? rec.content ?? '').trim() || undefined
         const reason = String(rec.reason ?? rec.note ?? '按用户要求删除').trim()
+        const cubeMode = normalizeCubeMode(
+          rec.cubeMode ?? rec.mode,
+          defaultMode,
+          `${moduleName ?? ''} ${stateName ?? ''} ${code ?? ''} ${reason}`
+        )
         const targetType = normalizeDeleteTargetType(
           rec.targetType ?? rec.type,
           Boolean(formula),
-          Boolean(stateName || code)
+          Boolean(stateName || code),
+          moduleName
         )
 
-        if (!moduleName && !stateName && !code && !formula) continue
+        if (targetType !== 'mode' && !moduleName && !stateName && !code && !formula) continue
         deleteProposals.push({
           id: `del-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
           cubeMode,
@@ -366,8 +412,8 @@ function findMatchingModule(modules: readonly ModuleRecord[], rawName: string): 
     [/^pll$/i, /^pll$/i],
     [/^ortega/i, /ortega/i],
     [/^cll$/i, /cll/i],
-    [/^(parity|特殊|翻棱|换棱|四阶特殊)/i, /特殊|parity/i],
-    [/^(redux|降阶|中心|拼棱)/i, /降阶|中心|拼棱/i]
+    [/^(parity|特殊|翻棱|换棱|奇偶|四阶特殊|4x4特殊|4×4特殊)/i, /特殊|parity/i],
+    [/^(redux|redux4|yau|降阶|降阶法|中心|拼棱|l2e|l2c)/i, /降阶|yau|中心|拼棱/i]
   ]
   for (const [inputRe, modRe] of aliasPairs) {
     if (inputRe.test(target)) {
@@ -512,6 +558,29 @@ export async function applySingleDeleteProposal(
   try {
     if (library.activeMode !== proposal.cubeMode) {
       await library.loadMode(proposal.cubeMode)
+    }
+
+    // 0. Delete ALL modules in the target cubeMode (e.g. "删除 4x4 公式库")
+    if (
+      proposal.targetType === 'mode' ||
+      (proposal.targetType === 'module' && isWholeModeName(proposal.moduleName || proposal.stateName))
+    ) {
+      const modIds = library.modules.map((m) => m.id).filter((id): id is number => id !== undefined)
+      if (modIds.length === 0) {
+        return {
+          ...proposal,
+          status: 'not_found',
+          statusMessage: `${proposal.cubeMode} 公式库当前已为空，无需删除`
+        }
+      }
+      for (const id of modIds) {
+        await library.deleteModuleCascade(id)
+      }
+      return {
+        ...proposal,
+        status: 'deleted',
+        statusMessage: `已清空 ${proposal.cubeMode} 全部 ${modIds.length} 个公式体系`
+      }
     }
 
     // 1. Delete module (both built-in and custom)

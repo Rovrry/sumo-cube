@@ -362,4 +362,103 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     expect(llmSpy).not.toHaveBeenCalled()
     llmSpy.mockRestore()
   })
+
+  it('deletes entire 4x4 library cleanly via AI even from 3x3 mode and handles 4×4 unicode + Yau aliases', async () => {
+    const library = useLibraryStore()
+    await library.loadMode('3x3')
+
+    // Case A: Delete single 4x4 module using "4×4" unicode multiply sign & alias "Yau"
+    const parsedYau = parseAiAssistantReply(
+      [
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [{ cubeMode: '4×4', targetType: 'module', moduleName: 'Yau' }]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    expect(parsedYau.deleteProposals[0].cubeMode).toBe('4x4')
+    const yauRes = await applySingleDeleteProposal(parsedYau.deleteProposals[0], library)
+    expect(yauRes.status).toBe('deleted')
+
+    // Case B: Delete entire remaining 4x4 formula library using targetType "mode" or generic "4x4公式库"
+    const parsedAll4x4 = parseAiAssistantReply(
+      [
+        '```sumo-delete',
+        JSON.stringify({
+          autoDelete: true,
+          items: [{ cubeMode: '四阶', targetType: 'module', moduleName: '4x4公式库' }]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+    expect(parsedAll4x4.deleteProposals[0].cubeMode).toBe('4x4')
+    expect(parsedAll4x4.deleteProposals[0].targetType).toBe('mode')
+    const all4x4Res = await applySingleDeleteProposal(parsedAll4x4.deleteProposals[0], library)
+    expect(all4x4Res.status).toBe('deleted')
+
+    // Verify 4x4 is completely empty and does NOT auto-resurrect when switched to
+    await library.loadMode('4x4')
+    expect(library.modules).toHaveLength(0)
+  })
+
+  it('persists multi-session chat history and computes real prompt cache hit telemetry', async () => {
+    const library = useLibraryStore()
+    await library.loadMode('3x3')
+
+    saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      thinkingDepth: 'off',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      apiKey: 'sk-cache-test-key'
+    })
+
+    const bridge = platformBridge as Required<typeof platformBridge>
+    const llmSpy = vi.spyOn(bridge, 'runAiCompletion').mockResolvedValue({
+      ok: true,
+      model: 'deepseek-chat',
+      protocol: 'openai-compat',
+      thinkingDepth: 'off',
+      latencyMs: 1000,
+      content: '这是第一轮回复',
+      usage: {
+        promptTokens: 2000,
+        completionTokens: 200,
+        totalTokens: 2200,
+        cachedTokens: 1800
+      }
+    })
+
+    const assistant = useAiAssistantStore()
+    const reply1 = await assistant.sendMessage('测试缓存与历史记录')
+    expect(reply1).not.toBeNull()
+    expect(assistant.sessions).toHaveLength(1)
+    expect(assistant.contextTelemetry.lastCachedTokens).toBe(1800)
+    expect(assistant.contextTelemetry.lastFreshInputTokens).toBe(200)
+    expect(assistant.contextTelemetry.lastCacheHitRate).toBeCloseTo(90, 1)
+    expect(reply1?.tokPerSec).toBe(200)
+
+    const firstSessionId = assistant.activeSessionId
+    assistant.createNewSession()
+    expect(assistant.messages).toHaveLength(0)
+
+    await assistant.sendMessage('第二个历史会话')
+    expect(assistant.sessions).toHaveLength(2)
+
+    assistant.selectSession(firstSessionId)
+    expect(assistant.messages[0].content).toBe('测试缓存与历史记录')
+
+    assistant.deleteSession(firstSessionId)
+    expect(assistant.sessions).toHaveLength(1)
+
+    llmSpy.mockRestore()
+  })
 })
