@@ -155,6 +155,128 @@ function normalizeRenameTargetType(
   return 'module'
 }
 
+const GENERIC_AI_SET_RE =
+  /^(?:ai[\s_-]*(?:推荐公式|推荐|自定义公式|自定义|公式|扩展|custom|recommended|formulas?|algs?|assistant)|默认分组|全部状态|all\s*cases?)$/i
+
+export function normalizeAiModuleName(raw: unknown): string {
+  const s = String(raw ?? '').trim().replace(/\s+/g, ' ')
+  if (!s) return '自定义公式'
+  if (/^ai[\s_-]*(?:自定义公式?|推荐公式?|公式库?|custom(?:\s+formulas?)?)$/i.test(s)) {
+    return '自定义公式'
+  }
+  const stripped = s.replace(/^(?:【\s*ai\s*】|ai[\s_-]+(?:助手|推荐|自定义)?|ai(?=[\u4e00-\u9fff]))/i, '').trim()
+  return stripped || s
+}
+
+export function normalizeAiSetName(raw: unknown): string | undefined {
+  const s = String(raw ?? '').trim().replace(/\s+/g, ' ')
+  if (!s || GENERIC_AI_SET_RE.test(s)) return undefined
+  const stripped = s.replace(/^(?:【\s*ai\s*】|ai[\s_-]+)/i, '').trim()
+  return stripped && !GENERIC_AI_SET_RE.test(stripped) ? stripped : undefined
+}
+
+export function deriveModuleCodePrefix(moduleName: string): string {
+  const m = moduleName.trim()
+  if (/花式|图案|pattern/i.test(m)) return 'PAT'
+  if (/层先|lbl/i.test(m)) return 'LBL'
+  if (/桥式|roux|cmll/i.test(m)) return 'ROUX'
+  if (/ortega/i.test(m)) return 'ORT'
+  if (/zbll/i.test(m)) return 'ZBLL'
+  if (/zbls/i.test(m)) return 'ZBLS'
+  if (/coll/i.test(m)) return 'COLL'
+  if (/\bwv\b|冬季/i.test(m)) return 'WV'
+  if (/\bf2l\b/i.test(m)) return 'F2L'
+  if (/\boll\b/i.test(m)) return 'OLL'
+  if (/\bpll\b/i.test(m)) return 'PLL'
+  if (/\bcll\b/i.test(m)) return 'CLL'
+  if (/特殊|parity/i.test(m)) return 'PAR'
+  if (/降阶|yau|redux/i.test(m)) return 'YAU'
+  const ascii = m.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  if (ascii.length >= 2 && ascii.length <= 5) return ascii
+  if (ascii.length > 5) return ascii.slice(0, 4)
+  return 'ALG'
+}
+
+export function isCleanStandardCode(code: string): boolean {
+  if (!code || code.length > 14) return false
+  if (!/^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]{1,8}){1,2}$/.test(code)) return false
+  const [prefix, seg1] = code.split('-')
+  // Reject verbose generic prefixes like Pattern-CubeInCube or Custom-Something
+  if (/^(?:pattern|custom|formula|algorithm|module|case|ai)$/i.test(prefix)) return false
+  if (seg1 && seg1.length > 8) return false
+  return true
+}
+
+export function normalizeAiStateCode(
+  rawCode: unknown,
+  moduleName: string,
+  fallbackIndex = 1,
+  existingCodes: readonly string[] = []
+): string {
+  const prefix = deriveModuleCodePrefix(moduleName)
+  const raw = String(rawCode ?? '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
+  let candidate = ''
+
+  if (raw) {
+    const parts = raw.split('-').filter(Boolean)
+    if (parts.length >= 2 && /^pattern$/i.test(parts[0]) && /^[A-Za-z0-9]{1,6}$/.test(parts[1]) && parts.length === 2) {
+      candidate = `PAT-${parts[1].toUpperCase()}`
+    } else if (parts.length >= 2 && parts[0].length <= 6) {
+      const normalized = `${parts[0].toUpperCase()}-${parts.slice(1).join('-')}`
+      if (isCleanStandardCode(normalized)) {
+        candidate = normalized
+      }
+    }
+  }
+
+  const used = new Set(existingCodes.map((c) => c.trim().toLowerCase()))
+  if (candidate && !used.has(candidate.toLowerCase())) {
+    return candidate
+  }
+  if (candidate && existingCodes.length === 0) {
+    return candidate
+  }
+
+  // Generate clean sequential code: e.g. PAT-01, PAT-02, OLL-01
+  let seq = Math.max(1, fallbackIndex)
+  const prefixRe = new RegExp(`^${prefix}-0*(\\d+)$`, 'i')
+  for (const code of existingCodes) {
+    const m = prefixRe.exec(code.trim())
+    if (m) {
+      const n = Number(m[1])
+      if (Number.isFinite(n) && n >= seq) seq = n + 1
+    }
+  }
+  while (used.has(`${prefix}-${String(seq).padStart(2, '0')}`.toLowerCase())) {
+    seq++
+  }
+  return `${prefix}-${String(seq).padStart(2, '0')}`
+}
+
+export function normalizeAiStateName(rawName: unknown, code: string, fallbackIndex = 1): string {
+  let name = String(rawName ?? '').trim().replace(/\s+/g, ' ')
+  // Strip noisy AI prefixes
+  name = name.replace(/^(?:【\s*ai\s*】|ai[\s_-]*(?:推荐|自定义|生成|公式)[:：\-\s]*)/i, '').trim()
+
+  // Strip redundant leading code echo when followed by a real title (e.g. "PAT-01 六面回字" -> "六面回字")
+  if (code) {
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const strippedCode = name.replace(new RegExp(`^${escaped}(?:\\s*[·:\\-—|]\\s*|\\s+)`, 'i'), '').trim()
+    if (strippedCode.length >= 2) name = strippedCode
+  }
+
+  // When Chinese title already exists, strip verbose English parenthetical translation (e.g. "六面回字 (Cube in a Cube)")
+  if (/[\u4e00-\u9fff]/.test(name)) {
+    const cleaned = name
+      .replace(/\s*[（(][A-Za-z][A-Za-z0-9\s\-']{6,}[）)]\s*$/g, '')
+      .trim()
+    if (cleaned.length >= 2) name = cleaned
+  }
+
+  if (!name) return `自定义公式 ${fallbackIndex}`
+  return name.slice(0, 32)
+}
+
 export function buildAiAssistantSystemPrompt(
   locale: AppLocale,
   activeMode: CubeMode,
@@ -202,13 +324,13 @@ export function parseAiAssistantReply(rawText: string, defaultMode: CubeMode = '
         const formula = String(rec.formula ?? rec.alg ?? rec.algorithm ?? rec.content ?? '').trim()
         if (!formula) continue
         const cubeMode = normalizeCubeMode(rec.cubeMode ?? rec.mode, defaultMode)
-        const moduleName = String(rec.moduleName ?? rec.module ?? rec.system ?? 'AI 自定义公式').trim() || 'AI 自定义公式'
-        const setName = String(rec.setName ?? rec.set ?? '').trim() || undefined
-        const stateName =
-          String(rec.stateName ?? rec.name ?? rec.title ?? rec.code ?? `AI 公式 #${i + 1}`).trim() || `AI 公式 #${i + 1}`
-        const code = String(rec.code ?? stateName).trim().slice(0, 24) || stateName.slice(0, 24)
+        const moduleName = normalizeAiModuleName(rec.moduleName ?? rec.module ?? rec.system)
+        const setName = normalizeAiSetName(rec.setName ?? rec.set)
+        const rawCode = rec.code
+        const code = normalizeAiStateCode(rawCode, moduleName, i + 1)
+        const stateName = normalizeAiStateName(rec.stateName ?? rec.name ?? rec.title ?? rawCode, code, i + 1)
         const desc = String(rec.desc ?? rec.description ?? '').trim()
-        const remark = String(rec.remark ?? rec.note ?? '由 AI 助手生成').trim()
+        const remark = String(rec.remark ?? rec.note ?? 'AI 补充').trim()
         const hand = normalizeHand(rec.hand)
 
         const check = validateFormula(formula, cubeMode)
@@ -425,29 +547,41 @@ export function buildLibraryCustomSummary(library: LibraryStoreAdapter): string 
 }
 
 function findMatchingModule(modules: readonly ModuleRecord[], rawName: string): ModuleRecord | undefined {
-  const target = rawName.trim().toLowerCase()
-  if (!target) return undefined
-  const exact = modules.find((m) => m.name.trim().toLowerCase() === target)
+  const rawLower = rawName.trim().toLowerCase()
+  const target = normalizeAiModuleName(rawName).trim().toLowerCase()
+  if (!target && !rawLower) return undefined
+  const exact = modules.find(
+    (m) => m.name.trim().toLowerCase() === rawLower || m.name.trim().toLowerCase() === target
+  )
   if (exact) return exact
   const aliasPairs: Array<[RegExp, RegExp]> = [
-    [/^(lbl|层先|新手)$/i, /层先/i],
+    [/^(lbl|层先|层先法|新手)$/i, /层先/i],
     [/^(roux|桥式|cmll)$/i, /桥式|roux/i],
+    [/^(pattern|patterns|花式|图案|花式图案|魔方图案|魔方花式|造型)$/i, /花式|图案|pattern/i],
+    [/^zbll$/i, /^zbll$/i],
+    [/^zbls$/i, /^zbls$/i],
+    [/^coll$/i, /^coll$/i],
+    [/^(wv|冬季|冬季变体|winter)/i, /\bwv\b|冬季/i],
     [/^f2l$/i, /^f2l$/i],
     [/^oll$/i, /^oll$/i],
     [/^pll$/i, /^pll$/i],
     [/^ortega/i, /ortega/i],
-    [/^cll$/i, /cll/i],
+    [/^cll$/i, /^cll$/i],
     [/^(parity|特殊|翻棱|换棱|奇偶|四阶特殊|4x4特殊|4×4特殊)/i, /特殊|parity/i],
     [/^(redux|redux4|yau|降阶|降阶法|中心|拼棱|l2e|l2c)/i, /降阶|yau|中心|拼棱/i]
   ]
   for (const [inputRe, modRe] of aliasPairs) {
-    if (inputRe.test(target)) {
+    if (inputRe.test(target) || inputRe.test(rawLower)) {
       const hit = modules.find((m) => modRe.test(m.name))
       if (hit) return hit
     }
   }
   return modules.find(
-    (m) => m.name.toLowerCase().includes(target) || target.includes(m.name.toLowerCase())
+    (m) =>
+      m.name.toLowerCase().includes(target) ||
+      target.includes(m.name.toLowerCase()) ||
+      m.name.toLowerCase().includes(rawLower) ||
+      rawLower.includes(m.name.toLowerCase())
   )
 }
 
@@ -473,16 +607,18 @@ export async function applySingleFormulaProposal(
       await library.loadMode(proposal.cubeMode)
     }
 
-    let mod = findMatchingModule(library.modules, proposal.moduleName)
+    const cleanModuleName = normalizeAiModuleName(proposal.moduleName)
+    let mod = findMatchingModule(library.modules, cleanModuleName)
     let moduleId = mod?.id
     if (moduleId === undefined) {
       moduleId = await library.addModule(
-        proposal.moduleName,
-        `由 AI 助手创建的 ${proposal.cubeMode} 自定义公式体系`,
+        cleanModuleName,
+        `${proposal.cubeMode} 自定义公式体系`,
         '#8B5CF6'
       )
       mod = library.modules.find((m) => m.id === moduleId)
     }
+    const resolvedModuleName = mod?.name ?? cleanModuleName
 
     const modSets = library.getSetsByModule(moduleId)
     const builtInAllSet = modSets.find((s) => s.type === 'builtIn') ?? modSets[0]
@@ -490,15 +626,16 @@ export async function applySingleFormulaProposal(
       throw new Error('目标体系缺少内置状态集')
     }
 
+    const cleanSetName = normalizeAiSetName(proposal.setName)
     let targetSetId = builtInAllSet.id
-    if (proposal.setName && proposal.setName !== '全部状态' && proposal.setName !== 'All Cases') {
+    if (cleanSetName) {
       const existingSet = modSets.find(
-        (s) => s.name.trim().toLowerCase() === proposal.setName!.trim().toLowerCase()
+        (s) => s.name.trim().toLowerCase() === cleanSetName.trim().toLowerCase()
       )
       if (existingSet?.id) {
         targetSetId = existingSet.id
       } else {
-        targetSetId = await library.addSet(moduleId, proposal.setName, 'AI 助手自动分组')
+        targetSetId = await library.addSet(moduleId, cleanSetName, '自定义分组')
       }
     }
 
@@ -512,16 +649,25 @@ export async function applySingleFormulaProposal(
     )
 
     let stateId = matchedState?.id
+    let finalCode = matchedState?.code ?? proposal.code
+    let finalStateName = matchedState?.name ?? proposal.stateName
     if (stateId === undefined) {
+      finalCode = normalizeAiStateCode(
+        proposal.code,
+        resolvedModuleName,
+        existingStates.length + 1,
+        existingStates.map((s) => s.code)
+      )
+      finalStateName = normalizeAiStateName(proposal.stateName, finalCode, existingStates.length + 1)
       const autoSvg = generateAutoLegendSvg(proposal.cubeMode, proposal.formattedFormula || proposal.formula, {
-        moduleName: mod?.name ?? proposal.moduleName,
-        code: proposal.code,
-        stateName: proposal.stateName
+        moduleName: resolvedModuleName,
+        code: finalCode,
+        stateName: finalStateName
       })
       stateId = await library.addState(moduleId, targetSetId, {
-        code: proposal.code,
-        name: proposal.stateName,
-        desc: proposal.desc || `由 AI 助手添加（${proposal.moduleName}）`,
+        code: finalCode,
+        name: finalStateName,
+        desc: proposal.desc || `${resolvedModuleName} · ${finalStateName}`,
         image: autoSvg,
         imageType: 'svg'
       })
@@ -535,8 +681,12 @@ export async function applySingleFormulaProposal(
     if (duplicate) {
       return {
         ...proposal,
+        moduleName: resolvedModuleName,
+        setName: cleanSetName,
+        code: finalCode,
+        stateName: finalStateName,
         status: 'duplicate',
-        statusMessage: `公式库中已存在相同公式（${mod?.name ?? proposal.moduleName}）`,
+        statusMessage: `公式库中已存在相同公式（${resolvedModuleName}）`,
         targetModuleId: moduleId,
         targetSetId,
         targetStateId: stateId
@@ -546,14 +696,18 @@ export async function applySingleFormulaProposal(
     await library.addFormula(stateId, {
       content: proposal.formula,
       hand: proposal.hand,
-      remark: proposal.remark || '由 AI 助手添加',
+      remark: proposal.remark || 'AI 补充',
       isScramble: false
     })
 
     return {
       ...proposal,
+      moduleName: resolvedModuleName,
+      setName: cleanSetName,
+      code: finalCode,
+      stateName: finalStateName,
       status: 'added',
-      statusMessage: `已加入 ${proposal.cubeMode} · ${mod?.name ?? proposal.moduleName}`,
+      statusMessage: `已加入 ${proposal.cubeMode} · ${resolvedModuleName}`,
       targetModuleId: moduleId,
       targetSetId,
       targetStateId: stateId

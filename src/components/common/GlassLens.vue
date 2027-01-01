@@ -106,6 +106,155 @@ function drawSvg(
 const isVisibleColor = (c: string) =>
   !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c) && !/\/\s*0\)$/.test(c)
 
+type VisualLineRect = {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  height: number
+}
+
+function applyTextTransform(s: string, transform: string, lang: string | undefined): string {
+  if (transform === 'uppercase') return s.toLocaleUpperCase(lang)
+  if (transform === 'lowercase') return s.toLocaleLowerCase(lang)
+  return s
+}
+
+function fitTextWithEllipsis(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxW: number,
+  forceEllipsis = false
+): string {
+  if (maxW <= 1) return ''
+  const ellipsis = '…'
+  if (!forceEllipsis && ctx.measureText(text).width <= maxW + 0.5) return text
+  const ew = ctx.measureText(ellipsis).width
+  if (ew >= maxW) return ''
+  let lo = 0
+  let hi = text.length
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (ctx.measureText(text.slice(0, mid)).width + ew <= maxW + 0.5) lo = mid
+    else hi = mid - 1
+  }
+  return text.slice(0, lo).trimEnd() + ellipsis
+}
+
+function extractVisualTextLines(
+  node: Text,
+  elRect: DOMRect,
+  st: CSSStyleDeclaration
+): Array<{ text: string; rect: VisualLineRect; ellipsize: boolean; forceEllipsis: boolean }> {
+  const full = node.textContent ?? ''
+  const leading = /^\s*/.exec(full)?.[0].length ?? 0
+  const trailing = /\s*$/.exec(full)?.[0].length ?? 0
+  const startIdx = leading
+  const endIdx = full.length - trailing
+  if (startIdx >= endIdx) return []
+
+  const range = document.createRange()
+  range.setStart(node, startIdx)
+  range.setEnd(node, endIdx)
+  const rawRects = Array.from(range.getClientRects()).filter((rc) => rc.width > 0.5 && rc.height > 0.5)
+  if (rawRects.length === 0) {
+    const fallback = range.getBoundingClientRect()
+    if (fallback.width < 1 || fallback.height < 1) return []
+    return [
+      {
+        text: full.slice(startIdx, endIdx),
+        rect: {
+          left: fallback.left,
+          top: fallback.top,
+          right: fallback.right,
+          bottom: fallback.bottom,
+          height: fallback.height
+        },
+        ellipsize: st.textOverflow === 'ellipsis' && st.overflowX !== 'visible',
+        forceEllipsis: false
+      }
+    ]
+  }
+
+  // Merge inline boxes that share the same visual line
+  const merged: VisualLineRect[] = []
+  for (const rc of rawRects) {
+    const prev = merged[merged.length - 1]
+    if (prev && Math.abs(rc.top - prev.top) < Math.min(rc.height, prev.height) * 0.45) {
+      prev.left = Math.min(prev.left, rc.left)
+      prev.top = Math.min(prev.top, rc.top)
+      prev.right = Math.max(prev.right, rc.right)
+      prev.bottom = Math.max(prev.bottom, rc.bottom)
+      prev.height = prev.bottom - prev.top
+    } else {
+      merged.push({ left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom, height: rc.height })
+    }
+  }
+
+  if (merged.length === 1) {
+    return [
+      {
+        text: full.slice(startIdx, endIdx),
+        rect: merged[0],
+        ellipsize: st.textOverflow === 'ellipsis' && st.overflowX !== 'visible',
+        forceEllipsis: false
+      }
+    ]
+  }
+
+  const lineClamp = parseInt(st.getPropertyValue('-webkit-line-clamp'), 10) || 0
+  let visible = merged
+  if (st.overflowY !== 'visible') {
+    const inBounds = visible.filter((lr) => (lr.top + lr.bottom) / 2 <= elRect.bottom + 1.5)
+    if (inBounds.length > 0) visible = inBounds
+  }
+  if (lineClamp > 0 && visible.length > lineClamp) {
+    visible = visible.slice(0, lineClamp)
+  }
+  const clamped = merged.length > visible.length
+
+  // Binary-search exact character break indices matching the browser's native line layout
+  const charRange = document.createRange()
+  const charTopAt = (idx: number): number => {
+    charRange.setStart(node, idx)
+    charRange.setEnd(node, Math.min(endIdx, idx + 1))
+    const cr = charRange.getBoundingClientRect()
+    return cr.height > 0.5 && cr.width > 0.1 ? cr.top : -Infinity
+  }
+  const findNextLineStart = (from: number, to: number, thresholdY: number): number => {
+    let lo = from
+    let hi = to
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      const top = charTopAt(mid)
+      if (top !== -Infinity && top > thresholdY) hi = mid
+      else lo = mid + 1
+    }
+    return lo
+  }
+
+  const lines: Array<{ text: string; rect: VisualLineRect; ellipsize: boolean; forceEllipsis: boolean }> = []
+  let cursor = startIdx
+  for (let i = 0; i < visible.length; i++) {
+    const cur = visible[i]
+    const isLastVisible = i === visible.length - 1
+    const thresholdY = cur.top + cur.height * 0.45
+    const lineEnd =
+      isLastVisible && !clamped ? endIdx : findNextLineStart(cursor, endIdx, thresholdY)
+    const slice = full.slice(cursor, lineEnd).trim()
+    cursor = lineEnd
+    if (slice) {
+      lines.push({
+        text: slice,
+        rect: cur,
+        ellipsize: isLastVisible && (clamped || lineClamp > 0 || (st.textOverflow === 'ellipsis' && st.overflowX !== 'visible')),
+        forceEllipsis: isLastVisible && clamped
+      })
+    }
+  }
+  return lines
+}
+
 function paintOptions(
   back: CanvasRenderingContext2D,
   front: CanvasRenderingContext2D | null,
@@ -196,39 +345,42 @@ function paintOptions(
       }
     }
 
+    const padRight = parseFloat(st.paddingRight) || 0
     for (const n of el.childNodes) {
       if (n instanceof Element) {
         walk(n)
       } else if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) {
-        const range = document.createRange()
-        range.selectNodeContents(n)
-        const m = range.getBoundingClientRect()
-        if (m.width < 1) continue
-        const raw = n.textContent.trim()
-        const text =
-          st.textTransform === 'uppercase'
-            ? raw.toLocaleUpperCase(lang)
-            : st.textTransform === 'lowercase'
-              ? raw.toLocaleLowerCase(lang)
-              : raw
+        const visualLines = extractVisualTextLines(n as Text, r, st)
+        if (visualLines.length === 0) continue
         const targets: Array<readonly [CanvasRenderingContext2D, string]> = front
           ? [
               [back, through(st.color)],
               [front, selectedColor]
             ]
           : [[back, through(st.color)]]
+        const fontSizePx = parseFloat(st.fontSize) || 12
         for (const [ctx, color] of targets) {
           ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`
           ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing
           ctx.textAlign = 'left'
           ctx.textBaseline = 'alphabetic'
-          const mt = ctx.measureText(text)
           ctx.fillStyle = color
-          ctx.fillText(
-            text,
-            m.left - o.left,
-            m.top - o.top + (m.height - mt.fontBoundingBoxAscent - mt.fontBoundingBoxDescent) / 2 + mt.fontBoundingBoxAscent
-          )
+          for (const line of visualLines) {
+            let text = applyTextTransform(line.text, st.textTransform, lang)
+            if (line.ellipsize) {
+              const availW = Math.max(0, r.right - padRight - line.rect.left)
+              text = fitTextWithEllipsis(ctx, text, availW, line.forceEllipsis)
+            }
+            if (!text) continue
+            const mt = ctx.measureText(text)
+            const ascent = mt.fontBoundingBoxAscent ?? fontSizePx * 0.82
+            const descent = mt.fontBoundingBoxDescent ?? fontSizePx * 0.22
+            ctx.fillText(
+              text,
+              line.rect.left - o.left,
+              line.rect.top - o.top + (line.rect.height - ascent - descent) / 2 + ascent
+            )
+          }
         }
       }
     }

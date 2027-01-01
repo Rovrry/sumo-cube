@@ -1058,9 +1058,6 @@ async function goToAiSettings() {
                               <span v-if="telemetry.loadedSkills.length > 0" class="ml-1 text-[10px] font-medium" style="color: var(--accent)">
                                 ({{ telemetry.loadedSkills.map(skillLabel).join(' / ') }})
                               </span>
-                              <span v-else class="ml-1 text-[10px]" style="color: var(--text-muted)">
-                                ({{ isEn ? 'Idle · 0 overhead' : '未加载 · 零干扰' }})
-                              </span>
                             </span>
                           </span>
                           <div class="flex shrink-0 items-center gap-3 font-mono tabular-nums">

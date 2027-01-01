@@ -776,4 +776,65 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     expect(renderAiMarkdownToHtml('支持 3*3 和 **加粗**')).toContain('3*3')
     expect(cleanReasoningText('### 思考\n* 检查 **F2L** 停顿')).toBe('思考\n• 检查 F2L 停顿')
   })
+
+  it('normalizes verbose AI formula codes, redundant bilingual titles, and generic AI module/set fillers cleanly', async () => {
+    const library = useLibraryStore()
+    await library.loadMode('3x3')
+
+    const parsed = parseAiAssistantReply(
+      [
+        '已整理两条花式图案公式：',
+        '```sumo-formulas',
+        JSON.stringify({
+          autoAdd: true,
+          items: [
+            {
+              cubeMode: '3x3',
+              moduleName: 'AI 花式图案',
+              setName: 'AI 推荐公式',
+              code: 'Pattern-CubeInCube',
+              stateName: '六面回字 (Cube in a Cube)',
+              formula: "F L F U' R U F2 L2 U' L' B D' B' L2 U"
+            },
+            {
+              cubeMode: '3x3',
+              moduleName: 'Pattern',
+              setName: 'AI Custom',
+              code: 'Pattern-SixSpotsLongName',
+              stateName: 'AI推荐：六面点心 (Six Spots Pattern)',
+              formula: "U D' R L' F B' U D'"
+            }
+          ]
+        }),
+        '```'
+      ].join('\n'),
+      '3x3'
+    )
+
+    expect(parsed.proposals).toHaveLength(2)
+    expect(parsed.proposals[0].moduleName).toBe('花式图案')
+    expect(parsed.proposals[0].setName).toBeUndefined()
+    expect(parsed.proposals[0].code).toBe('PAT-01')
+    expect(parsed.proposals[0].stateName).toBe('六面回字')
+
+    expect(parsed.proposals[1].setName).toBeUndefined()
+    expect(parsed.proposals[1].stateName).toBe('六面点心')
+
+    const res1 = await applySingleFormulaProposal(parsed.proposals[0], library)
+    expect(res1.status).toBe('added')
+    expect(res1.moduleName).toBe('花式图案')
+    expect(res1.code).toBe('PAT-01')
+
+    // Second pattern lands in the SAME 花式图案 module with auto-incremented sequential code PAT-02
+    const res2 = await applySingleFormulaProposal(parsed.proposals[1], library)
+    expect(res2.status).toBe('added')
+    expect(res2.moduleName).toBe('花式图案')
+    expect(res2.targetModuleId).toBe(res1.targetModuleId)
+    expect(res2.code).toBe('PAT-02')
+    expect(res2.stateName).toBe('六面点心')
+
+    // No noisy "AI 推荐公式" or "AI Custom" sets created
+    const sets = library.getSetsByModule(res1.targetModuleId!)
+    expect(sets.some((s) => /AI 推荐公式|AI Custom/i.test(s.name))).toBe(false)
+  })
 })
