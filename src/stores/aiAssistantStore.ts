@@ -963,10 +963,17 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
       : builtPrompt.systemPrompt
 
     const activeSlice = messages.value.slice(Math.max(0, compressedUpToIndex.value))
-    const historyTurns: AiChatTurn[] = activeSlice.map((m) => ({
-      role: m.role,
-      content: m.content
-    }))
+    const historyTurns: AiChatTurn[] = []
+    for (const m of activeSlice) {
+      const content = m.content.trim()
+      if (!content) continue
+      const prev = historyTurns[historyTurns.length - 1]
+      if (prev && prev.role === m.role) {
+        prev.content = `${prev.content}\n\n${content}`
+      } else {
+        historyTurns.push({ role: m.role, content })
+      }
+    }
 
     const routeDoneAt = performance.now()
     patchRunStep('route', { status: 'done', durationMs: Math.max(10, Math.round(routeDoneAt - runStart)) })
@@ -1003,7 +1010,7 @@ export const useAiAssistantStore = defineStore('aiAssistant', () => {
         requestId,
         thinkingDepthOverride: depth,
         messages: historyTurns,
-        maxTokens: 1600
+        maxTokens: 4096
       })
 
       if (activeRequestId !== requestId) {

@@ -576,11 +576,21 @@ function buildModelsEndpoint(protocol: AiApiProtocol, baseUrl: string): string {
  * and extracts them cleanly into `reasoningContent`.
  */
 export function splitInlineThinkTags(rawText: string): { content: string; reasoning?: string } {
-  const match = rawText.match(/<think>([\s\S]*?)<\/think>/i)
-  if (!match) return { content: rawText.trim() }
-  const reasoning = match[1].trim()
-  const content = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
-  return { content, reasoning: reasoning || undefined }
+  const closedMatches = Array.from(rawText.matchAll(/<think>([\s\S]*?)<\/think>/gi))
+  let working = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '')
+  const reasonParts = closedMatches.map((m) => m[1].trim()).filter(Boolean)
+
+  const unclosedMatch = working.match(/<think>([\s\S]*)$/i)
+  if (unclosedMatch) {
+    const partial = unclosedMatch[1].trim()
+    if (partial) reasonParts.push(partial)
+    working = working.slice(0, unclosedMatch.index ?? 0)
+  }
+
+  return {
+    content: working.trim(),
+    reasoning: reasonParts.length > 0 ? reasonParts.join('\n\n') : undefined
+  }
 }
 
 /**
@@ -698,7 +708,7 @@ export async function fetchGatewayModels(
 export function parseSseDeltaChunk(
   protocol: AiApiProtocol,
   payloadStr: string
-): { deltaText?: string; deltaReasoning?: string; done?: boolean } {
+): { deltaText?: string; deltaReasoning?: string; done?: boolean; finishReason?: string } {
   const trimmed = payloadStr.trim()
   if (!trimmed) return {}
   if (trimmed === '[DONE]') return { done: true }
@@ -712,6 +722,10 @@ export function parseSseDeltaChunk(
 
   if (protocol === 'anthropic') {
     if (json.type === 'message_stop') return { done: true }
+    if (json.type === 'message_delta' && json.delta && typeof json.delta === 'object') {
+      const sr = (json.delta as Record<string, unknown>).stop_reason
+      if (typeof sr === 'string' && sr) return { finishReason: sr }
+    }
     if (json.type === 'content_block_delta' && json.delta && typeof json.delta === 'object') {
       const d = json.delta as Record<string, unknown>
       if (d.type === 'text_delta' && typeof d.text === 'string') {
@@ -724,21 +738,42 @@ export function parseSseDeltaChunk(
     return {}
   }
 
+  if (json.type === 'response.output_text.delta' && typeof json.delta === 'string') {
+    return { deltaText: json.delta }
+  }
+
   // OpenAI-compatible & Ollama /v1/chat/completions SSE
   if (Array.isArray(json.choices) && json.choices.length > 0) {
     const first = json.choices[0] as {
-      delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown }
+      delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; thinking?: unknown }
       finish_reason?: unknown
     }
-    const deltaText = typeof first?.delta?.content === 'string' ? first.delta.content : undefined
+    const rawDeltaContent = first?.delta?.content
+    const deltaText =
+      typeof rawDeltaContent === 'string'
+        ? rawDeltaContent
+        : Array.isArray(rawDeltaContent)
+          ? rawDeltaContent
+              .map((item) =>
+                typeof item === 'string'
+                  ? item
+                  : item && typeof item === 'object' && typeof (item as Record<string, unknown>).text === 'string'
+                    ? String((item as Record<string, unknown>).text)
+                    : ''
+              )
+              .join('')
+          : undefined
     const deltaReasoning =
       typeof first?.delta?.reasoning_content === 'string'
         ? first.delta.reasoning_content
         : typeof first?.delta?.reasoning === 'string'
           ? first.delta.reasoning
-          : undefined
-    const done = Boolean(first?.finish_reason && first.finish_reason !== null)
-    return { deltaText, deltaReasoning, done }
+          : typeof first?.delta?.thinking === 'string'
+            ? first.delta.thinking
+            : undefined
+    const finishReason = typeof first?.finish_reason === 'string' ? first.finish_reason : undefined
+    const done = Boolean(finishReason)
+    return { deltaText, deltaReasoning, done, finishReason }
   }
 
   // Ollama native NDJSON fallback ({ message: { content, thinking }, done })
@@ -754,6 +789,44 @@ export function parseSseDeltaChunk(
   return json.done === true ? { done: true } : {}
 }
 
+function sanitizeConversationTurns(turns: readonly AiChatTurn[]): AiChatTurn[] {
+  const normalized: AiChatTurn[] = []
+  for (const turn of turns) {
+    const content = typeof turn?.content === 'string' ? turn.content.trim() : ''
+    if (!content) continue
+    const role: AiChatTurn['role'] = turn.role === 'assistant' ? 'assistant' : 'user'
+    const prev = normalized[normalized.length - 1]
+    if (prev && prev.role === role) {
+      prev.content = `${prev.content}\n\n${content}`
+    } else {
+      normalized.push({ role, content })
+    }
+  }
+  while (normalized.length > 1 && normalized[0].role !== 'user') {
+    normalized.shift()
+  }
+  return normalized
+}
+
+function stepDownThinkingDepth(depth: AiThinkingDepth): AiThinkingDepth {
+  if (depth === 'max' || depth === 'xhigh' || depth === 'high') return 'low'
+  return 'off'
+}
+
+function extractMaxTokensCapFromError(errorText: string, currentMax: number): number | null {
+  if (!/max_tokens|max_completion_tokens|output.?tokens|token.?limit/i.test(errorText)) return null
+  const numMatch = /(?:<=|max(?:imum)?(?:\s+is|\s+allowed)?|limit(?:\s+is)?|up\s+to|range[^0-9]{0,16}\d+\s*[-~to]+\s*)(\d{3,6})/i.exec(errorText)
+  if (numMatch) {
+    const parsed = Number(numMatch[1])
+    if (Number.isFinite(parsed) && parsed >= 512 && parsed < currentMax) {
+      return Math.min(16384, parsed)
+    }
+  }
+  if (currentMax > 8192) return 8192
+  if (currentMax > 4096) return 4096
+  return null
+}
+
 export function buildThinkingRequestBody(params: {
   protocol: AiApiProtocol
   model: string
@@ -762,14 +835,20 @@ export function buildThinkingRequestBody(params: {
   messages?: AiChatTurn[]
   thinkingDepth: AiThinkingDepth
   maxTokens: number
+  maxTokensCap?: number
   includeThinkingParams: boolean
   stream?: boolean
 }): Record<string, unknown> {
   const depth = params.includeThinkingParams ? params.thinkingDepth : 'off'
-  const conversationTurns: AiChatTurn[] =
+  const rawTurns: AiChatTurn[] =
     Array.isArray(params.messages) && params.messages.length > 0
       ? params.messages
       : [{ role: 'user', content: params.userPrompt }]
+  const sanitized = sanitizeConversationTurns(rawTurns)
+  const conversationTurns: AiChatTurn[] =
+    sanitized.length > 0 ? sanitized : [{ role: 'user', content: params.userPrompt || 'Hello' }]
+  const clampTokens = (n: number) =>
+    params.maxTokensCap && params.maxTokensCap > 0 ? Math.min(n, params.maxTokensCap) : n
 
   if (params.protocol === 'anthropic') {
     if (depth !== 'off') {
@@ -781,10 +860,12 @@ export function buildThinkingRequestBody(params: {
         xhigh: 16384,
         max: 32768
       }
-      const budget = budgetMap[depth]
+      const rawBudget = budgetMap[depth]
+      const targetMax = clampTokens(rawBudget + Math.max(2048, params.maxTokens))
+      const budget = Math.min(rawBudget, Math.max(512, targetMax - 1024))
       const body: Record<string, unknown> = {
         model: params.model,
-        max_tokens: budget + Math.max(1200, params.maxTokens),
+        max_tokens: targetMax,
         thinking: { type: 'enabled', budget_tokens: budget },
         system: params.systemPrompt,
         messages: conversationTurns.map((m) => ({ role: m.role, content: m.content }))
@@ -794,7 +875,7 @@ export function buildThinkingRequestBody(params: {
     }
     const body: Record<string, unknown> = {
       model: params.model,
-      max_tokens: params.maxTokens,
+      max_tokens: clampTokens(params.maxTokens),
       temperature: 0.25,
       system: params.systemPrompt,
       messages: conversationTurns.map((m) => ({ role: m.role, content: m.content }))
@@ -805,17 +886,17 @@ export function buildThinkingRequestBody(params: {
 
   const maxTokensByDepth: Record<AiThinkingDepth, number> = {
     off: params.maxTokens,
-    minimal: Math.max(1200, params.maxTokens),
-    low: Math.max(1600, params.maxTokens),
-    medium: Math.max(2600, params.maxTokens),
-    high: Math.max(3800, params.maxTokens),
-    xhigh: Math.max(5200, params.maxTokens),
-    max: Math.max(8192, params.maxTokens)
+    minimal: Math.max(4096, params.maxTokens),
+    low: Math.max(6144, params.maxTokens),
+    medium: Math.max(8192, params.maxTokens),
+    high: Math.max(16384, params.maxTokens),
+    xhigh: Math.max(24576, params.maxTokens),
+    max: Math.max(32768, params.maxTokens)
   }
 
   const baseBody: Record<string, unknown> = {
     model: params.model,
-    max_tokens: maxTokensByDepth[depth],
+    max_tokens: clampTokens(maxTokensByDepth[depth]),
     messages: [
       { role: 'system', content: params.systemPrompt },
       ...conversationTurns.map((m) => ({ role: m.role, content: m.content }))
@@ -875,7 +956,7 @@ function extractUsageFromObject(raw: unknown): AiTokenUsage | undefined {
 function parseNonStreamCompletionJson(
   protocol: AiApiProtocol,
   rawText: string
-): { content: string; reasoningContent: string; usage?: AiTokenUsage } {
+): { content: string; reasoningContent: string; usage?: AiTokenUsage; finishReason?: string } {
   const json = JSON.parse(rawText) as Record<string, unknown>
   const usage = extractUsageFromObject(json.usage ?? json)
   if (protocol === 'anthropic') {
@@ -894,13 +975,15 @@ function parseNonStreamCompletionJson(
     return {
       content: textParts.join('\n').trim(),
       reasoningContent: thinkParts.join('\n\n').trim(),
-      usage
+      usage,
+      finishReason: typeof json.stop_reason === 'string' ? json.stop_reason : undefined
     }
   }
 
   const choices = Array.isArray(json.choices) ? json.choices : []
   const first = choices[0] as {
     text?: unknown
+    finish_reason?: unknown
     message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; thinking?: unknown }
   } | undefined
   const rawContent =
@@ -933,7 +1016,8 @@ function parseNonStreamCompletionJson(
   return {
     content: split.content,
     reasoningContent: explicitReason || split.reasoning || '',
-    usage
+    usage,
+    finishReason: typeof first?.finish_reason === 'string' ? first.finish_reason : undefined
   }
 }
 
@@ -1002,7 +1086,12 @@ async function callLlmRaw(params: {
   const reqId = params.requestId || `ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const useStream = Boolean(params.stream && params.onChunk)
 
-  const sendAttempt = async (includeThinkingParams: boolean) => {
+  const sendAttempt = async (opts: {
+    thinkingDepth: AiThinkingDepth
+    includeThinkingParams: boolean
+    maxTokensCap?: number
+    stream?: boolean
+  }) => {
     const controller = new AbortController()
     const abortEntry = { controller, cancelledByUser: false }
     activeAbortControllers.set(reqId, abortEntry)
@@ -1012,6 +1101,7 @@ async function callLlmRaw(params: {
       controller.abort()
     }, timeoutMs)
     const t0 = Date.now()
+    const attemptStream = opts.stream ?? useStream
     try {
       const bodyObj = buildThinkingRequestBody({
         protocol: params.protocol,
@@ -1019,14 +1109,19 @@ async function callLlmRaw(params: {
         systemPrompt: params.systemPrompt,
         userPrompt: params.userPrompt,
         messages: params.messages,
-        thinkingDepth: params.thinkingDepth,
+        thinkingDepth: opts.thinkingDepth,
         maxTokens,
-        includeThinkingParams,
-        stream: useStream
+        maxTokensCap: opts.maxTokensCap,
+        includeThinkingParams: opts.includeThinkingParams,
+        stream: attemptStream
       })
+      const sentMaxTokens = typeof bodyObj.max_tokens === 'number' ? bodyObj.max_tokens : maxTokens
+      const reqHeaders = attemptStream
+        ? headers
+        : { ...headers, Accept: 'application/json' }
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers,
+        headers: reqHeaders,
         body: JSON.stringify(bodyObj),
         signal: controller.signal
       })
@@ -1042,13 +1137,16 @@ async function callLlmRaw(params: {
           content: '',
           reasoningContent: '',
           usage: undefined,
+          finishReason: undefined as string | undefined,
+          sentMaxTokens,
+          usedDepth: opts.includeThinkingParams ? opts.thinkingDepth : ('off' as AiThinkingDepth),
           abortEntry,
           timedOut
         }
       }
 
       const contentType = (res.headers.get('content-type') || '').toLowerCase()
-      const shouldParseAsStream = useStream && Boolean(res.body) && !contentType.includes('application/json')
+      const shouldParseAsStream = attemptStream && Boolean(res.body) && !contentType.includes('application/json')
 
       if (!shouldParseAsStream || !res.body) {
         const rawText = await res.text()
@@ -1071,6 +1169,9 @@ async function callLlmRaw(params: {
           content: parsed.content,
           reasoningContent: parsed.reasoningContent,
           usage: parsed.usage,
+          finishReason: parsed.finishReason,
+          sentMaxTokens,
+          usedDepth: opts.includeThinkingParams ? opts.thinkingDepth : ('off' as AiThinkingDepth),
           abortEntry,
           timedOut
         }
@@ -1083,6 +1184,7 @@ async function callLlmRaw(params: {
       let rawTextAcc = ''
       let explicitReasonAcc = ''
       let streamedUsage: AiTokenUsage | undefined
+      let streamFinishReason: string | undefined
 
       const mergeStreamUsage = (payload: string) => {
         if (!payload || payload === '[DONE]') return
@@ -1122,6 +1224,7 @@ async function callLlmRaw(params: {
         const payload = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed
         mergeStreamUsage(payload)
         const chunk = parseSseDeltaChunk(params.protocol, payload)
+        if (chunk.finishReason) streamFinishReason = chunk.finishReason
         if (chunk.deltaReasoning) {
           explicitReasonAcc += chunk.deltaReasoning
           params.onChunk?.({ requestId: reqId, deltaReasoning: chunk.deltaReasoning })
@@ -1167,6 +1270,9 @@ async function callLlmRaw(params: {
         content: split.content,
         reasoningContent: (explicitReasonAcc.trim() || split.reasoning || '').trim(),
         usage: streamedUsage,
+        finishReason: streamFinishReason,
+        sentMaxTokens,
+        usedDepth: opts.includeThinkingParams ? opts.thinkingDepth : ('off' as AiThinkingDepth),
         abortEntry,
         timedOut
       }
@@ -1182,20 +1288,45 @@ async function callLlmRaw(params: {
   }
 
   try {
-    let attempt = await sendAttempt(params.thinkingDepth !== 'off')
+    let activeDepth: AiThinkingDepth = params.thinkingDepth
+    let activeIncludeThinking = params.thinkingDepth !== 'off'
+    let activeMaxCap: number | undefined
+
+    let attempt = await sendAttempt({
+      thinkingDepth: activeDepth,
+      includeThinkingParams: activeIncludeThinking
+    })
 
     // Graceful retry without thinking parameters if the chosen non-reasoning model rejects reasoning_effort / thinking / think
     if (
       !attempt.res.ok &&
       attempt.res.status === 400 &&
-      params.thinkingDepth !== 'off' &&
+      activeIncludeThinking &&
       /reasoning|thinking|think|unsupported|unknown|invalid_request/i.test(attempt.rawText)
     ) {
-      attempt = await sendAttempt(false)
+      activeIncludeThinking = false
+      activeDepth = 'off'
+      attempt = await sendAttempt({
+        thinkingDepth: 'off',
+        includeThinkingParams: false,
+        maxTokensCap: activeMaxCap
+      })
     }
 
-    const { res, latencyMs, rawText, content, reasoningContent, usage } = attempt
-    if (!res.ok) {
+    if (!attempt.res.ok && attempt.res.status === 400) {
+      const cap = extractMaxTokensCapFromError(attempt.rawText, attempt.sentMaxTokens)
+      if (cap) {
+        activeMaxCap = cap
+        attempt = await sendAttempt({
+          thinkingDepth: activeDepth,
+          includeThinkingParams: activeIncludeThinking,
+          maxTokensCap: activeMaxCap
+        })
+      }
+    }
+
+    if (!attempt.res.ok) {
+      const { res, latencyMs, rawText } = attempt
       if (res.status === 401 || res.status === 403) {
         return { ok: false, latencyMs, error: `鉴权失败 (${res.status})：请检查 API Key 是否有效或有余额` }
       }
@@ -1208,13 +1339,47 @@ async function callLlmRaw(params: {
       return { ok: false, latencyMs, error: `模型服务返回错误 (${res.status})：${rawText.slice(0, 200)}` }
     }
 
+    // Auto-recover when thinking exhausted max_tokens (leaving content empty) or transient empty stream occurred
+    if (!attempt.content && !params.allowReasoningOnlyReply) {
+      if (activeDepth !== 'off') {
+        const fallbackDepth = stepDownThinkingDepth(activeDepth)
+        const retryAttempt = await sendAttempt({
+          thinkingDepth: fallbackDepth,
+          includeThinkingParams: fallbackDepth !== 'off',
+          maxTokensCap: activeMaxCap,
+          stream: false
+        })
+        if (retryAttempt.res.ok && retryAttempt.content) {
+          attempt = retryAttempt
+        }
+      } else if (useStream) {
+        const retryAttempt = await sendAttempt({
+          thinkingDepth: 'off',
+          includeThinkingParams: false,
+          maxTokensCap: activeMaxCap,
+          stream: false
+        })
+        if (retryAttempt.res.ok && retryAttempt.content) {
+          attempt = retryAttempt
+        }
+      }
+    }
+
+    const { latencyMs, rawText, content, reasoningContent, usage, finishReason, usedDepth } = attempt
     const effectiveContent =
       content ||
       (params.allowReasoningOnlyReply
         ? reasoningContent || (hasValidCompletionEnvelope(rawText) ? 'OK (推理模型已响应)' : '')
         : '')
     if (!effectiveContent) {
-      return { ok: false, latencyMs, error: '大模型返回内容为空，请确认模型名配置正确' }
+      if (reasoningContent || finishReason === 'length' || finishReason === 'max_tokens') {
+        return {
+          ok: false,
+          latencyMs,
+          error: '模型深度思考耗尽了输出长度上限，未能生成正文；建议切换更低的思考深度后重试'
+        }
+      }
+      return { ok: false, latencyMs, error: '大模型返回内容为空，请稍后重试或检查模型配置' }
     }
 
     return {
@@ -1224,7 +1389,7 @@ async function callLlmRaw(params: {
       latencyMs,
       model: params.model,
       protocol: params.protocol,
-      thinkingDepth: params.thinkingDepth,
+      thinkingDepth: usedDepth,
       usage
     }
   } catch (err) {
@@ -1297,7 +1462,7 @@ export async function runExternalLlmCompletion(
     systemPrompt,
     userPrompt,
     messages: options?.messages,
-    maxTokens: options?.maxTokens ?? 950,
+    maxTokens: options?.maxTokens ?? 2048,
     stream: Boolean(options?.onChunk),
     requestId: options?.requestId,
     onChunk: options?.onChunk

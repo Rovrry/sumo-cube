@@ -178,7 +178,7 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
       includeThinkingParams: true
     })
     expect(oaiXHigh.reasoning_effort).toBe('xhigh')
-    expect(oaiXHigh.max_tokens).toBe(5200)
+    expect(oaiXHigh.max_tokens).toBe(24576)
 
     const oaiMax = buildThinkingRequestBody({
       protocol: 'openai-compat',
@@ -190,7 +190,7 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
       includeThinkingParams: true
     })
     expect(oaiMax.reasoning_effort).toBe('max')
-    expect(oaiMax.max_tokens).toBe(8192)
+    expect(oaiMax.max_tokens).toBe(32768)
 
     const claudeMed = buildThinkingRequestBody({
       protocol: 'anthropic',
@@ -240,6 +240,33 @@ describe('L1–L3 AI solve analyzer & external LLM gateway', () => {
     const split = splitInlineThinkTags('<think>正在检查 F2L 停顿</think>{"l3Summary":"完成"}')
     expect(split.reasoning).toBe('正在检查 F2L 停顿')
     expect(split.content).toBe('{"l3Summary":"完成"}')
+
+    // Unclosed <think> tag from truncated output stays out of content cleanly
+    const truncatedSplit = splitInlineThinkTags('<think>正在深度推理三阶盲拧循环...')
+    expect(truncatedSplit.content).toBe('')
+    expect(truncatedSplit.reasoning).toContain('正在深度推理')
+
+    // Consecutive user turns are merged cleanly to satisfy strict alternating role gateways
+    const mergedBody = buildThinkingRequestBody({
+      protocol: 'openai-compat',
+      model: 'deepseek-flash',
+      systemPrompt: 'sys',
+      userPrompt: 'fallback',
+      messages: [
+        { role: 'user', content: '第一句' },
+        { role: 'user', content: '重试第二句' },
+        { role: 'assistant', content: '收到' },
+        { role: 'user', content: '继续' }
+      ],
+      thinkingDepth: 'high',
+      maxTokens: 4096,
+      includeThinkingParams: true
+    })
+    const sentMessages = mergedBody.messages as Array<{ role: string; content: string }>
+    expect(sentMessages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+    expect(sentMessages[1].content).toContain('第一句')
+    expect(sentMessages[1].content).toContain('重试第二句')
+    expect(mergedBody.max_tokens).toBe(16384)
   })
 
   it('validates external LLM endpoint URLs and exposes DeepSeek and Custom presets', () => {

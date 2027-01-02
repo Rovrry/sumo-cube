@@ -24,7 +24,11 @@ import {
 import { useLibraryStore } from '@/stores/libraryStore'
 import { useSmartCubeStore } from '@/stores/smartCubeStore'
 import { cleanReasoningText, renderAiMarkdownToHtml } from '@/utils/aiMarkdown'
-import { resetLocalAiGatewayForTests, saveLocalAiConfig } from '@/utils/mobileAiGateway'
+import {
+  resetLocalAiGatewayForTests,
+  runLocalAiCompletion,
+  saveLocalAiConfig
+} from '@/utils/mobileAiGateway'
 import { platformBridge } from '@/utils/platformBridge'
 
 describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCube Guards', () => {
@@ -836,5 +840,101 @@ describe('AI Formula Assistant (Add / Delete / Model & Depth Switcher) & SmartCu
     // No noisy "AI 推荐公式" or "AI Custom" sets created
     const sets = library.getSetsByModule(res1.targetModuleId!)
     expect(sets.some((s) => /AI 推荐公式|AI Custom/i.test(s.name))).toBe(false)
+  })
+
+  it('auto-recovers from reasoning-exhausted empty content and HTTP 400 max_tokens caps without returning empty-content errors', async () => {
+    saveLocalAiConfig({
+      enabled: true,
+      presetId: 'deepseek',
+      protocol: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-flash',
+      thinkingDepth: 'high',
+      pauseThresholdMode: 'auto',
+      customPauseThresholdMs: 400,
+      apiKey: 'sk-recovery-test-key'
+    })
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    // Case 1: High-depth reasoning exhausts max_tokens -> content is empty, finish_reason is 'length' -> auto-retries at 'low' and succeeds
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'length',
+                message: {
+                  role: 'assistant',
+                  content: '',
+                  reasoning_content: '长时间深度思考占满了输出上限...'
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  role: 'assistant',
+                  content: '已为你整理好三阶盲拧基础公式。',
+                  reasoning_content: '简要思考'
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      )
+
+    const res1 = await runLocalAiCompletion('sys', '没看到啊，你确定添加了吗？', {
+      thinkingDepthOverride: 'high',
+      maxTokens: 4096
+    })
+    expect(res1.ok).toBe(true)
+    expect(res1.content).toBe('已为你整理好三阶盲拧基础公式。')
+    expect(res1.thinkingDepth).toBe('low')
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    const firstReqBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body ?? '{}'))
+    const secondReqBody = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body ?? '{}'))
+    expect(firstReqBody.max_tokens).toBe(16384)
+    expect(firstReqBody.reasoning_effort).toBe('high')
+    expect(secondReqBody.reasoning_effort).toBe('low')
+
+    // Case 2: Relay rejects max_tokens=16384 with HTTP 400 cap -> automatically clamps to 8192 and succeeds
+    fetchSpy.mockClear()
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { message: 'Invalid max_tokens: maximum allowed is 8192' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '降档限流后成功返回' } }]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      )
+
+    const res2 = await runLocalAiCompletion('sys', '继续讲解三循环', {
+      thinkingDepthOverride: 'high',
+      maxTokens: 4096
+    })
+    expect(res2.ok).toBe(true)
+    expect(res2.content).toBe('降档限流后成功返回')
+    const clampedReqBody = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body ?? '{}'))
+    expect(clampedReqBody.max_tokens).toBe(8192)
+
+    fetchSpy.mockRestore()
   })
 })
