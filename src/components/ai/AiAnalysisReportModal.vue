@@ -146,7 +146,7 @@ async function copyMarkdownReport() {
                     class="text-[11px] px-2 py-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold inline-flex items-center gap-1"
                   >
                     <Zap class="w-3 h-3" />
-                    {{ isEn ? 'Instant Cache · 0ms' : '缓存秒开 · 0ms' }}
+                    {{ isEn ? 'Cached' : '已缓存' }}
                   </span>
                   <span
                     v-else-if="report.llmMeta.latencyMs && !analyzing"

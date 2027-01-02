@@ -455,7 +455,7 @@ async function handleRunAiAnalysis(forceRefresh = false): Promise<void> {
     report.llmMeta.cached
       ? isEn.value
         ? 'Loaded cached AI coaching report (0ms)'
-        : '已秒开缓存 AI 复盘报告（0ms）'
+        : '已打开缓存 AI 复盘报告'
       : isEn.value
         ? `AI coaching report ready (${report.llmMeta.model})`
         : `AI 深度复盘已生成（${report.llmMeta.model}）`,
