@@ -1652,6 +1652,17 @@ describe('UI component smoke tests', () => {
       expect(wrapper.find('[data-testid="mobile-smartcube-debug-accordion"]').text()).toContain('支持蓝牙协议')
 
       wrapper.unmount()
+
+      // SettingsView narrow-phone layout renders frameless mobile header + Inset Grouped backup action list
+      const settingsWrapper = mount(SettingsView, {
+        global: { plugins: [pinia], stubs: { teleport: true } }
+      })
+      await flushPromises()
+      expect(settingsWrapper.find('[data-testid="settings-mobile-header"]').exists()).toBe(true)
+      expect(settingsWrapper.find('[data-testid="settings-mobile-data-list"]').exists()).toBe(true)
+      expect(settingsWrapper.find('[data-testid="settings-pane-nav"]').exists()).toBe(true)
+      expect(settingsWrapper.find('[data-testid="settings-reset-library-btn"]').exists()).toBe(true)
+      settingsWrapper.unmount()
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: prevWidth })
       window.dispatchEvent(new Event('resize'))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { AlertTriangle, Check, ChevronDown, Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, ShieldCheck, Sparkles, Trash2, Type, Upload, Waves, X } from 'lucide-vue-next'
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, ShieldCheck, Sparkles, Trash2, Type, Upload, Waves, X } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
 import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
@@ -480,19 +480,79 @@ async function handleResetLetterIcon(letter: string) {
 </script>
 
 <template>
-  <div class="flex h-full flex-1 flex-col overflow-hidden">
-    <!-- macOS System Settings Sticky Top Toolbar with Pane Switcher -->
-    <header class="cb-toolbar shrink-0" :class="isNarrowPhone ? 'px-3 py-2.5' : 'px-6 py-3'">
+  <div class="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+    <!-- MOBILE HEADER: Frameless Apple iOS Large-Title Header + Comfortable Liquid Glass Pill Strip -->
+    <header
+      v-if="isNarrowPhone"
+      data-testid="settings-mobile-header"
+      class="shrink-0 bg-[var(--bg-canvas)] px-4 pb-2.5"
+      :style="{ paddingTop: 'calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 14px)' }"
+    >
+      <div class="flex items-center justify-between gap-3 px-0.5">
+        <div class="min-w-0">
+          <h1 class="truncate text-[22px] font-bold tracking-tight leading-tight" style="color: var(--text-primary)">
+            {{ t('settings.title') }}
+          </h1>
+        </div>
+        <button
+          type="button"
+          data-testid="settings-about-btn"
+          :aria-label="isEn ? 'About' : '关于'"
+          class="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-medium transition-transform active:scale-95"
+          style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
+          @click="ui.openAbout()"
+        >
+          <Info class="h-4 w-4" aria-hidden="true" />
+          <span>{{ isEn ? 'About' : '关于' }}</span>
+        </button>
+      </div>
+
       <div
-        class="mx-auto flex max-w-4xl justify-between"
-        :class="isNarrowPhone ? 'flex-col items-stretch gap-2' : 'flex-wrap items-center gap-3'"
+        class="cb-hstrip-scroll mt-3 touch-pan-x overflow-x-auto overflow-y-hidden py-0.5"
+        style="scrollbar-width: none"
       >
-        <div class="flex min-w-0 items-center justify-between gap-2">
-          <h1
-            class="truncate font-semibold tracking-tight"
-            :class="isNarrowPhone ? 'text-[15.5px]' : 'text-[17px]'"
-            style="color: var(--text-primary)"
+        <nav
+          role="radiogroup"
+          aria-orientation="horizontal"
+          data-testid="settings-pane-nav"
+          data-glass-host=""
+          :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
+          class="cb-segmented inline-flex w-max flex-nowrap items-center gap-0.5 rounded-2xl p-1"
+          style="--cb-segmented-inactive-color: var(--text-secondary)"
+        >
+          <GlassLens
+            :value="activePane"
+            orientation="horizontal"
+            :disabled="false"
+          />
+          <button
+            v-for="pane in SETTINGS_PANES"
+            :key="pane.id"
+            type="button"
+            role="radio"
+            :aria-checked="activePane === pane.id"
+            :data-testid="`settings-pane-${pane.id}`"
+            class="relative h-9 shrink-0 cursor-pointer select-none whitespace-nowrap rounded-xl px-3.5 text-[12.5px] font-medium transition-all"
+            :style="activePane === pane.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+            @click="activePane = pane.id"
           >
+            <span
+              v-if="activePane === pane.id"
+              aria-hidden="true"
+              data-glass-highlight=""
+              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-xl"
+            />
+            <span class="relative z-20">{{ isEn ? pane.labelEn : pane.label }}</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- DESKTOP / TABLET HEADER: macOS System Settings Sticky Top Toolbar with Pane Switcher -->
+    <header v-else class="cb-toolbar shrink-0 px-6 py-3">
+      <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center justify-between gap-2">
+          <h1 class="truncate text-[17px] font-semibold tracking-tight" style="color: var(--text-primary)">
             {{ t('settings.title') }}
           </h1>
           <button
@@ -507,18 +567,14 @@ async function handleResetLetterIcon(letter: string) {
           </button>
         </div>
 
-        <div
-          :class="isNarrowPhone ? 'cb-hstrip-scroll touch-pan-x overflow-x-auto overflow-y-hidden py-0.5' : ''"
-          :style="isNarrowPhone ? { scrollbarWidth: 'none' } : undefined"
-        >
+        <div>
           <nav
             role="radiogroup"
             aria-orientation="horizontal"
             data-testid="settings-pane-nav"
             data-glass-host=""
             :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
-            class="cb-segmented flex items-center gap-0.5"
-            :class="isNarrowPhone ? 'inline-flex w-max flex-nowrap' : 'flex-wrap'"
+            class="cb-segmented flex flex-wrap items-center gap-0.5"
             style="--cb-segmented-inactive-color: var(--text-secondary)"
           >
             <GlassLens
@@ -554,568 +610,756 @@ async function handleResetLetterIcon(letter: string) {
       ref="settingsScrollRef"
       data-testid="settings-cylinder-scroll"
       class="cb-scroll cb-settings-cylinder-scroll relative flex-1 overflow-y-auto"
-      :class="isNarrowPhone ? 'px-3 pb-24 pt-3.5' : 'px-6 py-6'"
+      :class="isNarrowPhone ? 'px-4 pb-28 pt-3' : 'px-6 py-6'"
       @scroll.passive="scheduleCylinderUpdate"
     >
-      <div class="mx-auto max-w-4xl" :class="isNarrowPhone ? 'space-y-4' : 'space-y-6'">
-        <!-- Language Selector (zh-CN / en-US) -->
-        <section
-          v-if="activePane === 'all' || activePane === 'appearance'"
-          data-testid="language-settings"
-          class="cb-pref-group p-5"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <Languages class="h-4 w-4" style="color: var(--accent)" />
-              <h2 class="text-sm font-semibold">{{ t('settings.languageTitle') }}</h2>
-            </div>
-            <span
-              class="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-              style="background: var(--bg-surface-muted); color: var(--text-secondary)"
-            >
-              {{ settings.locale === 'zh-CN' ? '简体中文' : 'English' }}
-            </span>
-          </div>
-
+      <div class="mx-auto max-w-4xl" :class="isNarrowPhone ? 'space-y-6' : 'space-y-6'">
+        <!-- ==================== CHAPTER 1: LANGUAGE & APPEARANCE ==================== -->
+        <div v-if="activePane === 'all' || activePane === 'appearance'" :class="isNarrowPhone ? 'space-y-3.5' : 'space-y-6'">
           <div
-            class="mt-4 flex flex-col items-center justify-center rounded-2xl border px-4 pb-5 pt-7"
-            style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+            v-if="isNarrowPhone"
+            class="px-1.5 text-[12px] font-semibold uppercase tracking-wider"
+            style="color: var(--text-muted)"
           >
-            <KeycapLocaleToggle
-              test-id="settings-locale-toggle"
-              size="lg"
-              :locale="settings.locale"
-              :aria-label="t('settings.languageTitle')"
-              :expose-slot-test-ids="true"
-              @select="(loc) => settings.setLocale(loc)"
-            />
-            <div class="mt-3.5 text-xs font-medium tracking-wide" style="color: var(--text-muted)">
-              {{ settings.locale === 'zh-CN' ? '切换语言 · 简体中文 / English' : 'Switch Language · Chinese / English' }}
-            </div>
+            {{ isEn ? 'General & Appearance' : '语言与外观' }}
           </div>
-        </section>
 
-      <!-- Appearance Card 1/3: Theme Transition Style & Liquid Glass Edge Glow -->
-      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 text-sm font-semibold" style="color: var(--text-primary)">
-            <Waves class="h-4 w-4" style="color: var(--accent)" />
-            <span>{{ isEn ? 'Theme Transition' : '主题切换动效' }}</span>
-          </div>
-          <PixelThemeToggle
-            test-id="settings-preview-theme-sweep"
-            size="lg"
-            :is-dark="settings.themeMode === 'dark'"
-            :aria-label="settings.themeMode === 'dark' ? (isEn ? 'Switch to Light' : '切换浅色') : isEn ? 'Switch to Dark' : '切换深色'"
-            @warm="(el) => warmLiquidThemeSweep(el)"
-            @toggle="previewThemeSweep"
-          />
-        </div>
-        <div
-          role="radiogroup"
-          aria-orientation="horizontal"
-          :aria-label="isEn ? 'Theme Transition' : '主题切换动效'"
-          data-glass-host=""
-          class="mt-3 grid grid-cols-2 gap-2"
-          style="--cb-segmented-inactive-color: var(--text-primary)"
-        >
-          <GlassLens
-            :value="settings.themeTransitionStyle"
-            orientation="grid"
-            :drag-select="true"
-            :touch-hold-ms="190"
-          />
-          <button
-            v-for="opt in TRANSITION_STYLES"
-            :key="opt.id"
-            type="button"
-            role="radio"
-            :aria-checked="settings.themeTransitionStyle === opt.id"
-            :data-testid="`theme-transition-style-${opt.id}`"
-            class="relative cursor-pointer select-none rounded-xl border px-3 py-2.5 text-left transition-all"
-            :style="
-              settings.themeTransitionStyle === opt.id
-                ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
-                : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="settings.setThemeTransitionStyle(opt.id)"
+          <!-- Language Selector (zh-CN / en-US) -->
+          <section
+            data-testid="language-settings"
+            class="cb-pref-group"
+            :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'"
           >
-            <span
-              v-if="settings.themeTransitionStyle === opt.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
-              style="background: var(--accent-soft)"
-            />
-            <div
-              class="relative z-20 text-xs font-semibold"
-              :style="{ color: settings.themeTransitionStyle === opt.id ? 'var(--accent)' : 'var(--text-primary)' }"
-            >
-              {{ isEn ? opt.labelEn : opt.label }}
-            </div>
-          </button>
-        </div>
-
-        <!-- Liquid Glass Edge Optical Effect Picker -->
-        <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-primary)">
-            <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" />
-            <span>{{ isEn ? 'Glass Edge Glow' : '液态玻璃光效' }}</span>
-          </div>
-          <div
-            role="radiogroup"
-            aria-orientation="horizontal"
-            :aria-label="isEn ? 'Glass Edge Glow' : '液态玻璃光效'"
-            data-glass-host=""
-            data-testid="glass-edge-effect-group"
-            class="mt-2.5 grid grid-cols-2 gap-2"
-            style="--cb-segmented-inactive-color: var(--text-primary)"
-          >
-            <GlassLens
-              :value="settings.glassEdgeEffect"
-              orientation="grid"
-              :drag-select="true"
-              :touch-hold-ms="190"
-              :disabled="false"
-            />
-            <button
-              v-for="fx in GLASS_EDGE_EFFECTS"
-              :key="fx.id"
-              type="button"
-              role="radio"
-              :aria-checked="settings.glassEdgeEffect === fx.id"
-              :data-testid="`glass-edge-effect-${fx.id}`"
-              class="relative cursor-pointer select-none rounded-xl border p-2.5 text-left transition-all"
-              :style="
-                settings.glassEdgeEffect === fx.id
-                  ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
-                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="settings.setGlassEdgeEffect(fx.id)"
-            >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <Languages class="h-4 w-4" style="color: var(--accent)" aria-hidden="true" />
+                <h2 class="text-sm font-semibold">{{ t('settings.languageTitle') }}</h2>
+              </div>
               <span
-                v-if="settings.glassEdgeEffect === fx.id"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
-                style="background: var(--accent-soft)"
-              />
-              <div class="relative z-20 flex items-center justify-between gap-1.5">
-                <span
-                  class="text-xs font-semibold"
-                  :style="{ color: settings.glassEdgeEffect === fx.id ? 'var(--accent)' : 'var(--text-primary)' }"
-                >
-                  {{ isEn ? fx.labelEn : fx.label }}
-                </span>
-              </div>
-              <div
-                class="relative z-20 mt-2 h-1.5 w-full rounded-full"
-                :style="{ background: fx.previewGradient }"
-              />
-            </button>
-          </div>
-        </div>
-      </section>
+                class="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                style="background: var(--bg-surface-muted); color: var(--text-secondary)"
+              >
+                {{ settings.locale === 'zh-CN' ? '简体中文' : 'English' }}
+              </span>
+            </div>
 
-      <!-- Appearance Card 3/3: Formula Bottom & Front Color Orientation + Desktop Pet -->
-      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold" style="color: var(--text-primary)">
-            {{ isEn ? 'Formula Bottom & Front Color' : '公式库底色与朝向' }}
-          </h2>
-          <button
-            type="button"
-            data-testid="settings-focus-mask-toggle"
-            class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
-            :style="
-              settings.formulaFocusMask
-                ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
-                : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-            "
-            @click="settings.toggleFormulaFocusMask()"
-          >
-            {{
-              isEn
-                ? settings.formulaFocusMask
-                  ? 'Stage Mask: ON'
-                  : 'Stage Mask: OFF'
-                : settings.formulaFocusMask
-                  ? '阶段灰块遮罩：开'
-                  : '阶段灰块遮罩：关'
-            }}
-          </button>
-        </div>
-        <div class="mt-3">
-          <BottomColorBar />
-        </div>
-
-        <!-- Desktop Pet Controls -->
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div class="text-xs font-medium" style="color: var(--text-primary)">
-            {{ isEn ? 'Desktop Pet' : '桌面萌宠' }}
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="mascot-sound-settings-toggle"
-              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
-              @click="mascot.toggleSound()"
-            >
-              {{ mascot.soundEnabled ? (isEn ? 'Sound: ON' : '音效：开') : (isEn ? 'Sound: Muted' : '音效：静音') }}
-            </button>
-            <button
-              v-if="mascot.position || mascot.scale !== 1"
-              type="button"
-              class="cb-btn-ghost rounded-lg px-2.5 py-1 text-xs"
-              @click="mascot.resetPositionAndScale()"
-            >
-              {{ isEn ? 'Reset Pos & Size' : '重置位置与大小' }}
-            </button>
-            <button
-              type="button"
-              data-testid="mascot-visible-toggle"
-              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
-              :style="
-                mascot.visible
-                  ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
-                  : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="mascot.setVisible(!mascot.visible)"
-            >
-              {{ mascot.visible ? (isEn ? 'Visible' : '已显示') : (isEn ? 'Hidden' : '已隐藏') }}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Font Color Adjustment (placed directly above Typography & Font Controls) -->
-      <section v-if="activePane === 'all' || activePane === 'appearance'" class="cb-pref-group p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <Palette class="h-4 w-4" style="color: var(--accent)" />
-            <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
-          </div>
-          <span class="text-xs font-medium" style="color: var(--text-muted)">{{ t('settings.accentColor') }}</span>
-        </div>
-        <div class="mt-3.5">
-          <LiquidHueSlider
-            :hue="settings.accentHue"
-            :is-mono="settings.accentTheme === 'mono'"
-            :is-en="isEn"
-            @update:hue="handleLiveHueUpdate"
-            @toggle-mono="handleToggleMonoAccent"
-          />
-        </div>
-      </section>
-
-      <!-- Typography & Font Controls -->
-      <section
-        v-if="activePane === 'all' || activePane === 'appearance'"
-        data-testid="typography-settings"
-        class="cb-pref-group p-5"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <Type class="h-4 w-4" style="color: var(--accent)" />
-            <h2 class="text-sm font-semibold">{{ t('settings.typographyTitle') }}</h2>
-          </div>
-          <button
-            type="button"
-            data-testid="font-reset-btn"
-            class="cb-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
-            @click="settings.resetTypographyDefaults(); ui.notify(isEn ? 'Typography reset to defaults' : '已恢复默认字体设置', 'info', 1500)"
-          >
-            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.typographyReset') }}
-          </button>
-        </div>
-
-        <div class="mt-4 grid items-start gap-4 md:grid-cols-2">
-          <!-- Global UI Font Size (Gravity Elastic Typography Card — applies globally on release so layout never jumps mid-drag) -->
-          <GravityFontSlider
-            test-id="font-ui-slider"
-            value-test-id="font-ui-value"
-            :model-value="draftUiFontSize"
-            :min="MIN_UI_FONT_SIZE"
-            :max="MAX_UI_FONT_SIZE"
-            :step="1"
-            :label="isEn ? 'UI Size' : '全局字号'"
-            unit="px"
-            :decimals="0"
-            :readout-suffix="` · ${Math.round((draftUiFontSize / 16) * 100)}%`"
-            :tiers="uiFontTiers"
-            :presets="UI_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
-            preset-test-id-prefix="font-ui-preset-"
-            :compact="isNarrowPhone"
-            @update:model-value="draftUiFontSize = $event"
-            @commit="settings.setUiFontSize($event)"
-          />
-
-          <!-- Formula Font Size (Gravity Elastic Typography Card — applies globally on release, live preview updates immediately) -->
-          <GravityFontSlider
-            test-id="font-formula-slider"
-            value-test-id="font-formula-value"
-            :model-value="draftFormulaFontSize"
-            :min="MIN_FORMULA_FONT_SIZE"
-            :max="MAX_FORMULA_FONT_SIZE"
-            :step="1"
-            :label="isEn ? 'Formula' : '公式字号'"
-            unit="px"
-            :decimals="0"
-            :tiers="formulaFontTiers"
-            :presets="FORMULA_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
-            preset-test-id-prefix="font-formula-preset-"
-            :compact="isNarrowPhone"
-            @update:model-value="draftFormulaFontSize = $event"
-            @commit="settings.setFormulaFontSize($event)"
-          />
-        </div>
-      </section>
-
-      <!-- Typography Card 2/2: Font Family Selector & Live Preview -->
-      <section
-        v-if="activePane === 'all' || activePane === 'appearance'"
-        class="cb-pref-group p-5"
-      >
-        <div>
-          <div class="text-sm font-semibold" style="color: var(--text-primary)">{{ t('settings.fontFamily') }}</div>
-          <div
-            role="radiogroup"
-            aria-orientation="horizontal"
-            :aria-label="t('settings.fontFamily')"
-            data-glass-host=""
-            class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
-            style="--cb-segmented-inactive-color: var(--text-primary)"
-          >
-            <GlassLens
-              :value="settings.fontFamilyPreset"
-              orientation="grid"
-              :drag-select="true"
-              :touch-hold-ms="190"
-              :disabled="false"
-            />
-            <button
-              v-for="item in FONT_FAMILY_OPTIONS"
-              :key="item.id"
-              type="button"
-              role="radio"
-              :aria-checked="settings.fontFamilyPreset === item.id"
-              :data-testid="`font-family-${item.id}`"
-              class="relative cursor-pointer select-none rounded-xl border p-3 text-left transition-all"
-              :style="
-                settings.fontFamilyPreset === item.id
-                  ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
-                  : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
-              "
-              @click="settings.setFontFamilyPreset(item.id)"
-            >
-              <span
-                v-if="settings.fontFamilyPreset === item.id"
-                aria-hidden="true"
-                data-glass-highlight=""
-                class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
-                style="background: var(--accent-soft)"
-              />
-              <div class="relative z-20 text-xs font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
-                {{ isEn ? item.labelEn : item.label }}
-              </div>
-              <div class="relative z-20 mt-0.5 truncate text-[10.5px]" :style="{ fontFamily: item.sans, color: 'var(--text-muted)' }">
-                {{ isEn ? 'SuMo Aa 123' : '素魔公式 Aa' }}
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <!-- Live Typography Preview -->
-        <div class="mt-4 rounded-xl border p-3.5" style="background: var(--bg-canvas); border-color: var(--border-subtle)">
-          <div class="text-[11px] font-medium" style="color: var(--text-muted)">{{ t('settings.fontPreview') }}</div>
-          <p
-            class="mt-1 font-medium transition-[font-size] duration-150"
-            :style="{ color: 'var(--text-primary)', fontSize: `${Math.max(12, Math.round(draftUiFontSize * 0.9))}px` }"
-          >
-            {{ isEn ? 'PLL T-Perm · Adjacent Corners & Edges' : 'PLL T-Perm · 顶层四角与对棱交换' }}
-          </p>
-          <p
-            class="mt-1.5 font-mono font-semibold tracking-wide transition-[font-size] duration-150"
-            :style="{ color: 'var(--accent)', fontSize: `${draftFormulaFontSize}px` }"
-          >
-            R U R' U' R' F R2 U' R' U' R U R' F'
-          </p>
-        </div>
-      </section>
-
-      <!-- AI Model Gateway Settings -->
-      <section
-        v-show="activePane === 'all' || activePane === 'ai'"
-        data-testid="settings-ai-section"
-        class="cb-pref-group p-5"
-      >
-        <div class="flex items-center gap-2">
-          <Sparkles class="h-4 w-4" style="color: var(--accent)" />
-          <h2 class="text-sm font-semibold">{{ t('settings.aiTitle') }}</h2>
-        </div>
-        <div class="mt-3.5">
-          <AiModelConfigCard />
-        </div>
-      </section>
-
-      <!-- Backup, Import/Export & Presets -->
-      <section v-if="activePane === 'all' || activePane === 'data'" class="cb-pref-group p-5">
-        <h2 class="text-sm font-semibold">{{ t('settings.backupTitle') }}</h2>
-        <div class="mt-4 flex flex-wrap gap-2.5">
-          <button type="button" class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleExportJson">
-            <Download class="h-3.5 w-3.5" />{{ t('settings.exportJson') }}
-          </button>
-          <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleImportJson">
-            <Upload class="h-3.5 w-3.5" />{{ t('settings.importJson') }}
-          </button>
-          <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleCreateSnapshot">
-            <Save class="h-3.5 w-3.5" />{{ t('settings.createSnapshot') }}
-          </button>
-          <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleRestoreMissingPresets">
-            <RefreshCw class="h-3.5 w-3.5" />{{ t('settings.restorePresets') }}
-          </button>
-          <button
-            type="button"
-            data-testid="settings-reset-library-btn"
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
-            @click="openResetModal"
-          >
-            <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }}
-          </button>
-        </div>
-
-        <!-- Local Snapshots -->
-        <div class="mt-5">
-          <div class="mb-2 text-xs font-medium" style="color: var(--text-secondary)">{{ t('settings.snapshots') }} ({{ backups.length }})</div>
-          <div v-if="backups.length === 0" class="rounded-lg border border-dashed p-4 text-center text-xs" style="color: var(--text-muted)">
-            {{ t('settings.noSnapshots') }}
-          </div>
-          <div v-else class="space-y-2">
             <div
-              v-for="snap in backups"
-              :key="snap.id"
-              class="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+              class="mt-3.5 flex flex-col items-center justify-center rounded-2xl border px-4"
+              :class="isNarrowPhone ? 'pb-4 pt-6' : 'pb-5 pt-7'"
               style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
             >
-              <div>
-                <div class="font-medium">{{ snap.name }}</div>
-                <div style="color: var(--text-muted)">{{ snap.note || snap.createdAt }}</div>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <button type="button" class="cb-btn-ghost rounded px-2.5 py-1 text-xs" @click="handleRestoreSnapshot(snap)">{{ isEn ? 'Restore' : '还原' }}</button>
-                <button type="button" class="rounded p-1 text-red-500 hover:bg-red-500/10" @click="handleDeleteSnapshot(snap)">
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
+              <KeycapLocaleToggle
+                test-id="settings-locale-toggle"
+                size="lg"
+                :locale="settings.locale"
+                :aria-label="t('settings.languageTitle')"
+                :expose-slot-test-ids="true"
+                @select="(loc) => settings.setLocale(loc)"
+              />
+              <div class="mt-3 text-xs font-medium tracking-wide" style="color: var(--text-muted)">
+                {{ settings.locale === 'zh-CN' ? '切换语言 · 简体中文 / English' : 'Switch Language · Chinese / English' }}
               </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
 
-      <!-- Letter Move Icon Mapping (Collapsed by Default) -->
-      <section v-if="activePane === 'all' || activePane === 'notation'" class="cb-pref-group p-5">
-        <button
-          type="button"
-          data-testid="letter-map-toggle"
-          :aria-expanded="letterMapExpanded"
-          class="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
-          @click="toggleLetterMapExpanded"
-        >
-          <div class="flex min-w-0 items-center gap-2">
-            <h2 class="truncate text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
-            <span
-              class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums"
-              style="background: var(--bg-surface-muted); color: var(--text-muted)"
-            >
-              {{ modeDisplayLabel(activeLetterMode) }} · {{ letters.length }}
-            </span>
-          </div>
-          <span
-            class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
-            style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-secondary)"
-          >
-            <span>{{ letterMapExpanded ? (isEn ? 'Collapse' : '收起') : (isEn ? 'Expand' : '展开') }}</span>
-            <ChevronDown
-              class="h-3.5 w-3.5 transition-transform duration-200"
-              :class="letterMapExpanded ? 'rotate-180' : ''"
-            />
-          </span>
-        </button>
-
-        <div v-if="letterMapExpanded" data-testid="letter-map-content" class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs" style="color: var(--text-muted)">
-              {{ isEn ? 'Select puzzle mode to customize move notation icons' : '切换阶数以查看或替换对应字母动作图示' }}
-            </span>
+          <!-- Appearance Card 1/3: Theme Transition Style & Liquid Glass Edge Glow -->
+          <section class="cb-pref-group" :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-sm font-semibold" style="color: var(--text-primary)">
+                <Waves class="h-4 w-4" style="color: var(--accent)" aria-hidden="true" />
+                <span>{{ isEn ? 'Theme Transition' : '主题切换动效' }}</span>
+              </div>
+              <PixelThemeToggle
+                test-id="settings-preview-theme-sweep"
+                size="lg"
+                :is-dark="settings.themeMode === 'dark'"
+                :aria-label="settings.themeMode === 'dark' ? (isEn ? 'Switch to Light' : '切换浅色') : isEn ? 'Switch to Dark' : '切换深色'"
+                @warm="(el) => warmLiquidThemeSweep(el)"
+                @toggle="previewThemeSweep"
+              />
+            </div>
             <div
               role="radiogroup"
               aria-orientation="horizontal"
-              :aria-label="t('settings.letterMapTitle')"
+              :aria-label="isEn ? 'Theme Transition' : '主题切换动效'"
               data-glass-host=""
-              class="cb-segmented flex gap-0.5"
-              style="--cb-segmented-inactive-color: var(--text-muted)"
+              class="mt-3.5 grid grid-cols-2 gap-2.5"
+              style="--cb-segmented-inactive-color: var(--text-primary)"
             >
               <GlassLens
-                :value="activeLetterMode"
-                orientation="horizontal"
-                :disabled="false"
+                :value="settings.themeTransitionStyle"
+                orientation="grid"
+                :drag-select="true"
+                :touch-hold-ms="190"
               />
               <button
-                v-for="m in ALL_MODES"
-                :key="m"
+                v-for="opt in TRANSITION_STYLES"
+                :key="opt.id"
                 type="button"
                 role="radio"
-                :aria-checked="activeLetterMode === m"
-                class="relative cursor-pointer select-none rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-                :style="activeLetterMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
-                @click="activeLetterMode = m"
+                :aria-checked="settings.themeTransitionStyle === opt.id"
+                :data-testid="`theme-transition-style-${opt.id}`"
+                class="relative cursor-pointer select-none rounded-xl border text-left transition-all"
+                :class="isNarrowPhone ? 'min-h-[44px] px-3.5 py-2.5 flex items-center' : 'px-3 py-2.5'"
+                :style="
+                  settings.themeTransitionStyle === opt.id
+                    ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
+                    : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+                "
+                @click="settings.setThemeTransitionStyle(opt.id)"
               >
                 <span
-                  v-if="activeLetterMode === m"
+                  v-if="settings.themeTransitionStyle === opt.id"
                   aria-hidden="true"
                   data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-md"
+                  class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                  style="background: var(--accent-soft)"
                 />
-                <span class="relative z-20">{{ modeDisplayLabel(m) }}</span>
+                <div
+                  class="relative z-20 text-[12.5px] font-semibold"
+                  :style="{ color: settings.themeTransitionStyle === opt.id ? 'var(--accent)' : 'var(--text-primary)' }"
+                >
+                  {{ isEn ? opt.labelEn : opt.label }}
+                </div>
               </button>
             </div>
-          </div>
 
-          <div data-testid="letter-map-grid" class="mt-3.5 grid grid-cols-4 gap-2.5 sm:grid-cols-6 md:grid-cols-8">
-            <div
-              v-for="letter in letters"
-              :key="letter"
-              class="flex flex-col items-center rounded-lg border p-2 text-center"
-              style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
-            >
-              <div class="flex h-10 w-10 items-center justify-center">
-                <img
-                  v-if="settings.resolveMoveIconSrc(activeLetterMode, letter)"
-                  :src="settings.resolveMoveIconSrc(activeLetterMode, letter)!"
-                  :alt="letter"
-                  class="h-9 w-9 object-contain"
-                />
-                <span v-else class="font-mono text-xs font-bold">{{ letter }}</span>
+            <!-- Liquid Glass Edge Optical Effect Picker -->
+            <div class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
+              <div class="flex items-center gap-1.5 text-xs font-semibold" style="color: var(--text-primary)">
+                <Sparkles class="h-3.5 w-3.5" style="color: var(--accent)" aria-hidden="true" />
+                <span>{{ isEn ? 'Glass Edge Glow' : '液态玻璃光效' }}</span>
               </div>
-              <span class="mt-1 font-mono text-xs font-semibold">{{ letter }}</span>
-              <div class="mt-1.5 flex items-center gap-1">
-                <label class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] hover:underline" style="color: var(--accent)">
-                  {{ isEn ? 'Replace' : '替换' }}
-                  <input type="file" accept=".svg,.png,.jpg,.jpeg,.webp" class="hidden" @change="handleUploadLetterIcon(letter, $event)" />
-                </label>
+              <div
+                role="radiogroup"
+                aria-orientation="horizontal"
+                :aria-label="isEn ? 'Glass Edge Glow' : '液态玻璃光效'"
+                data-glass-host=""
+                data-testid="glass-edge-effect-group"
+                class="mt-3 grid grid-cols-2 gap-2.5"
+                style="--cb-segmented-inactive-color: var(--text-primary)"
+              >
+                <GlassLens
+                  :value="settings.glassEdgeEffect"
+                  orientation="grid"
+                  :drag-select="true"
+                  :touch-hold-ms="190"
+                  :disabled="false"
+                />
                 <button
-                  v-if="settings.customLetterImages[`${activeLetterMode}_${letter}`]"
+                  v-for="fx in GLASS_EDGE_EFFECTS"
+                  :key="fx.id"
                   type="button"
-                  class="text-[10px] text-amber-600 hover:underline"
-                  @click="handleResetLetterIcon(letter)"
+                  role="radio"
+                  :aria-checked="settings.glassEdgeEffect === fx.id"
+                  :data-testid="`glass-edge-effect-${fx.id}`"
+                  class="relative cursor-pointer select-none rounded-xl border text-left transition-all"
+                  :class="isNarrowPhone ? 'p-3' : 'p-2.5'"
+                  :style="
+                    settings.glassEdgeEffect === fx.id
+                      ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
+                      : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+                  "
+                  @click="settings.setGlassEdgeEffect(fx.id)"
                 >
-                  {{ isEn ? 'Reset' : '还原' }}
+                  <span
+                    v-if="settings.glassEdgeEffect === fx.id"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                    style="background: var(--accent-soft)"
+                  />
+                  <div class="relative z-20 flex items-center justify-between gap-1.5">
+                    <span
+                      class="text-[12.5px] font-semibold"
+                      :style="{ color: settings.glassEdgeEffect === fx.id ? 'var(--accent)' : 'var(--text-primary)' }"
+                    >
+                      {{ isEn ? fx.labelEn : fx.label }}
+                    </span>
+                  </div>
+                  <div
+                    class="relative z-20 mt-2.5 h-1.5 w-full rounded-full"
+                    :style="{ background: fx.previewGradient }"
+                  />
                 </button>
               </div>
             </div>
-          </div>
+          </section>
+
+          <!-- Appearance Card 3/3: Formula Bottom & Front Color Orientation + Desktop Pet -->
+          <section class="cb-pref-group" :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold" style="color: var(--text-primary)">
+                {{ isEn ? 'Formula Bottom & Front Color' : '公式库底色与朝向' }}
+              </h2>
+              <button
+                type="button"
+                data-testid="settings-focus-mask-toggle"
+                class="rounded-full border font-semibold transition-colors shrink-0"
+                :class="isNarrowPhone ? 'h-8 px-3 text-[11.5px]' : 'px-3 py-1 text-xs'"
+                :style="
+                  settings.formulaFocusMask
+                    ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                    : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                "
+                @click="settings.toggleFormulaFocusMask()"
+              >
+                {{
+                  isEn
+                    ? settings.formulaFocusMask
+                      ? 'Stage Mask: ON'
+                      : 'Stage Mask: OFF'
+                    : settings.formulaFocusMask
+                      ? '阶段灰块遮罩：开'
+                      : '阶段灰块遮罩：关'
+                }}
+              </button>
+            </div>
+            <div class="mt-3.5">
+              <BottomColorBar />
+            </div>
+
+            <!-- Desktop Pet Controls (Clean iOS Grouped Row on Mobile) -->
+            <div
+              class="mt-4 border-t pt-4"
+              :class="isNarrowPhone ? 'flex flex-col gap-3' : 'flex flex-wrap items-center justify-between gap-2'"
+              style="border-color: var(--border-subtle)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[13px] font-semibold" style="color: var(--text-primary)">
+                  {{ isEn ? 'Desktop Pet' : '桌面萌宠' }}
+                </span>
+                <button
+                  v-if="isNarrowPhone"
+                  type="button"
+                  data-testid="mascot-visible-toggle"
+                  class="h-8 rounded-full border px-3.5 text-[12px] font-semibold transition-colors"
+                  :style="
+                    mascot.visible
+                      ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                      : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                  "
+                  @click="mascot.setVisible(!mascot.visible)"
+                >
+                  {{ mascot.visible ? (isEn ? 'Visible' : '已显示') : (isEn ? 'Hidden' : '已隐藏') }}
+                </button>
+              </div>
+              <div
+                class="flex items-center gap-2"
+                :class="isNarrowPhone ? 'grid grid-cols-2' : 'flex-wrap'"
+              >
+                <button
+                  type="button"
+                  data-testid="mascot-sound-settings-toggle"
+                  class="cb-btn-ghost font-medium"
+                  :class="isNarrowPhone ? 'h-9 rounded-xl px-3 text-[12px]' : 'rounded-lg px-2.5 py-1 text-xs'"
+                  @click="mascot.toggleSound()"
+                >
+                  {{ mascot.soundEnabled ? (isEn ? 'Sound: ON' : '音效：开') : (isEn ? 'Sound: Muted' : '音效：静音') }}
+                </button>
+                <button
+                  v-if="mascot.position || mascot.scale !== 1"
+                  type="button"
+                  class="cb-btn-ghost font-medium"
+                  :class="isNarrowPhone ? 'h-9 rounded-xl px-3 text-[12px]' : 'rounded-lg px-2.5 py-1 text-xs'"
+                  @click="mascot.resetPositionAndScale()"
+                >
+                  {{ isEn ? 'Reset Pos & Size' : '重置位置与大小' }}
+                </button>
+                <button
+                  v-if="!isNarrowPhone"
+                  type="button"
+                  data-testid="mascot-visible-toggle"
+                  class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+                  :style="
+                    mascot.visible
+                      ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
+                      : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
+                  "
+                  @click="mascot.setVisible(!mascot.visible)"
+                >
+                  {{ mascot.visible ? (isEn ? 'Visible' : '已显示') : (isEn ? 'Hidden' : '已隐藏') }}
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+
+        <!-- ==================== CHAPTER 2: COLOR & TYPOGRAPHY ==================== -->
+        <div v-if="activePane === 'all' || activePane === 'appearance'" :class="isNarrowPhone ? 'space-y-3.5' : 'space-y-6'">
+          <div
+            v-if="isNarrowPhone"
+            class="px-1.5 text-[12px] font-semibold uppercase tracking-wider"
+            style="color: var(--text-muted)"
+          >
+            {{ isEn ? 'Color & Typography' : '字体颜色与排版' }}
+          </div>
+
+          <!-- Font Color Adjustment -->
+          <section class="cb-pref-group" :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <Palette class="h-4 w-4" style="color: var(--accent)" aria-hidden="true" />
+                <h2 class="text-sm font-semibold">{{ t('settings.appearanceTitle') }}</h2>
+              </div>
+              <span class="text-xs font-medium" style="color: var(--text-muted)">{{ t('settings.accentColor') }}</span>
+            </div>
+            <div class="mt-3.5">
+              <LiquidHueSlider
+                :hue="settings.accentHue"
+                :is-mono="settings.accentTheme === 'mono'"
+                :is-en="isEn"
+                @update:hue="handleLiveHueUpdate"
+                @toggle-mono="handleToggleMonoAccent"
+              />
+            </div>
+          </section>
+
+          <!-- Typography & Font Controls -->
+          <section
+            data-testid="typography-settings"
+            class="cb-pref-group"
+            :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <Type class="h-4 w-4" style="color: var(--accent)" aria-hidden="true" />
+                <h2 class="text-sm font-semibold">{{ t('settings.typographyTitle') }}</h2>
+              </div>
+              <button
+                type="button"
+                data-testid="font-reset-btn"
+                class="cb-btn-ghost inline-flex items-center gap-1 font-medium"
+                :class="isNarrowPhone ? 'h-8 rounded-xl px-3 text-[12px]' : 'rounded-lg px-2.5 py-1 text-xs'"
+                @click="settings.resetTypographyDefaults(); ui.notify(isEn ? 'Typography reset to defaults' : '已恢复默认字体设置', 'info', 1500)"
+              >
+                <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />{{ t('settings.typographyReset') }}
+              </button>
+            </div>
+
+            <div class="mt-4 grid items-start gap-4 md:grid-cols-2">
+              <GravityFontSlider
+                test-id="font-ui-slider"
+                value-test-id="font-ui-value"
+                :model-value="draftUiFontSize"
+                :min="MIN_UI_FONT_SIZE"
+                :max="MAX_UI_FONT_SIZE"
+                :step="1"
+                :label="isEn ? 'UI Size' : '全局字号'"
+                unit="px"
+                :decimals="0"
+                :readout-suffix="` · ${Math.round((draftUiFontSize / 16) * 100)}%`"
+                :tiers="uiFontTiers"
+                :presets="UI_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
+                preset-test-id-prefix="font-ui-preset-"
+                :compact="isNarrowPhone"
+                @update:model-value="draftUiFontSize = $event"
+                @commit="settings.setUiFontSize($event)"
+              />
+
+              <GravityFontSlider
+                test-id="font-formula-slider"
+                value-test-id="font-formula-value"
+                :model-value="draftFormulaFontSize"
+                :min="MIN_FORMULA_FONT_SIZE"
+                :max="MAX_FORMULA_FONT_SIZE"
+                :step="1"
+                :label="isEn ? 'Formula' : '公式字号'"
+                unit="px"
+                :decimals="0"
+                :tiers="formulaFontTiers"
+                :presets="FORMULA_FONT_PRESETS.map((p) => ({ value: p.size, label: `${isEn ? p.labelEn : p.label} ${p.size}px` }))"
+                preset-test-id-prefix="font-formula-preset-"
+                :compact="isNarrowPhone"
+                @update:model-value="draftFormulaFontSize = $event"
+                @commit="settings.setFormulaFontSize($event)"
+              />
+            </div>
+          </section>
+
+          <!-- Typography Card 2/2: Font Family Selector & Live Preview -->
+          <section class="cb-pref-group" :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'">
+            <div>
+              <div class="text-sm font-semibold" style="color: var(--text-primary)">{{ t('settings.fontFamily') }}</div>
+              <div
+                role="radiogroup"
+                aria-orientation="horizontal"
+                :aria-label="t('settings.fontFamily')"
+                data-glass-host=""
+                class="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
+                style="--cb-segmented-inactive-color: var(--text-primary)"
+              >
+                <GlassLens
+                  :value="settings.fontFamilyPreset"
+                  orientation="grid"
+                  :drag-select="true"
+                  :touch-hold-ms="190"
+                  :disabled="false"
+                />
+                <button
+                  v-for="item in FONT_FAMILY_OPTIONS"
+                  :key="item.id"
+                  type="button"
+                  role="radio"
+                  :aria-checked="settings.fontFamilyPreset === item.id"
+                  :data-testid="`font-family-${item.id}`"
+                  class="relative cursor-pointer select-none rounded-xl border text-left transition-all"
+                  :class="isNarrowPhone ? 'min-h-[58px] p-3.5' : 'p-3'"
+                  :style="
+                    settings.fontFamilyPreset === item.id
+                      ? { background: 'transparent', borderColor: 'var(--border-subtle)' }
+                      : { background: 'var(--bg-surface-muted)', borderColor: 'var(--border-subtle)' }
+                  "
+                  @click="settings.setFontFamilyPreset(item.id)"
+                >
+                  <span
+                    v-if="settings.fontFamilyPreset === item.id"
+                    aria-hidden="true"
+                    data-glass-highlight=""
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
+                    style="background: var(--accent-soft)"
+                  />
+                  <div class="relative z-20 text-[12.5px] font-semibold" :style="{ fontFamily: item.sans, color: 'var(--text-primary)' }">
+                    {{ isEn ? item.labelEn : item.label }}
+                  </div>
+                  <div class="relative z-20 mt-1 truncate text-[11px]" :style="{ fontFamily: item.sans, color: 'var(--text-muted)' }">
+                    {{ isEn ? 'SuMo Aa 123' : '素魔公式 Aa' }}
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Typography Preview -->
+            <div class="mt-4 rounded-2xl border p-3.5 overflow-x-auto" style="background: var(--bg-canvas); border-color: var(--border-subtle)">
+              <div class="text-[11px] font-medium" style="color: var(--text-muted)">{{ t('settings.fontPreview') }}</div>
+              <p
+                class="mt-1.5 font-medium transition-[font-size] duration-150"
+                :style="{ color: 'var(--text-primary)', fontSize: `${Math.max(12, Math.round(draftUiFontSize * 0.9))}px` }"
+              >
+                {{ isEn ? 'PLL T-Perm · Adjacent Corners & Edges' : 'PLL T-Perm · 顶层四角与对棱交换' }}
+              </p>
+              <p
+                class="mt-1.5 font-mono font-semibold tracking-wide transition-[font-size] duration-150 whitespace-nowrap"
+                :style="{ color: 'var(--accent)', fontSize: `${draftFormulaFontSize}px` }"
+              >
+                R U R' U' R' F R2 U' R' U' R U R' F'
+              </p>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== CHAPTER 3: AI MODEL GATEWAY ==================== -->
+        <div v-show="activePane === 'all' || activePane === 'ai'" :class="isNarrowPhone ? 'space-y-3' : ''">
+          <div
+            v-if="isNarrowPhone"
+            class="px-1.5 text-[12px] font-semibold uppercase tracking-wider"
+            style="color: var(--text-muted)"
+          >
+            {{ isEn ? 'AI Model & Gateway' : 'AI 大模型配置' }}
+          </div>
+          <section
+            data-testid="settings-ai-section"
+            class="cb-pref-group"
+            :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'"
+          >
+            <div class="flex items-center gap-2">
+              <Sparkles class="h-4 w-4" style="color: var(--accent)" aria-hidden="true" />
+              <h2 class="text-sm font-semibold">{{ t('settings.aiTitle') }}</h2>
+            </div>
+            <div class="mt-3.5">
+              <AiModelConfigCard />
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== CHAPTER 4: DATA, BACKUP & NOTATION ==================== -->
+        <div v-if="activePane === 'all' || activePane === 'data' || activePane === 'notation'" :class="isNarrowPhone ? 'space-y-3.5' : 'space-y-6'">
+          <div
+            v-if="isNarrowPhone"
+            class="px-1.5 text-[12px] font-semibold uppercase tracking-wider"
+            style="color: var(--text-muted)"
+          >
+            {{ isEn ? 'Data & Notation' : '数据与动作图示' }}
+          </div>
+
+          <!-- Backup, Import/Export & Presets -->
+          <section
+            v-if="activePane === 'all' || activePane === 'data'"
+            data-testid="settings-data-section"
+            class="cb-pref-group"
+            :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'"
+          >
+            <h2 class="text-sm font-semibold">{{ t('settings.backupTitle') }}</h2>
+
+            <!-- MOBILE: Apple iOS Inset Grouped Action List (Replaces Ragged Stair-Step Wrapped Buttons) -->
+            <div
+              v-if="isNarrowPhone"
+              data-testid="settings-mobile-data-list"
+              class="mt-3.5 overflow-hidden rounded-2xl border divide-y"
+              style="background: var(--bg-canvas); border-color: var(--border-subtle); --tw-divide-opacity: 1"
+            >
+              <button
+                type="button"
+                class="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors active:bg-[var(--bg-hover)] disabled:opacity-50"
+                style="border-color: var(--border-subtle)"
+                :disabled="busy"
+                @click="handleExportJson"
+              >
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl" style="background: var(--accent-soft); color: var(--accent)">
+                  <Download class="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-[13.5px] font-semibold" style="color: var(--text-primary)">{{ t('settings.exportJson') }}</span>
+                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Export full library & progress' : '导出全部公式与练习记录' }}</span>
+                </span>
+                <ChevronRight class="h-4 w-4 shrink-0" style="color: var(--text-muted)" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                class="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors active:bg-[var(--bg-hover)] disabled:opacity-50"
+                style="border-color: var(--border-subtle)"
+                :disabled="busy"
+                @click="handleImportJson"
+              >
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
+                  <Upload class="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-[13.5px] font-semibold" style="color: var(--text-primary)">{{ t('settings.importJson') }}</span>
+                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Compatible with SuMo & CubeBase JSON' : '兼容素魔与 CubeBase 备份文件' }}</span>
+                </span>
+                <ChevronRight class="h-4 w-4 shrink-0" style="color: var(--text-muted)" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                class="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors active:bg-[var(--bg-hover)]"
+                style="border-color: var(--border-subtle)"
+                @click="handleCreateSnapshot"
+              >
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
+                  <Save class="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-[13.5px] font-semibold" style="color: var(--text-primary)">{{ t('settings.createSnapshot') }}</span>
+                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Save an instant restore point locally' : '在本地保留当前公式库恢复点' }}</span>
+                </span>
+                <ChevronRight class="h-4 w-4 shrink-0" style="color: var(--text-muted)" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                class="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors active:bg-[var(--bg-hover)]"
+                style="border-color: var(--border-subtle)"
+                @click="handleRestoreMissingPresets"
+              >
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500">
+                  <RefreshCw class="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-[13.5px] font-semibold" style="color: var(--text-primary)">{{ t('settings.restorePresets') }}</span>
+                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Restore deleted built-in cases safely' : '安全补回已删官方预设，不覆盖自定义' }}</span>
+                </span>
+                <ChevronRight class="h-4 w-4 shrink-0" style="color: var(--text-muted)" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                data-testid="settings-reset-library-btn"
+                class="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors active:bg-red-500/10"
+                style="border-color: var(--border-subtle)"
+                @click="openResetModal"
+              >
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/12 text-red-500">
+                  <RotateCcw class="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-[13.5px] font-semibold text-red-500">{{ t('settings.resetMode') }}</span>
+                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Choose specific puzzle(s) or reset all' : '可选重置特定阶数或全部阶数' }}</span>
+                </span>
+                <ChevronRight class="h-4 w-4 shrink-0 text-red-400" aria-hidden="true" />
+              </button>
+            </div>
+
+            <!-- DESKTOP: Compact Inline Action Button Bar -->
+            <div v-else class="mt-4 flex flex-wrap gap-2.5">
+              <button type="button" class="cb-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleExportJson">
+                <Download class="h-3.5 w-3.5" />{{ t('settings.exportJson') }}
+              </button>
+              <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" :disabled="busy" @click="handleImportJson">
+                <Upload class="h-3.5 w-3.5" />{{ t('settings.importJson') }}
+              </button>
+              <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleCreateSnapshot">
+                <Save class="h-3.5 w-3.5" />{{ t('settings.createSnapshot') }}
+              </button>
+              <button type="button" class="cb-btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium" @click="handleRestoreMissingPresets">
+                <RefreshCw class="h-3.5 w-3.5" />{{ t('settings.restorePresets') }}
+              </button>
+              <button
+                type="button"
+                data-testid="settings-reset-library-btn"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-500/40 px-3.5 py-2 text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
+                @click="openResetModal"
+              >
+                <RotateCcw class="h-3.5 w-3.5" />{{ t('settings.resetMode') }}
+              </button>
+            </div>
+
+            <!-- Local Snapshots -->
+            <div class="mt-5">
+              <div class="mb-2.5 text-xs font-semibold" style="color: var(--text-secondary)">{{ t('settings.snapshots') }} ({{ backups.length }})</div>
+              <div v-if="backups.length === 0" class="rounded-2xl border border-dashed p-4 text-center text-xs leading-relaxed" style="color: var(--text-muted); border-color: var(--border-subtle)">
+                {{ t('settings.noSnapshots') }}
+              </div>
+              <div v-else class="space-y-2.5">
+                <div
+                  v-for="snap in backups"
+                  :key="snap.id"
+                  class="flex items-center justify-between gap-2 rounded-2xl border text-xs"
+                  :class="isNarrowPhone ? 'px-3.5 py-3' : 'px-3 py-2'"
+                  style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate font-semibold" style="color: var(--text-primary)">{{ snap.name }}</div>
+                    <div class="mt-0.5 truncate text-[11px]" style="color: var(--text-muted)">{{ snap.note || snap.createdAt }}</div>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="cb-btn-ghost font-medium"
+                      :class="isNarrowPhone ? 'h-8 rounded-xl px-3 text-[12px]' : 'rounded px-2.5 py-1 text-xs'"
+                      @click="handleRestoreSnapshot(snap)"
+                    >
+                      {{ isEn ? 'Restore' : '还原' }}
+                    </button>
+                    <button
+                      type="button"
+                      :aria-label="isEn ? 'Delete Snapshot' : '删除快照'"
+                      class="inline-flex items-center justify-center rounded-xl text-red-500 hover:bg-red-500/10"
+                      :class="isNarrowPhone ? 'h-8 w-8' : 'p-1'"
+                      @click="handleDeleteSnapshot(snap)"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Letter Move Icon Mapping (Collapsed by Default) -->
+          <section
+            v-if="activePane === 'all' || activePane === 'notation'"
+            class="cb-pref-group"
+            :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'"
+          >
+            <button
+              type="button"
+              data-testid="letter-map-toggle"
+              :aria-expanded="letterMapExpanded"
+              class="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+              :class="isNarrowPhone ? 'min-h-[36px]' : ''"
+              @click="toggleLetterMapExpanded"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <h2 class="truncate text-sm font-semibold">{{ t('settings.letterMapTitle') }}</h2>
+                <span
+                  class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
+                  style="background: var(--bg-surface-muted); color: var(--text-muted)"
+                >
+                  {{ modeDisplayLabel(activeLetterMode) }} · {{ letters.length }}
+                </span>
+              </div>
+              <span
+                class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+                style="background: var(--bg-surface-muted); border-color: var(--border-subtle); color: var(--text-secondary)"
+              >
+                <span>{{ letterMapExpanded ? (isEn ? 'Collapse' : '收起') : (isEn ? 'Expand' : '展开') }}</span>
+                <ChevronDown
+                  class="h-3.5 w-3.5 transition-transform duration-200"
+                  :class="letterMapExpanded ? 'rotate-180' : ''"
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+
+            <div v-if="letterMapExpanded" data-testid="letter-map-content" class="mt-4 border-t pt-4" style="border-color: var(--border-subtle)">
+              <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <span class="text-xs" style="color: var(--text-muted)">
+                  {{ isEn ? 'Select puzzle mode to customize move notation icons' : '切换阶数以查看或替换对应字母动作图示' }}
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-orientation="horizontal"
+                  :aria-label="t('settings.letterMapTitle')"
+                  data-glass-host=""
+                  class="cb-segmented flex gap-0.5"
+                  style="--cb-segmented-inactive-color: var(--text-muted)"
+                >
+                  <GlassLens
+                    :value="activeLetterMode"
+                    orientation="horizontal"
+                    :disabled="false"
+                  />
+                  <button
+                    v-for="m in ALL_MODES"
+                    :key="m"
+                    type="button"
+                    role="radio"
+                    :aria-checked="activeLetterMode === m"
+                    class="relative cursor-pointer select-none rounded-lg font-medium transition-colors"
+                    :class="isNarrowPhone ? 'h-8 px-3 text-[12px]' : 'px-2.5 py-1 text-xs'"
+                    :style="activeLetterMode === m ? { color: 'var(--text-primary)', fontWeight: 600 } : { color: 'var(--text-muted)' }"
+                    @click="activeLetterMode = m"
+                  >
+                    <span
+                      v-if="activeLetterMode === m"
+                      aria-hidden="true"
+                      data-glass-highlight=""
+                      class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-lg"
+                    />
+                    <span class="relative z-20">{{ modeDisplayLabel(m) }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div data-testid="letter-map-grid" class="mt-3.5 grid grid-cols-4 gap-2.5 sm:grid-cols-6 md:grid-cols-8">
+                <div
+                  v-for="letter in letters"
+                  :key="letter"
+                  class="flex flex-col items-center rounded-xl border p-2.5 text-center"
+                  style="background: var(--bg-surface-muted); border-color: var(--border-subtle)"
+                >
+                  <div class="flex h-10 w-10 items-center justify-center">
+                    <img
+                      v-if="settings.resolveMoveIconSrc(activeLetterMode, letter)"
+                      :src="settings.resolveMoveIconSrc(activeLetterMode, letter)!"
+                      :alt="letter"
+                      class="h-9 w-9 object-contain"
+                    />
+                    <span v-else class="font-mono text-xs font-bold">{{ letter }}</span>
+                  </div>
+                  <span class="mt-1 font-mono text-xs font-semibold">{{ letter }}</span>
+                  <div class="mt-1.5 flex items-center gap-1">
+                    <label class="cursor-pointer rounded px-1.5 py-0.5 text-[10.5px] hover:underline" style="color: var(--accent)">
+                      {{ isEn ? 'Replace' : '替换' }}
+                      <input type="file" accept=".svg,.png,.jpg,.jpeg,.webp" class="hidden" @change="handleUploadLetterIcon(letter, $event)" />
+                    </label>
+                    <button
+                      v-if="settings.customLetterImages[`${activeLetterMode}_${letter}`]"
+                      type="button"
+                      class="text-[10.5px] text-amber-600 hover:underline"
+                      @click="handleResetLetterIcon(letter)"
+                    >
+                      {{ isEn ? 'Reset' : '还原' }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
 
