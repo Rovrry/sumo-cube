@@ -43,7 +43,7 @@ const showEditMeta = ref(false)
 const metaName = ref('')
 const metaDesc = ref('')
 const dragFormulaId = ref<number | null>(null)
-const show3dPlayer = ref(true)
+const show3dPlayer = ref(false)
 const selected3dFormulaId = ref<number | null>(null)
 const active3dStepIndex = ref(-1)
 const derivedPreview = ref<{ kind: 'inverse' | 'mirror'; formula: string; isScramble: boolean } | null>(null)
@@ -91,7 +91,11 @@ const effective3dTitle = computed(() => {
 
 watch(
   () => [currentState.value?.id, stateFormulas.value.length] as const,
-  () => {
+  ([nextStateId], prev) => {
+    const prevStateId = prev?.[0]
+    if (prevStateId !== undefined && nextStateId !== prevStateId) {
+      show3dPlayer.value = false
+    }
     derivedPreview.value = null
     active3dStepIndex.value = -1
     if (!stateFormulas.value.some((f) => f.id === selected3dFormulaId.value)) {
@@ -100,6 +104,13 @@ watch(
   },
   { immediate: true }
 )
+
+function toggle3dPlayer() {
+  show3dPlayer.value = !show3dPlayer.value
+  if (!show3dPlayer.value) {
+    active3dStepIndex.value = -1
+  }
+}
 
 async function previewFormulaIn3D(formula: FormulaRecord) {
   derivedPreview.value = null
@@ -316,9 +327,10 @@ async function dropFormula(targetId: number) {
         <div class="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
+            data-testid="toggle-3d-player-btn"
             class="cb-btn-ghost inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium sm:gap-1.5 sm:px-2.5"
             :style="show3dPlayer ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined"
-            @click="show3dPlayer = !show3dPlayer"
+            @click="toggle3dPlayer"
           >
             <Box class="h-3.5 w-3.5" />
             <span>

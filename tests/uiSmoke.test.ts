@@ -1563,4 +1563,55 @@ describe('UI component smoke tests', () => {
       window.dispatchEvent(new Event('resize'))
     }
   })
+
+  it('StateDetailPane keeps 3D cube demo hidden by default until user manually clicks Show 3D and collapses on state switch', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const library = useLibraryStore()
+    const nowIso = new Date().toISOString()
+    library.activeMode = '3x3'
+    library.modules = [
+      { id: 1, cubeMode: '3x3', name: 'OLL', desc: '', color: '#3B82F6', type: 'builtIn', sort: 0, createTime: nowIso }
+    ]
+    library.sets = [
+      { id: 11, moduleId: 1, cubeMode: '3x3', name: '全部状态', desc: '', type: 'builtIn', sort: 0, createTime: nowIso }
+    ]
+    library.states = [
+      { id: 101, cubeMode: '3x3', code: 'OLL-27', name: '小鱼 Sune', desc: '', image: '', imageType: '', createTime: nowIso },
+      { id: 102, cubeMode: '3x3', code: 'OLL-26', name: '反小鱼 Anti-Sune', desc: '', image: '', imageType: '', createTime: nowIso }
+    ]
+    library.formulas = [
+      { id: 201, stateId: 101, cubeMode: '3x3', content: "R U R' U R U2 R'", formatted: "R U R' U R U2 R'", hand: 'middle', remark: '', isScramble: false, mastered: false, sort: 0, createTime: nowIso },
+      { id: 202, stateId: 102, cubeMode: '3x3', content: "R U2 R' U' R U' R'", formatted: "R U2 R' U' R U' R'", hand: 'middle', remark: '', isScramble: false, mastered: false, sort: 0, createTime: nowIso }
+    ]
+    library.selectedModuleId = 1
+    library.selectedSetId = 11
+    library.selectedStateId = 101
+
+    const { default: StateDetailPane } = await import('@/components/layout/StateDetailPane.vue')
+    const wrapper = mount(StateDetailPane, {
+      props: { mobileFullWidth: true },
+      global: { plugins: [pinia] }
+    })
+    await flushPromises()
+
+    // Hidden by default on open
+    expect(wrapper.findComponent(Cube3DPlayer).exists()).toBe(false)
+    const toggleBtn = wrapper.find('[data-testid="toggle-3d-player-btn"]')
+    expect(toggleBtn.exists()).toBe(true)
+    expect(toggleBtn.text()).toContain('显示 3D')
+
+    // Manually clicking opens the 3D cube player
+    await toggleBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(Cube3DPlayer).exists()).toBe(true)
+    expect(toggleBtn.text()).toContain('隐藏 3D')
+
+    // Switching to another state resets 3D cube player back to collapsed
+    library.selectedStateId = 102
+    await flushPromises()
+    expect(wrapper.findComponent(Cube3DPlayer).exists()).toBe(false)
+
+    wrapper.unmount()
+  })
 })
