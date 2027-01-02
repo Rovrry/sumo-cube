@@ -70,12 +70,18 @@ const { updateNow: updateCylinderCards, scheduleUpdate: scheduleCylinderUpdate }
 type SettingsPaneId = 'all' | 'appearance' | 'ai' | 'data' | 'notation'
 
 const activePane = ref<SettingsPaneId>('all')
-const SETTINGS_PANES: ReadonlyArray<{ id: SettingsPaneId; label: string; labelEn: string }> = [
-  { id: 'all', label: '全部设置', labelEn: 'All' },
-  { id: 'appearance', label: '语言与外观', labelEn: 'Appearance' },
-  { id: 'ai', label: 'AI 模型', labelEn: 'AI Coach' },
-  { id: 'data', label: '数据备份', labelEn: 'Backups' },
-  { id: 'notation', label: '动作图示', labelEn: 'Notation' }
+const SETTINGS_PANES: ReadonlyArray<{
+  id: SettingsPaneId
+  label: string
+  labelShort: string
+  labelEn: string
+  labelEnShort: string
+}> = [
+  { id: 'all', label: '全部设置', labelShort: '全部', labelEn: 'All', labelEnShort: 'All' },
+  { id: 'appearance', label: '语言与外观', labelShort: '外观', labelEn: 'Appearance', labelEnShort: 'Look' },
+  { id: 'ai', label: 'AI 模型', labelShort: 'AI', labelEn: 'AI Coach', labelEnShort: 'AI' },
+  { id: 'data', label: '数据备份', labelShort: '数据', labelEn: 'Backups', labelEnShort: 'Data' },
+  { id: 'notation', label: '动作图示', labelShort: '图示', labelEn: 'Notation', labelEnShort: 'Icons' }
 ]
 
 const activeLetterMode = ref<CubeMode>(modeStore.currentMode)
@@ -481,16 +487,16 @@ async function handleResetLetterIcon(letter: string) {
 
 <template>
   <div class="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
-    <!-- MOBILE HEADER: Frameless Apple iOS Large-Title Header + Comfortable Liquid Glass Pill Strip -->
+    <!-- MOBILE HEADER: Compact Balanced Title + Full-Width 5-Equal-Column Segmented Bar (Zero Horizontal Scroll) -->
     <header
       v-if="isNarrowPhone"
       data-testid="settings-mobile-header"
       class="shrink-0 bg-[var(--bg-canvas)] px-4 pb-2.5"
-      :style="{ paddingTop: 'calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 14px)' }"
+      :style="{ paddingTop: 'calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 12px)' }"
     >
-      <div class="flex items-center justify-between gap-3 px-0.5">
+      <div class="flex items-center justify-between gap-2.5 px-0.5">
         <div class="min-w-0">
-          <h1 class="truncate text-[22px] font-bold tracking-tight leading-tight" style="color: var(--text-primary)">
+          <h1 class="truncate text-[16.5px] font-semibold tracking-tight leading-snug" style="color: var(--text-primary)">
             {{ t('settings.title') }}
           </h1>
         </div>
@@ -498,54 +504,49 @@ async function handleResetLetterIcon(letter: string) {
           type="button"
           data-testid="settings-about-btn"
           :aria-label="isEn ? 'About' : '关于'"
-          class="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-medium transition-transform active:scale-95"
+          class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-3 text-[12px] font-medium transition-transform active:scale-95"
           style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary)"
           @click="ui.openAbout()"
         >
-          <Info class="h-4 w-4" aria-hidden="true" />
+          <Info class="h-3.5 w-3.5" aria-hidden="true" />
           <span>{{ isEn ? 'About' : '关于' }}</span>
         </button>
       </div>
 
-      <div
-        class="cb-hstrip-scroll mt-3 touch-pan-x overflow-x-auto overflow-y-hidden py-0.5"
-        style="scrollbar-width: none"
+      <nav
+        role="radiogroup"
+        aria-orientation="horizontal"
+        data-testid="settings-pane-nav"
+        data-glass-host=""
+        :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
+        class="cb-segmented mt-2.5 grid w-full grid-cols-5 items-center gap-0.5 rounded-2xl p-1"
+        style="--cb-segmented-inactive-color: var(--text-secondary)"
       >
-        <nav
-          role="radiogroup"
-          aria-orientation="horizontal"
-          data-testid="settings-pane-nav"
-          data-glass-host=""
-          :aria-label="isEn ? 'Settings Sections' : '设置分类导航'"
-          class="cb-segmented inline-flex w-max flex-nowrap items-center gap-0.5 rounded-2xl p-1"
-          style="--cb-segmented-inactive-color: var(--text-secondary)"
+        <GlassLens
+          :value="activePane"
+          orientation="horizontal"
+          :disabled="false"
+        />
+        <button
+          v-for="pane in SETTINGS_PANES"
+          :key="pane.id"
+          type="button"
+          role="radio"
+          :aria-checked="activePane === pane.id"
+          :data-testid="`settings-pane-${pane.id}`"
+          class="relative flex h-9 min-w-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-xl px-1 text-[12.5px] font-medium transition-all"
+          :style="activePane === pane.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
+          @click="activePane = pane.id"
         >
-          <GlassLens
-            :value="activePane"
-            orientation="horizontal"
-            :disabled="false"
+          <span
+            v-if="activePane === pane.id"
+            aria-hidden="true"
+            data-glass-highlight=""
+            class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-xl"
           />
-          <button
-            v-for="pane in SETTINGS_PANES"
-            :key="pane.id"
-            type="button"
-            role="radio"
-            :aria-checked="activePane === pane.id"
-            :data-testid="`settings-pane-${pane.id}`"
-            class="relative h-9 shrink-0 cursor-pointer select-none whitespace-nowrap rounded-xl px-3.5 text-[12.5px] font-medium transition-all"
-            :style="activePane === pane.id ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
-            @click="activePane = pane.id"
-          >
-            <span
-              v-if="activePane === pane.id"
-              aria-hidden="true"
-              data-glass-highlight=""
-              class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-xl"
-            />
-            <span class="relative z-20">{{ isEn ? pane.labelEn : pane.label }}</span>
-          </button>
-        </nav>
-      </div>
+          <span class="relative z-20 truncate">{{ isEn ? pane.labelEnShort : pane.labelShort }}</span>
+        </button>
+      </nav>
     </header>
 
     <!-- DESKTOP / TABLET HEADER: macOS System Settings Sticky Top Toolbar with Pane Switcher -->
