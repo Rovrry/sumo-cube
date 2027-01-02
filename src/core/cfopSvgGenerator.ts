@@ -516,7 +516,7 @@ export function generateNxnTopSvgFromAlg(
 }
 
 export function generateModuleIconSvg(
-  moduleKey: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX' | 'ZBLS' | 'ZBLL' | 'COLL' | 'WV' | 'ORTEGA' | 'CLL' | 'REDUX4' | 'PARITY4'
+  moduleKey: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX' | 'ZBLS' | 'ZBLL' | 'COLL' | 'WV' | 'BLD' | 'ORTEGA' | 'CLL' | 'REDUX4' | 'PARITY4'
 ): string {
   if (moduleKey === 'LBL') {
     return generateF2lSvgFromAlg("U R U' R' U' F' U F")
@@ -535,6 +535,9 @@ export function generateModuleIconSvg(
   }
   if (moduleKey === 'WV') {
     return generateNxnIsoSvgFromAlg(3, "R U R' U' R U' R'")
+  }
+  if (moduleKey === 'BLD') {
+    return generateNxnIsoSvgFromAlg(3, "R' D' R U' R' D R U")
   }
   if (moduleKey === 'ORTEGA') {
     return generateNxnIsoSvgFromAlg(2, "R2 U' B2 U2 R2 U' R2")

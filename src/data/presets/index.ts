@@ -9,12 +9,13 @@ import { ZBLS_STATES, ZBLS_GROUPS } from '@/data/presets/cfop3x3/zbls'
 import { ZBLL_STATES, ZBLL_GROUPS } from '@/data/presets/cfop3x3/zbll'
 import { COLL_STATES, COLL_GROUPS } from '@/data/presets/cfop3x3/coll'
 import { WV_STATES, WV_GROUPS } from '@/data/presets/cfop3x3/wv'
+import { BLD_STATES, BLD_GROUPS } from '@/data/presets/cfop3x3/bld'
 import { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION } from '@/data/presets/cube2x2'
 import { CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION } from '@/data/presets/cube4x4'
 
 export { CUBE_2X2_PRESET, CUBE_2X2_PRESET_VERSION, CUBE_4X4_PRESET, CUBE_4X4_PRESET_VERSION }
 
-export const CFOP_3X3_PRESET_VERSION = '1.6.0'
+export const CFOP_3X3_PRESET_VERSION = '1.7.0'
 
 export const CFOP_3X3_PRESET: PresetPackDefinition = {
   id: 'cfop-3x3-community',
@@ -106,6 +107,15 @@ export const CFOP_3X3_PRESET: PresetPackDefinition = {
       iconSvg: generateModuleIconSvg('WV'),
       groups: [...WV_GROUPS],
       states: WV_STATES
+    },
+    {
+      key: 'BLD',
+      name: '盲拧 (3BLD)',
+      desc: 'WCA 三阶盲拧核心公式（25 态：OP / M2 逐块法、奇偶校验、原地翻棱翻角与 UF/UFR 3-Style 交换子）',
+      color: '#0891B2',
+      iconSvg: generateModuleIconSvg('BLD'),
+      groups: [...BLD_GROUPS],
+      states: BLD_STATES
     }
   ]
 }

@@ -185,6 +185,7 @@ export function deriveModuleCodePrefix(moduleName: string): string {
   if (/zbls/i.test(m)) return 'ZBLS'
   if (/coll/i.test(m)) return 'COLL'
   if (/\bwv\b|冬季/i.test(m)) return 'WV'
+  if (/盲拧|3bld|\bbld\b|pochmann|3-?style/i.test(m)) return 'BLD'
   if (/\bf2l\b/i.test(m)) return 'F2L'
   if (/\boll\b/i.test(m)) return 'OLL'
   if (/\bpll\b/i.test(m)) return 'PLL'
@@ -562,6 +563,7 @@ function findMatchingModule(modules: readonly ModuleRecord[], rawName: string): 
     [/^zbls$/i, /^zbls$/i],
     [/^coll$/i, /^coll$/i],
     [/^(wv|冬季|冬季变体|winter)/i, /\bwv\b|冬季/i],
+    [/^(bld|3bld|盲拧|三盲|三阶盲拧|old\s*pochmann|m2|3-?style)/i, /盲拧|3bld|\bbld\b/i],
     [/^f2l$/i, /^f2l$/i],
     [/^oll$/i, /^oll$/i],
     [/^pll$/i, /^pll$/i],

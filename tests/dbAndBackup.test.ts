@@ -13,18 +13,18 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     await db.open()
   })
 
-  it('seeds 9 built-in 3x3 modules (LBL + CFOP + Roux + ZB + COLL + WV), sets, and all 302 preset states idempotently', async () => {
+  it('seeds 10 built-in 3x3 modules (LBL + CFOP + Roux + ZB + COLL + WV + 3BLD), sets, and all 327 preset states idempotently', async () => {
     await initSeedData('3x3')
     await initSeedData('3x3') // second call must be idempotent
 
-    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(9)
-    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(302)
-    expect(await db.formulas.where('cubeMode').equals('3x3').count()).toBeGreaterThanOrEqual(355)
+    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(10)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(327)
+    expect(await db.formulas.where('cubeMode').equals('3x3').count()).toBeGreaterThanOrEqual(380)
 
     const store = useLibraryStore()
     await store.loadMode('3x3')
-    expect(store.modules.length).toBe(9)
-    expect(store.states.length).toBe(302)
+    expect(store.modules.length).toBe(10)
+    expect(store.states.length).toBe(327)
   })
 
   it('distinguishes remove from custom set vs permanent delete from all-states set', async () => {
@@ -90,18 +90,18 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
 
     await store.updateState(tPerm.id!, { name: 'My Custom T-Perm' })
     await store.deleteStatePermanently(uaPerm.id!)
-    expect(store.states.length).toBe(301)
+    expect(store.states.length).toBe(326)
 
     const result = await restoreMissingPresets('3x3')
     expect(result.addedStates).toBe(1)
 
     await store.loadMode('3x3')
-    expect(store.states.length).toBe(302)
+    expect(store.states.length).toBe(327)
     expect(store.states.find((s) => s.code === 'PLL-T')?.name).toBe('My Custom T-Perm')
     expect(store.states.find((s) => s.code === 'PLL-Ua')).toBeTruthy()
   })
 
-  it('seeds official 2x2 (24 states) and 4x4 (18 states) presets idempotently and restores all 344 presets across modes', async () => {
+  it('seeds official 2x2 (24 states) and 4x4 (18 states) presets idempotently and restores all 369 presets across modes', async () => {
     await initSeedData('2x2')
     await initSeedData('2x2')
     expect(await db.modules.where('cubeMode').equals('2x2').count()).toBe(2)
@@ -112,10 +112,10 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     expect(await db.modules.where('cubeMode').equals('4x4').count()).toBe(2)
     expect(await db.states.where('cubeMode').equals('4x4').count()).toBe(18)
 
-    // Calling restoreMissingPresets() with no args fills remaining 3x3 presets too (total 344)
+    // Calling restoreMissingPresets() with no args fills remaining 3x3 presets too (total 369)
     const allRes = await restoreMissingPresets()
-    expect(allRes.addedStates).toBe(302)
-    expect(await db.states.count()).toBe(344)
+    expect(allRes.addedStates).toBe(327)
+    expect(await db.states.count()).toBe(369)
   })
 
   it('auto-adds newly shipped LBL module on upgrade from v1.0.0 DB without overwriting user edits', async () => {
@@ -140,8 +140,8 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     // Re-running initSeedData simulates opening upgraded app
     await initSeedData('3x3')
 
-    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(9)
-    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(302)
+    expect(await db.modules.where('cubeMode').equals('3x3').count()).toBe(10)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(327)
     expect((await db.states.get(tPerm!.id!))?.name).toBe('Keep My Edit')
 
     const mods = await db.modules.where('cubeMode').equals('3x3').sortBy('sort')
@@ -217,7 +217,7 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     // Newly added LBL-105 & LBL-503 restored
     expect(await db.states.where('code').equals('LBL-105').first()).toBeTruthy()
     expect(await db.states.where('code').equals('LBL-503').first()).toBeTruthy()
-    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(302)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(327)
   })
 
   it('creates automatic pre-import snapshot, sanitizes malicious SVG payloads, and adapts legacy backups', async () => {
@@ -272,7 +272,7 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     const exported = await exportAllDataJson()
     await importDataJsonWithSnapshot(exported)
     const afterRoundTrip = await db.states.where('cubeMode').equals('3x3').toArray()
-    expect(afterRoundTrip.length).toBe(302)
+    expect(afterRoundTrip.length).toBe(327)
     expect(afterRoundTrip.every((s) => s.image.includes('<svg'))).toBe(true)
 
     const badUriPayload = {
@@ -313,7 +313,7 @@ describe('Dexie DB, CFOP seeding, libraryStore, and safe backup codec', () => {
     expect(await db.modules.where('name').equals('Custom-3x3').count()).toBe(0)
     expect(await db.modules.where('name').equals('Custom-4x4').count()).toBe(0)
     expect(await db.states.where('cubeMode').equals('2x2').count()).toBe(24)
-    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(302)
+    expect(await db.states.where('cubeMode').equals('3x3').count()).toBe(327)
     expect(await db.states.where('cubeMode').equals('4x4').count()).toBe(18)
   })
 })

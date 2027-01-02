@@ -153,7 +153,7 @@ export interface PresetStateSeed {
 }
 
 export interface PresetModuleSeed {
-  key: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX' | 'ZBLS' | 'ZBLL' | 'COLL' | 'WV' | 'ORTEGA' | 'CLL' | 'REDUX4' | 'PARITY4'
+  key: 'LBL' | 'F2L' | 'OLL' | 'PLL' | 'ROUX' | 'ZBLS' | 'ZBLL' | 'COLL' | 'WV' | 'BLD' | 'ORTEGA' | 'CLL' | 'REDUX4' | 'PARITY4'
   name: string
   desc: string
   color: string

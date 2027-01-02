@@ -52,7 +52,7 @@ const MESSAGES = {
     'settings.aiDesc': '用于智能魔方 L1–L3 复原成绩分析（支持 OpenAI 兼容协议、Claude 原生协议与本地 Ollama）。',
     'settings.backupTitle': '公式库数据与备份',
     'settings.exportJson': '导出 JSON 全部备份',
-    'settings.importJson': '导入 JSON 备份（兼容 CubeBase）',
+    'settings.importJson': '导入 JSON 备份',
     'settings.createSnapshot': '立即创建本地快照',
     'settings.restorePresets': '补充缺失官方预设（2×2 / 3×3 / 4×4）',
     'settings.resetMode': '重置公式库',
@@ -292,7 +292,13 @@ const BUILTIN_ENTITY_EN: Record<string, string> = {
   '4.槽内与反手控棱 (6)': '4. In-Slot EO (6)',
   '1.多角已正 / 入槽跳O (4)': '1. Multi-Oriented (4)',
   '2.双角已正变体 (4)': '2. Two-Corner Oriented (4)',
-  '3.单角 / 零角跳O (4)': '3. One / Zero Oriented (4)'
+  '3.单角 / 零角跳O (4)': '3. One / Zero Oriented (4)',
+  '盲拧 (3BLD)': 'Blindfolded (3BLD)',
+  '1.基础逐块法 · OP / M2 (9)': '1. OP / M2 Fundamentals (9)',
+  '2.奇偶校验 · Parity (4)': '2. Parity Cases (4)',
+  '3.原地翻棱与翻角 · Flip & Twist (4)': '3. Pure Edge Flip & Corner Twist (4)',
+  '4.高频三循环 · 3-Style 棱 (4)': '4. 3-Style Edge Commutators (4)',
+  '5.高频三循环 · 3-Style 角 (4)': '5. 3-Style Corner Commutators (4)'
 }
 
 export function localizeBuiltInLabel(raw: string, locale: AppLocale): string {

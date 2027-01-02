@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Download, Info, Languages, Palette, RefreshCw, RotateCcw, Save, ShieldCheck, Sparkles, Trash2, Type, Upload, Waves, X } from 'lucide-vue-next'
 import AiModelConfigCard from '@/components/ai/AiModelConfigCard.vue'
-import BottomColorBar from '@/components/common/BottomColorBar.vue'
 import GlassLens from '@/components/common/GlassLens.vue'
 import GravityFontSlider from '@/components/common/GravityFontSlider.vue'
 import KeycapLocaleToggle from '@/components/common/KeycapLocaleToggle.vue'
@@ -785,42 +784,7 @@ async function handleResetLetterIcon(letter: string) {
                 </button>
               </div>
             </div>
-          </section>
-
-          <!-- Appearance Card 3/3: Formula Bottom & Front Color Orientation + Desktop Pet -->
-          <section class="cb-pref-group" :class="isNarrowPhone ? 'rounded-[22px] p-4' : 'p-5'">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-sm font-semibold" style="color: var(--text-primary)">
-                {{ isEn ? 'Formula Bottom & Front Color' : '公式库底色与朝向' }}
-              </h2>
-              <button
-                type="button"
-                data-testid="settings-focus-mask-toggle"
-                class="rounded-full border font-semibold transition-colors shrink-0"
-                :class="isNarrowPhone ? 'h-8 px-3 text-[11.5px]' : 'px-3 py-1 text-xs'"
-                :style="
-                  settings.formulaFocusMask
-                    ? { background: 'var(--accent)', color: 'var(--accent-fg, #fff)', borderColor: 'var(--accent)' }
-                    : { background: 'var(--bg-surface-muted)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
-                "
-                @click="settings.toggleFormulaFocusMask()"
-              >
-                {{
-                  isEn
-                    ? settings.formulaFocusMask
-                      ? 'Stage Mask: ON'
-                      : 'Stage Mask: OFF'
-                    : settings.formulaFocusMask
-                      ? '阶段灰块遮罩：开'
-                      : '阶段灰块遮罩：关'
-                }}
-              </button>
-            </div>
-            <div class="mt-3.5">
-              <BottomColorBar />
-            </div>
-
-            <!-- Desktop Pet Controls (Clean iOS Grouped Row on Mobile) -->
+            <!-- Desktop Pet Controls (folded cleanly inside Theme & Glass card) -->
             <div
               class="mt-4 border-t pt-4"
               :class="isNarrowPhone ? 'flex flex-col gap-3' : 'flex flex-wrap items-center justify-between gap-2'"
@@ -1128,7 +1092,7 @@ async function handleResetLetterIcon(letter: string) {
                 </span>
                 <span class="min-w-0 flex-1">
                   <span class="block text-[13.5px] font-semibold" style="color: var(--text-primary)">{{ t('settings.importJson') }}</span>
-                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Compatible with SuMo & CubeBase JSON' : '兼容素魔与 CubeBase 备份文件' }}</span>
+                  <span class="block text-[11px]" style="color: var(--text-muted)">{{ isEn ? 'Restore library from a JSON backup file' : '从本地 JSON 备份文件恢复公式库' }}</span>
                 </span>
                 <ChevronRight class="h-4 w-4 shrink-0" style="color: var(--text-muted)" aria-hidden="true" />
               </button>

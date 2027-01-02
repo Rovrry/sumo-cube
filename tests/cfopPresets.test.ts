@@ -6,8 +6,8 @@ import { getBlankLegendTemplate } from '@/core/cfopSvgGenerator'
 import { createSolvedCube, expandFormulaMoves, getCaseStateFromAlgorithm } from '@/core/cubeSimulator'
 import { applyMoveToCubies, buildCaseCubiesFromFormula, isCubiesSolved } from '@/core/cube3dEngine'
 
-describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
-  it('contains exact module counts: 29 LBL, 41 F2L, 57 OLL, 21 PLL, 36 Roux, 24 ZBLS, 42 ZBLL, 40 COLL, 12 WV (302 total)', () => {
+describe('CFOP + LBL + Roux + ZB + COLL + WV + 3BLD 3x3 community preset pack', () => {
+  it('contains exact module counts: 29 LBL, 41 F2L, 57 OLL, 21 PLL, 36 Roux, 24 ZBLS, 42 ZBLL, 40 COLL, 12 WV, 25 3BLD (327 total)', () => {
     const lbl = CFOP_3X3_PRESET.modules.find((m) => m.key === 'LBL')
     const f2l = CFOP_3X3_PRESET.modules.find((m) => m.key === 'F2L')
     const oll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'OLL')
@@ -17,6 +17,7 @@ describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
     const zbll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'ZBLL')
     const coll = CFOP_3X3_PRESET.modules.find((m) => m.key === 'COLL')
     const wv = CFOP_3X3_PRESET.modules.find((m) => m.key === 'WV')
+    const bld = CFOP_3X3_PRESET.modules.find((m) => m.key === 'BLD')
 
     expect(lbl?.states.length).toBe(29)
     expect(lbl?.groups).toEqual([
@@ -39,6 +40,8 @@ describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
     expect(zbll?.folder).toBe('ZB')
     expect(coll?.states.length).toBe(40)
     expect(wv?.states.length).toBe(12)
+    expect(bld?.states.length).toBe(25)
+    expect(bld?.groups.length).toBe(5)
   })
 
   it('has unique presetKeys and codes, valid groups, valid formulas, safe SVGs, and 3D solvability for all 140 cases', () => {
@@ -80,8 +83,8 @@ describe('CFOP + LBL + Roux + ZB + COLL + WV 3x3 community preset pack', () => {
       }
     }
 
-    expect(seenPresetKeys.size).toBe(302)
-    expect(formulaCount).toBeGreaterThanOrEqual(355)
+    expect(seenPresetKeys.size).toBe(327)
+    expect(formulaCount).toBeGreaterThanOrEqual(380)
   })
 
   it('mathematically verifies Beginner 7-step LBL Step 1 (Cross-on-Top + Daisy), Step 4, all 7 Step 5 Cross-OLLs, and Step 6 headlights', () => {
