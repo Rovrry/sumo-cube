@@ -402,9 +402,6 @@ function handleCalibrateCenter(): void {
 
 async function handleConnectBluetoothCube(): Promise<void> {
   await smartStore.connectBluetooth(macHint.value)
-  if (smartStore.errorMessage) {
-    uiStore.notify(smartStore.errorMessage, 'warning', 4800)
-  }
 }
 
 async function handleTogglePhoneBridge(): Promise<void> {
@@ -414,9 +411,7 @@ async function handleTogglePhoneBridge(): Promise<void> {
     return
   }
   await smartStore.startPhoneGyroBridge()
-  if (smartStore.errorMessage) {
-    uiStore.notify(smartStore.errorMessage, 'warning', 4200)
-  } else {
+  if (!smartStore.errorMessage) {
     uiStore.notify('已生成手机扫码二维码，扫一扫即可实时测陀螺仪与延迟', 'success', 3200)
   }
 }
@@ -448,9 +443,6 @@ async function handleRunAiAnalysis(forceRefresh = false): Promise<void> {
   if (!report) {
     if (!smartStore.isAiConfigured) {
       showAiConfigDrawer.value = true
-    }
-    if (smartStore.aiError) {
-      uiStore.notify(smartStore.aiError, 'warning', 4000)
     }
     return
   }

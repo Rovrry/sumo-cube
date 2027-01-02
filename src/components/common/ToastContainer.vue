@@ -7,7 +7,12 @@ const ui = useUiStore()
 
 <template>
   <Teleport to="body">
-    <TransitionGroup name="cb-toast" tag="div" class="pointer-events-none fixed right-5 top-5 z-[150] flex flex-col gap-2">
+    <TransitionGroup
+      name="cb-toast"
+      tag="div"
+      class="pointer-events-none fixed left-4 right-4 z-[150] flex flex-col items-end gap-2 sm:left-auto sm:right-5"
+      :style="{ top: 'calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 14px)' }"
+    >
       <div
         v-for="item in ui.toasts"
         :key="item.id"
