@@ -1614,4 +1614,47 @@ describe('UI component smoke tests', () => {
 
     wrapper.unmount()
   })
+
+  it('SmartCubeView renders uncluttered mobile hero dock and progressive-disclosure debug accordion on narrow phone viewports', async () => {
+    const prevWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    window.dispatchEvent(new Event('resize'))
+    try {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [{ path: '/smart-cube', component: SmartCubeView }]
+      })
+      await router.push('/smart-cube')
+      await router.isReady()
+
+      const wrapper = mount(SmartCubeView, {
+        global: { plugins: [pinia, router], stubs: { teleport: true } }
+      })
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="smartcube-mobile-header"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="smartcube-mobile-dock"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="connect-ble-cube-btn"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="smartcube-3d-canvas"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="mobile-smartcube-debug-accordion"]').exists()).toBe(true)
+
+      // 2D net & manual keypad stay collapsed by default to keep mobile layout breathable
+      const debugToggle = wrapper.find('[data-testid="mobile-smartcube-debug-toggle"]')
+      expect(debugToggle.attributes('aria-expanded')).toBe('false')
+      expect(wrapper.find('[data-testid="mobile-smartcube-debug-accordion"]').text()).not.toContain('支持蓝牙协议')
+
+      // Tapping disclosure expands 2D net, manual keypad, and protocol chips cleanly
+      await debugToggle.trigger('click')
+      await flushPromises()
+      expect(debugToggle.attributes('aria-expanded')).toBe('true')
+      expect(wrapper.find('[data-testid="mobile-smartcube-debug-accordion"]').text()).toContain('支持蓝牙协议')
+
+      wrapper.unmount()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: prevWidth })
+      window.dispatchEvent(new Event('resize'))
+    }
+  })
 })

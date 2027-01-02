@@ -9,11 +9,13 @@ import {
   BookOpen,
   Camera,
   CheckCircle2,
+  ChevronDown,
   Compass,
   Copy,
   Cpu,
   Download,
   Edit3,
+  Eye,
   Film,
   Layers,
   MessageCircle,
@@ -88,6 +90,7 @@ const quickSpeedDepth = ref<AiThinkingDepth | null>(null)
 
 // Manual solve paste/input drawer (lets Android & Desktop users analyze or export any solve directly)
 const showManualSolveEditor = ref(false)
+const showMobileDebugTools = ref(false)
 const manualScrambleInput = ref('')
 const manualSolutionInput = ref('')
 const manualSecondsInput = ref('12.50')
@@ -588,12 +591,115 @@ onUnmounted(() => {
   <section class="cb-scroll flex-1 h-full overflow-y-auto bg-[var(--bg-canvas)]">
     <div
       class="max-w-[1440px] mx-auto flex flex-col"
-      :class="isNarrowPhone ? 'px-3 pt-3 pb-24 gap-2.5' : 'px-5 lg:px-6 py-4 gap-3.5'"
+      :class="isNarrowPhone ? 'px-4 pb-28 gap-5' : 'px-5 lg:px-6 py-4 gap-3.5'"
+      :style="
+        isNarrowPhone
+          ? { paddingTop: 'calc(var(--cb-safe-top, env(safe-area-inset-top, 0px)) + 14px)' }
+          : undefined
+      "
     >
-      <!-- Slim, Balanced Top Control Header -->
+      <!-- MOBILE HEADER: Frameless Apple-style Navigation Header with Quiet Circular Utilities -->
+      <header v-if="isNarrowPhone" data-testid="smartcube-mobile-header" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-3 px-0.5">
+          <div class="min-w-0">
+            <h1 class="text-[22px] font-bold tracking-tight leading-tight text-[var(--text-primary)]">
+              {{ t('smart.title') }}
+            </h1>
+            <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+              <span
+                class="inline-flex items-center gap-1.5 text-[12px] font-medium"
+                :class="
+                  smartStore.isConnected
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : smartStore.connectionStatus === 'scanning' || smartStore.connectionStatus === 'connecting'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-[var(--text-muted)]'
+                "
+              >
+                <span
+                  class="w-2 h-2 rounded-full"
+                  :class="
+                    smartStore.isConnected
+                      ? 'bg-emerald-500'
+                      : smartStore.connectionStatus === 'scanning' || smartStore.connectionStatus === 'connecting'
+                        ? 'bg-amber-500 animate-pulse'
+                        : 'bg-slate-400/80'
+                  "
+                />
+                {{
+                  smartStore.isConnected
+                    ? smartStore.brandLabel
+                    : smartStore.connectionStatus === 'scanning'
+                      ? t('smart.scanning')
+                      : smartStore.connectionStatus === 'connecting'
+                        ? t('smart.connecting')
+                        : t('smart.disconnected')
+                }}
+              </span>
+              <span
+                v-if="smartStore.batteryLevel !== null"
+                class="text-[11px] font-mono px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+              >
+                {{ smartStore.batteryLevel }}%
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              data-testid="toggle-guide-btn"
+              :aria-label="t('smart.guide')"
+              :title="t('smart.guide')"
+              class="w-10 h-10 rounded-full border inline-flex items-center justify-center transition-colors active:scale-95"
+              :class="
+                uiStore.smartCubeGuideOpen
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+              "
+              @click="uiStore.smartCubeGuideOpen ? uiStore.closeSmartCubeGuide() : uiStore.openSmartCubeGuide()"
+            >
+              <BookOpen class="w-[18px] h-[18px]" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="smartcube-ai-chat-btn"
+              :aria-label="isEn ? 'AI Chat' : 'AI 对话'"
+              :title="isEn ? 'AI Chat' : 'AI 对话'"
+              class="w-10 h-10 rounded-full border inline-flex items-center justify-center transition-colors active:scale-95"
+              style="border-color: color-mix(in srgb, var(--accent) 38%, var(--border-subtle)); background: var(--accent-soft); color: var(--accent)"
+              @click="aiAssistant.openModal()"
+            >
+              <MessageCircle class="w-[18px] h-[18px]" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Prominent Bluetooth OFF / Error Banner -->
+        <div
+          v-if="smartStore.errorMessage"
+          data-testid="smartcube-error-banner"
+          role="alert"
+          class="flex items-start gap-2.5 text-[12.5px] text-amber-800 dark:text-amber-200 bg-amber-500/12 border border-amber-500/35 rounded-2xl px-4 py-3"
+        >
+          <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" aria-hidden="true" />
+          <span class="leading-relaxed">{{ smartStore.errorMessage }}</span>
+        </div>
+
+        <div
+          v-if="smartStore.statusNotice"
+          class="flex items-start gap-2.5 text-[12.5px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl px-4 py-3"
+        >
+          <CheckCircle2 class="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" aria-hidden="true" />
+          <span class="leading-relaxed">{{ smartStore.statusNotice }}</span>
+        </div>
+      </header>
+
+      <!-- DESKTOP / TABLET HEADER: Slim, Balanced Top Control Header -->
       <header
-        class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col"
-        :class="isNarrowPhone ? 'px-3 py-2.5 gap-2' : 'px-4 py-3.5 gap-2.5'"
+        v-else
+        class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col px-4 py-3.5 gap-2.5"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
@@ -695,15 +801,8 @@ onUnmounted(() => {
         </div>
 
         <!-- Protocol Strip + Optional MAC Input -->
-        <div
-          class="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]"
-          :class="isNarrowPhone ? 'flex-col items-stretch' : 'flex-wrap'"
-        >
-          <div
-            class="flex items-center gap-1.5"
-            :class="isNarrowPhone ? 'flex-nowrap overflow-x-auto pb-0.5' : 'flex-wrap'"
-            :style="isNarrowPhone ? { scrollbarWidth: 'none' } : undefined"
-          >
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div class="flex flex-wrap items-center gap-1.5">
             <span class="shrink-0 whitespace-nowrap text-[11px] font-medium text-[var(--text-muted)] mr-0.5">支持协议：</span>
             <span
               v-for="prof in SMART_CUBE_PROFILES"
@@ -759,16 +858,28 @@ onUnmounted(() => {
         </div>
       </header>
 
-      <!-- MAIN WORKSPACE: Big 3D Posture Stage (Left) + Unified 3-Tab Studio Panel (Right) -->
-      <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_420px] gap-4 items-start">
-        <!-- LEFT COLUMN: Hero 3D Posture Stage + Compact 2D Net & Keypad -->
-        <div class="flex flex-col gap-3.5 min-w-0">
+      <!-- MAIN WORKSPACE: Big 3D Posture Stage (Left / Top Hero) + Unified 3-Tab Studio Panel (Right / Middle) -->
+      <div
+        class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_420px] items-start"
+        :class="isNarrowPhone ? 'gap-5' : 'gap-4'"
+      >
+        <!-- LEFT COLUMN: Hero 3D Posture Stage + (Desktop-only) Compact 2D Net & Keypad -->
+        <div class="flex flex-col min-w-0" :class="isNarrowPhone ? 'gap-5' : 'gap-3.5'">
           <!-- Hero 3D Real-Time Posture Stage -->
           <div
-            class="cb-pref-group overflow-hidden transition-shadow"
-            :class="smartStore.stagePbFlash ? 'cb-pb-glow border-amber-400' : ''"
+            class="overflow-hidden transition-shadow"
+            :class="[
+              isNarrowPhone
+                ? 'rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm'
+                : 'cb-pref-group',
+              smartStore.stagePbFlash ? 'cb-pb-glow border-amber-400' : ''
+            ]"
           >
-            <div class="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+            <!-- Desktop Stage Header Bar (Hidden on Narrow Phone so 3D Cube Breathes as a Clean Hardware Hero) -->
+            <div
+              v-if="!isNarrowPhone"
+              class="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2"
+            >
               <div class="flex items-center gap-2">
                 <Camera class="w-4 h-4 text-[var(--accent)]" />
                 <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">{{ t('smart.stageTitle') }}</h2>
@@ -847,8 +958,17 @@ onUnmounted(() => {
             <!-- Interactive 3D Canvas Stage (Spacious Hero Focal Point) -->
             <div
               class="relative touch-none bg-[var(--bg-canvas)] select-none"
-              :class="isNarrowPhone ? 'h-[240px]' : 'h-[340px] sm:h-[425px] lg:h-[465px]'"
-              style="touch-action: none; overscroll-behavior: contain"
+              :class="isNarrowPhone ? 'h-[296px]' : 'h-[340px] sm:h-[425px] lg:h-[465px]'"
+              :style="
+                isNarrowPhone
+                  ? {
+                      touchAction: 'none',
+                      overscrollBehavior: 'contain',
+                      backgroundImage:
+                        'radial-gradient(circle at 50% 44%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 66%)'
+                    }
+                  : { touchAction: 'none', overscrollBehavior: 'contain' }
+              "
             >
               <canvas
                 ref="canvasRef"
@@ -863,8 +983,40 @@ onUnmounted(() => {
                 @dblclick="handleCalibrateCenter"
               />
 
-              <!-- Top-Left Live Gyro & Latency HUD -->
-              <div class="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
+              <!-- Mobile Top-Left Quiet State Pill (Replaces Cramped Header Bar) -->
+              <div
+                v-if="isNarrowPhone"
+                class="pointer-events-none absolute top-3.5 left-3.5 flex items-center gap-1.5"
+              >
+                <span
+                  class="text-[11px] font-semibold px-2.5 py-1 rounded-full border backdrop-blur-md"
+                  :class="
+                    smartStore.isSolved
+                      ? 'border-emerald-500/30 bg-[var(--bg-surface)]/85 text-emerald-600 dark:text-emerald-400'
+                      : 'border-amber-500/30 bg-[var(--bg-surface)]/85 text-amber-600 dark:text-amber-400'
+                  "
+                >
+                  {{ smartStore.isSolved ? t('smart.solved') : t('smart.solving') }}
+                </span>
+                <span
+                  v-if="smartStore.stagePbFlash"
+                  data-testid="smartcube-pb-badge"
+                  class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-1 text-[11px] font-bold text-amber-500 backdrop-blur-md"
+                >
+                  <Sparkles class="h-3 w-3" />
+                  <span>{{ smartStore.stagePbLabel }}</span>
+                </span>
+                <span
+                  v-else-if="smartStore.smartCubeBestMs"
+                  data-testid="smartcube-best-pill"
+                  class="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-500 backdrop-blur-md"
+                >
+                  PB {{ (smartStore.smartCubeBestMs / 1000).toFixed(2) }}s
+                </span>
+              </div>
+
+              <!-- Desktop Top-Left Live Gyro & Latency HUD -->
+              <div v-else class="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
                 <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] font-mono text-[var(--text-secondary)]">
                   <span>Yaw {{ deg(smartStore.calibratedGyro.yaw) }}</span>
                   <span class="opacity-40">|</span>
@@ -893,18 +1045,149 @@ onUnmounted(() => {
                 </div>
               </div>
 
+              <!-- Mobile Whisper-Quiet Bottom Telemetry Caption (Never Blocks the 3D Cube) -->
+              <div
+                v-if="isNarrowPhone"
+                class="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-center gap-2"
+              >
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 backdrop-blur-md text-[10.5px] font-mono text-[var(--text-muted)]">
+                  <span>Y {{ deg(smartStore.calibratedGyro.yaw) }}</span>
+                  <span class="opacity-35">·</span>
+                  <span>P {{ deg(smartStore.calibratedGyro.pitch) }}</span>
+                  <span class="opacity-35">·</span>
+                  <span>R {{ deg(smartStore.calibratedGyro.roll) }}</span>
+                  <template v-if="smartStore.latencyMetrics.sampleCount > 0">
+                    <span class="opacity-35">·</span>
+                    <span class="text-emerald-500">{{ smartStore.latencyMetrics.sampleRateHz }}Hz</span>
+                  </template>
+                </div>
+              </div>
+
               <!-- Top-Right Last Move Badge -->
               <div
                 v-if="smartStore.lastMoveToken"
-                class="pointer-events-none absolute top-3 right-3 px-3 py-1 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] font-mono text-[15px] font-bold shadow-sm"
+                class="pointer-events-none absolute top-3.5 right-3.5 px-3 py-1 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] font-mono text-[15px] font-bold shadow-sm"
               >
                 {{ smartStore.lastMoveToken }}
               </div>
             </div>
+
+            <!-- MOBILE HARDWARE ACTION DOCK (1 Prominent 48px Primary CTA + 4 Balanced Tactile Controls) -->
+            <div
+              v-if="isNarrowPhone"
+              data-testid="smartcube-mobile-dock"
+              class="p-4 border-t border-[var(--border-subtle)] flex flex-col gap-3.5"
+            >
+              <!-- Row 1: Primary Bluetooth Connect CTA + Quiet MAC Key & Disconnect -->
+              <div class="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="connect-ble-cube-btn"
+                  class="cb-btn-primary flex-1 h-12 px-4 rounded-2xl text-[14px] font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+                  @click="handleConnectBluetoothCube"
+                >
+                  <Bluetooth class="w-4 h-4" aria-hidden="true" />
+                  <span>{{ smartStore.isConnected ? (isEn ? 'Reconnect Cube' : '重新连接魔方') : t('smart.connectBle') }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  :aria-label="t('smart.macKey')"
+                  :title="t('smart.macKey')"
+                  class="w-12 h-12 shrink-0 rounded-2xl border inline-flex items-center justify-center transition-colors active:scale-95"
+                  :class="
+                    showMacBox
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
+                  "
+                  @click="showMacBox = !showMacBox"
+                >
+                  <SlidersHorizontal class="w-[18px] h-[18px]" aria-hidden="true" />
+                </button>
+
+                <button
+                  v-if="smartStore.isConnected"
+                  type="button"
+                  :aria-label="t('smart.disconnect')"
+                  :title="t('smart.disconnect')"
+                  class="w-12 h-12 shrink-0 rounded-2xl border border-rose-500/35 bg-rose-500/10 text-rose-500 inline-flex items-center justify-center transition-colors active:scale-95"
+                  @click="smartStore.disconnect()"
+                >
+                  <WifiOff class="w-[18px] h-[18px]" aria-hidden="true" />
+                </button>
+              </div>
+
+              <!-- Optional Collapsible MAC Address Key Input -->
+              <div
+                v-if="showMacBox"
+                class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-1.5"
+              >
+                <label class="text-[11.5px] font-medium text-[var(--text-secondary)]" for="smartcube-mac-input">
+                  {{ isEn ? 'Device MAC Address (for GAN Gen2 / MoYu AES)' : '设备 MAC 地址（GAN Gen2 / 魔域加密魔方选填）' }}
+                </label>
+                <input
+                  id="smartcube-mac-input"
+                  v-model="macHint"
+                  type="text"
+                  placeholder="AA:BB:CC:DD:EE:FF"
+                  class="cb-selectable h-11 w-full px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[13px] font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              <!-- Row 2: 4 Balanced Hardware Controls (Equal Width, 40px Touch Height) -->
+              <div class="grid grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  data-testid="smartcube-maglev-xray-btn"
+                  class="h-10 rounded-xl border text-[11.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors active:scale-95"
+                  :class="
+                    maglevXray
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
+                  "
+                  @click="maglevXray = !maglevXray"
+                >
+                  <Eye class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{{ isEn ? 'X-Ray' : '透视' }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="h-10 rounded-xl border text-[11.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors active:scale-95"
+                  :class="
+                    smartStore.gyroEnabled
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
+                  "
+                  @click="smartStore.gyroEnabled = !smartStore.gyroEnabled"
+                >
+                  <Activity class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{{ t('smart.gyro') }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors active:scale-95"
+                  @click="handleCalibrateCenter"
+                >
+                  <Compass class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{{ isEn ? 'Center' : '校准' }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors active:scale-95"
+                  @click="smartStore.resetCubeToSolved()"
+                >
+                  <RotateCcw class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{{ t('common.reset') }}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <!-- Compact Bottom Strip: 54-Sticker 2D Net + Manual Step Keypad & Event Log -->
-          <div class="grid grid-cols-1 md:grid-cols-[235px_minmax(0,1fr)] gap-3.5">
+          <!-- DESKTOP Bottom Strip: 54-Sticker 2D Net + Manual Step Keypad & Event Log (Mobile Moves This Into Collapsible Disclosure Below) -->
+          <div v-if="!isNarrowPhone" class="grid grid-cols-1 md:grid-cols-[235px_minmax(0,1fr)] gap-3.5">
             <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 flex flex-col items-center justify-center gap-1.5">
               <div class="w-full flex items-center justify-between">
                 <span class="text-[12px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
@@ -958,10 +1241,17 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- RIGHT COLUMN: Unified 3-Tab Studio Workbench -->
-        <div class="cb-pref-group overflow-hidden flex flex-col min-w-0">
+        <!-- RIGHT COLUMN (Mobile: Second Clean Visual Island): Unified 3-Tab Studio Workbench -->
+        <div
+          class="overflow-hidden flex flex-col min-w-0"
+          :class="
+            isNarrowPhone
+              ? 'rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm'
+              : 'cb-pref-group'
+          "
+        >
           <!-- 3-Tab Segmented Header -->
-          <div class="p-2.5 border-b border-[var(--border-subtle)]">
+          <div class="border-b border-[var(--border-subtle)]" :class="isNarrowPhone ? 'p-3' : 'p-2.5'">
             <div
               role="radiogroup"
               aria-orientation="horizontal"
@@ -980,7 +1270,8 @@ onUnmounted(() => {
                 role="radio"
                 :aria-checked="activeRightTab === 'ai'"
                 data-testid="studio-tab-ai"
-                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                class="relative cursor-pointer select-none rounded-[9px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all"
+                :class="isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]'"
                 :style="activeRightTab === 'ai' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="openAiTab"
               >
@@ -988,9 +1279,9 @@ onUnmounted(() => {
                   v-if="activeRightTab === 'ai'"
                   aria-hidden="true"
                   data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[9px]"
                 />
-                <Sparkles class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <Sparkles class="relative z-20 w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span class="relative z-20">{{ t('smart.tabAi') }}</span>
               </button>
               <button
@@ -998,7 +1289,8 @@ onUnmounted(() => {
                 role="radio"
                 :aria-checked="activeRightTab === 'export'"
                 data-testid="studio-tab-export"
-                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                class="relative cursor-pointer select-none rounded-[9px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all"
+                :class="isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]'"
                 :style="activeRightTab === 'export' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="activeRightTab = 'export'"
               >
@@ -1006,9 +1298,9 @@ onUnmounted(() => {
                   v-if="activeRightTab === 'export'"
                   aria-hidden="true"
                   data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[9px]"
                 />
-                <Film class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <Film class="relative z-20 w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span class="relative z-20">{{ t('smart.tabExport') }}</span>
               </button>
               <button
@@ -1017,7 +1309,8 @@ onUnmounted(() => {
                 role="radio"
                 :aria-checked="activeRightTab === 'phone'"
                 data-testid="studio-tab-phone"
-                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                class="relative cursor-pointer select-none rounded-[9px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all"
+                :class="isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]'"
                 :style="activeRightTab === 'phone' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="activeRightTab = 'phone'"
               >
@@ -1025,9 +1318,9 @@ onUnmounted(() => {
                   v-if="activeRightTab === 'phone'"
                   aria-hidden="true"
                   data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[9px]"
                 />
-                <Smartphone class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <Smartphone class="relative z-20 w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span class="relative z-20">{{ t('smart.tabPhone') }}</span>
                 <span
                   v-if="smartStore.phoneBridgeInfo.running"
@@ -1040,7 +1333,8 @@ onUnmounted(() => {
                 role="radio"
                 :aria-checked="activeRightTab === 'chat'"
                 data-testid="studio-tab-chat"
-                class="relative cursor-pointer select-none h-8 rounded-[7px] text-[11.5px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all"
+                class="relative cursor-pointer select-none rounded-[9px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all"
+                :class="isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]'"
                 :style="activeRightTab === 'chat' ? { color: 'var(--accent)', fontWeight: 600 } : { color: 'var(--text-secondary)' }"
                 @click="activeRightTab = 'chat'"
               >
@@ -1048,33 +1342,39 @@ onUnmounted(() => {
                   v-if="activeRightTab === 'chat'"
                   aria-hidden="true"
                   data-glass-highlight=""
-                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[7px]"
+                  class="cb-glass-active-tab pointer-events-none absolute inset-0 rounded-[9px]"
                 />
-                <MessageCircle class="relative z-20 w-3.5 h-3.5 shrink-0" />
+                <MessageCircle class="relative z-20 w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span class="relative z-20">{{ isEn ? 'AI Chat' : 'AI 助手' }}</span>
               </button>
             </div>
           </div>
 
           <!-- TAB 1: Clean AI Analysis Launcher & Gateway Config (Report Opens in Wide Modal) -->
-          <div v-if="activeRightTab === 'ai'" data-testid="ai-analysis-panel" class="p-4 flex flex-col gap-3 max-h-[680px] overflow-y-auto cb-scroll">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <Sparkles class="w-4 h-4 text-[var(--accent)] shrink-0" />
-                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">{{ t('ai.panelTitle') }}</h2>
+          <div
+            v-if="activeRightTab === 'ai'"
+            data-testid="ai-analysis-panel"
+            class="flex flex-col"
+            :class="isNarrowPhone ? 'p-4 gap-4' : 'p-4 gap-3 max-h-[680px] overflow-y-auto cb-scroll'"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <Sparkles class="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                <h2 class="text-[14px] font-semibold text-[var(--text-primary)] truncate">{{ t('ai.panelTitle') }}</h2>
               </div>
               <button
                 type="button"
                 data-testid="toggle-ai-config-btn"
-                class="h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
-                :class="
+                class="rounded-xl border font-medium inline-flex items-center gap-1.5 transition-colors shrink-0"
+                :class="[
+                  isNarrowPhone ? 'h-9 px-3 text-[12px]' : 'h-7 px-2.5 text-[11px]',
                   showAiConfigDrawer
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--accent)]'
-                "
+                ]"
                 @click="showAiConfigDrawer = !showAiConfigDrawer"
               >
-                <SlidersHorizontal class="w-3 h-3" />
+                <SlidersHorizontal class="w-3.5 h-3.5" aria-hidden="true" />
                 {{ showAiConfigDrawer ? t('ai.hideConfig') : t('ai.modelConfig') }}
               </button>
             </div>
@@ -1082,17 +1382,17 @@ onUnmounted(() => {
             <!-- Current API Readiness Status Card -->
             <div
               v-if="smartStore.isAiConfigured"
-              class="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 flex flex-col gap-1 text-[12px]"
+              class="rounded-2xl border border-emerald-500/30 bg-emerald-500/8 px-3.5 py-3 flex flex-col gap-1 text-[12px]"
             >
               <div class="flex items-center justify-between gap-2">
                 <span class="font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5">
-                  <CheckCircle2 class="w-4 h-4" />{{ t('ai.ready') }}
+                  <CheckCircle2 class="w-4 h-4" aria-hidden="true" />{{ t('ai.ready') }}
                 </span>
                 <span class="text-[11px] font-mono text-[var(--text-secondary)]">
                   {{ thinkingDepthLabel }}
                 </span>
               </div>
-              <div class="text-[11.5px] font-mono text-[var(--text-primary)] truncate">
+              <div class="text-[12px] font-mono text-[var(--text-primary)] truncate">
                 {{ smartStore.aiConfig.model }}
               </div>
             </div>
@@ -1101,12 +1401,12 @@ onUnmounted(() => {
             <div
               v-else
               data-testid="ai-unconfigured-notice"
-              class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex items-start gap-2 text-[12px] text-amber-800 dark:text-amber-200 leading-relaxed"
+              class="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 flex items-start gap-2.5 text-[12px] text-amber-800 dark:text-amber-200 leading-relaxed"
             >
-              <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" aria-hidden="true" />
               <div>
                 <div class="font-semibold">{{ t('ai.unconfiguredTitle') }}</div>
-                <p class="text-[11px] mt-0.5 opacity-90">
+                <p class="text-[11.5px] mt-1 opacity-90">
                   {{ t('ai.unconfiguredDesc') }}
                 </p>
               </div>
@@ -1116,80 +1416,90 @@ onUnmounted(() => {
             <div
               v-if="smartStore.aiError"
               data-testid="ai-error-banner"
-              class="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-[11.5px] text-rose-600 dark:text-rose-400 leading-relaxed"
+              class="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-[12px] text-rose-600 dark:text-rose-400 leading-relaxed"
             >
               {{ smartStore.aiError }}
             </div>
 
-            <!-- Current Solve Draft Info + Manual Input Toggle + 1-Click Speed Selector + Launch Buttons -->
-            <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 flex flex-col gap-2">
+            <!-- Current Solve Draft Info + Manual Input Toggle + Thinking Depth Selector + Launch Buttons -->
+            <div
+              class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex flex-col"
+              :class="isNarrowPhone ? 'p-4 gap-3.5' : 'p-3 gap-2'"
+            >
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Current Solve Draft' : '待分析复原素材' }}</span>
+                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Current Solve Draft' : '待分析复原素材' }}</span>
                 <button
                   type="button"
                   data-testid="toggle-manual-solve-btn"
-                  class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:border-[var(--accent)]"
+                  class="inline-flex cursor-pointer items-center gap-1 rounded-lg border font-medium transition-colors hover:border-[var(--accent)]"
+                  :class="isNarrowPhone ? 'h-8 px-2.5 text-[11.5px]' : 'px-2 py-0.5 text-[10.5px]'"
                   style="border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary)"
                   @click="showManualSolveEditor = !showManualSolveEditor"
                 >
-                  <Edit3 class="h-3 w-3" />
+                  <Edit3 class="h-3 w-3" aria-hidden="true" />
                   <span>{{ showManualSolveEditor ? (isEn ? 'Close' : '收起') : (isEn ? 'Paste Solve' : '手动录入步骤') }}</span>
                 </button>
               </div>
-              <div class="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
-                {{ smartStore.draftTitle || (isEn ? 'No solve loaded yet' : '暂无复原素材') }}
-              </div>
-              <div v-if="solutionTokens.length > 0" class="text-[11px] font-mono text-[var(--text-secondary)]">
-                {{ solutionTokens.length }} {{ isEn ? 'moves' : '步' }} · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
-              </div>
-              <div v-else class="text-[11px] text-[var(--text-muted)]">
-                {{ isEn ? 'Connect your smart cube, or tap "Paste Solve" above to enter moves manually.' : '请连接智能魔方完成复原，或点上方「手动录入步骤」直接粘贴公式。' }}
+              <div class="space-y-1">
+                <div class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                  {{ smartStore.draftTitle || (isEn ? 'No solve loaded yet' : '暂无复原素材') }}
+                </div>
+                <div v-if="solutionTokens.length > 0" class="text-[11.5px] font-mono text-[var(--text-secondary)]">
+                  {{ solutionTokens.length }} {{ isEn ? 'moves' : '步' }} · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
+                </div>
+                <div v-else class="text-[12px] leading-relaxed text-[var(--text-muted)]">
+                  {{ isEn ? 'Connect your smart cube, or tap "Paste Solve" above to enter moves manually.' : '连接蓝牙魔方完成复原，或点击上方「手动录入步骤」直接粘贴公式。' }}
+                </div>
               </div>
 
               <!-- Collapsible Manual Solve Input Box -->
               <div
                 v-if="showManualSolveEditor"
                 data-testid="manual-solve-editor"
-                class="mt-1 space-y-2 rounded-xl border p-2.5"
+                class="space-y-3 rounded-xl border p-3"
                 style="border-color: var(--border-subtle); background: var(--bg-surface)"
               >
                 <div>
-                  <label class="text-[10.5px] font-medium text-[var(--text-muted)]">
+                  <label class="text-[11px] font-medium text-[var(--text-muted)]">
                     {{ isEn ? 'Scramble (optional)' : '打乱公式（选填）' }}
                   </label>
                   <input
                     v-model="manualScrambleInput"
                     type="text"
                     placeholder="如 R U2 F' D L2 B..."
-                    class="cb-selectable mt-1 h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    class="cb-selectable mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-[12px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    :class="isNarrowPhone ? 'h-10' : 'h-8'"
                   />
                 </div>
                 <div>
-                  <label class="text-[10.5px] font-medium text-[var(--text-muted)]">
+                  <label class="text-[11px] font-medium text-[var(--text-muted)]">
                     {{ isEn ? 'Solution Moves (required)' : '还原步骤（必填，空格分隔）' }}
                   </label>
                   <textarea
                     v-model="manualSolutionInput"
                     rows="2"
                     placeholder="如 R U R' U' F' U F R U2 R'..."
-                    class="cb-selectable mt-1 w-full resize-none rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    class="cb-selectable mt-1.5 w-full resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
                 <div class="flex items-center gap-2">
                   <div class="flex items-center gap-1.5">
-                    <label class="text-[10.5px] text-[var(--text-muted)]">{{ isEn ? 'Time (s)' : '用时(秒)' }}</label>
+                    <label class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Time (s)' : '用时(秒)' }}</label>
                     <input
                       v-model="manualSecondsInput"
                       type="number"
+                      inputmode="decimal"
                       step="0.01"
                       min="0.5"
-                      class="cb-selectable h-7 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 font-mono text-[11.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                      class="cb-selectable w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[12px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                      :class="isNarrowPhone ? 'h-9' : 'h-7'"
                     />
                   </div>
                   <button
                     type="button"
                     data-testid="apply-manual-solve-btn"
-                    class="ml-auto h-7 cursor-pointer rounded-lg px-3 text-[11.5px] font-semibold hover:opacity-90"
+                    class="ml-auto cursor-pointer rounded-xl px-4 text-[12px] font-semibold hover:opacity-90"
+                    :class="isNarrowPhone ? 'h-9' : 'h-7'"
                     style="background: var(--accent); color: var(--accent-fg)"
                     @click="applyManualSolveDraft"
                   >
@@ -1198,13 +1508,13 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- Quick Thinking Effort Selector (Gateway-Advertised Levels First, Fallback to 6 English Tiers) -->
+              <!-- Quick Thinking Effort Selector -->
               <div
                 role="radiogroup"
                 aria-orientation="horizontal"
                 :aria-label="isEn ? 'Thinking Depth' : '模型思考深度'"
                 data-glass-host=""
-                class="relative mt-0.5 grid gap-1 rounded-xl border p-1"
+                class="relative grid gap-1 rounded-xl border p-1"
                 :class="quickThinkingGridClass"
                 style="background: var(--bg-surface); border-color: var(--border-subtle); --cb-segmented-inactive-color: var(--text-secondary)"
               >
@@ -1222,7 +1532,8 @@ onUnmounted(() => {
                   role="radio"
                   :aria-checked="effectiveSpeedDepth === spd.id"
                   :data-testid="`ai-quick-speed-${spd.id}`"
-                  class="relative h-7 cursor-pointer select-none rounded-lg font-mono text-[11px] font-medium transition-colors"
+                  class="relative cursor-pointer select-none rounded-lg font-mono font-medium transition-colors"
+                  :class="isNarrowPhone ? 'h-9 text-[11.5px]' : 'h-7 text-[11px]'"
                   :style="{
                     color: effectiveSpeedDepth === spd.id ? 'var(--accent)' : 'var(--text-secondary)',
                     fontWeight: effectiveSpeedDepth === spd.id ? 600 : 500
@@ -1243,10 +1554,11 @@ onUnmounted(() => {
               <button
                 type="button"
                 data-testid="run-ai-analysis-btn"
-                class="mt-0.5 w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                class="w-full px-4 bg-[var(--accent)] text-[var(--accent-fg)] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition-transform"
+                :class="isNarrowPhone ? 'h-12 rounded-2xl text-[14px]' : 'mt-0.5 h-10 rounded-xl text-[13px]'"
                 @click="smartStore.aiAnalyzing ? (smartStore.aiModalOpen = true) : handleRunAiAnalysis(false)"
               >
-                <Sparkles class="w-4 h-4" />
+                <Sparkles class="w-4 h-4" aria-hidden="true" />
                 {{ smartStore.aiAnalyzing ? t('ai.analyzingBtn') : t('ai.startBtn') }}
               </button>
 
@@ -1254,16 +1566,31 @@ onUnmounted(() => {
                 v-if="smartStore.aiReport && !smartStore.aiAnalyzing"
                 type="button"
                 data-testid="open-ai-report-modal-btn"
-                class="w-full h-9 px-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                class="w-full px-3 border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                :class="isNarrowPhone ? 'h-11 rounded-2xl text-[13px]' : 'h-9 rounded-xl text-[12px]'"
                 @click="smartStore.aiModalOpen = true"
               >
                 <span>{{ t('ai.openLastModal') }}</span>
-                <ArrowRight class="w-3.5 h-3.5" />
+                <ArrowRight class="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <!-- L1-L3 Overview Hint -->
-            <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3 text-[11px] text-[var(--text-secondary)] space-y-1">
+            <!-- L1-L3 Overview: Scannable 3-Chip Strip on Mobile, Full Legend on Desktop -->
+            <div v-if="isNarrowPhone" class="grid grid-cols-3 gap-2 text-center">
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2 py-2.5">
+                <div class="text-[11px] font-bold text-[var(--accent)]">L1</div>
+                <div class="mt-0.5 text-[11px] text-[var(--text-secondary)]">{{ isEn ? 'Phases & Pauses' : '阶段与停顿' }}</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2 py-2.5">
+                <div class="text-[11px] font-bold text-[var(--accent)]">L2</div>
+                <div class="mt-0.5 text-[11px] text-[var(--text-secondary)]">{{ isEn ? 'Fluency & TPS' : '手法与失误' }}</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2 py-2.5">
+                <div class="text-[11px] font-bold text-[var(--accent)]">L3</div>
+                <div class="mt-0.5 text-[11px] text-[var(--text-secondary)]">{{ isEn ? 'Drills & Plan' : '优化与练习' }}</div>
+              </div>
+            </div>
+            <div v-else class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3 text-[11px] text-[var(--text-secondary)] space-y-1">
               <template v-if="isEn">
                 <div><strong>L1 Phases & Pauses:</strong> Color-neutral Cross/F2L/OLL/PLL split & pause detection</div>
                 <div><strong>L2 Fluency & Mistakes:</strong> Fluency score, net TPS, backtracks, unmerged turns & rotations</div>
@@ -1280,25 +1607,34 @@ onUnmounted(() => {
             <AiModelConfigCard v-if="showAiConfigDrawer" compact @saved="showAiConfigDrawer = false" />
           </div>
 
-          <!-- TAB 3: Offline HD Solve Video Export Studio -->
-          <div v-else-if="activeRightTab === 'export'" data-testid="video-export-panel" class="p-4 flex flex-col gap-3.5">
-            <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-              <div class="text-[11px] text-[var(--text-muted)]">当前导出素材</div>
-              <div class="text-[13px] font-semibold text-[var(--text-primary)] mt-0.5 truncate">{{ smartStore.draftTitle }}</div>
-              <div class="text-[11px] font-mono text-[var(--text-secondary)] mt-1">
-                {{ solutionTokens.length }} 步 · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
+          <!-- TAB 2: Offline HD Solve Video Export Studio -->
+          <div
+            v-else-if="activeRightTab === 'export'"
+            data-testid="video-export-panel"
+            class="p-4 flex flex-col"
+            :class="isNarrowPhone ? 'gap-4' : 'gap-3.5'"
+          >
+            <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+              <div class="text-[11px] text-[var(--text-muted)]">{{ isEn ? 'Export Draft' : '当前导出素材' }}</div>
+              <div class="text-[13.5px] font-semibold text-[var(--text-primary)] mt-1 truncate">
+                {{ smartStore.draftTitle || (isEn ? 'No solve loaded yet' : '暂无复原素材') }}
+              </div>
+              <div class="text-[11.5px] font-mono text-[var(--text-secondary)] mt-1">
+                {{ solutionTokens.length }} {{ isEn ? 'moves' : '步' }} · {{ (smartStore.draftDurationMs / 1000).toFixed(2) }}s · {{ draftTps }} TPS
               </div>
             </div>
 
             <!-- Aspect Ratio -->
-            <div class="flex flex-col gap-1.5">
-              <span class="text-[11.5px] font-medium text-[var(--text-muted)]">视频画幅（底部附带打乱 + 还原步骤）</span>
+            <div class="flex flex-col gap-2">
+              <span class="text-[12px] font-medium text-[var(--text-secondary)]">
+                {{ isEn ? 'Aspect Ratio (with scramble & moves)' : '视频画幅（底部附带打乱与步骤）' }}
+              </span>
               <div
                 role="radiogroup"
                 aria-orientation="horizontal"
                 aria-label="视频画幅"
                 data-glass-host=""
-                class="grid grid-cols-2 gap-1.5"
+                class="grid grid-cols-2 gap-2"
                 style="--cb-segmented-inactive-color: var(--text-secondary)"
               >
                 <GlassLens
@@ -1310,7 +1646,8 @@ onUnmounted(() => {
                   type="button"
                   role="radio"
                   :aria-checked="videoAspect === 'landscape'"
-                  class="relative cursor-pointer select-none h-9 rounded-lg border text-[12px] font-medium transition-colors"
+                  class="relative cursor-pointer select-none rounded-xl border transition-colors flex flex-col items-center justify-center"
+                  :class="isNarrowPhone ? 'h-14 px-2' : 'h-9 px-2'"
                   :style="
                     videoAspect === 'landscape'
                       ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 600 }
@@ -1322,16 +1659,21 @@ onUnmounted(() => {
                     v-if="videoAspect === 'landscape'"
                     aria-hidden="true"
                     data-glass-highlight=""
-                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
                     style="background: var(--accent-soft)"
                   />
-                  <span class="relative z-20">横屏 16:9（1280×720）</span>
+                  <template v-if="isNarrowPhone">
+                    <span class="relative z-20 text-[13px] font-semibold">横屏 16:9</span>
+                    <span class="relative z-20 text-[10.5px] font-mono opacity-75">1280 × 720</span>
+                  </template>
+                  <span v-else class="relative z-20 text-[12px]">横屏 16:9（1280×720）</span>
                 </button>
                 <button
                   type="button"
                   role="radio"
                   :aria-checked="videoAspect === 'portrait'"
-                  class="relative cursor-pointer select-none h-9 rounded-lg border text-[12px] font-medium transition-colors"
+                  class="relative cursor-pointer select-none rounded-xl border transition-colors flex flex-col items-center justify-center"
+                  :class="isNarrowPhone ? 'h-14 px-2' : 'h-9 px-2'"
                   :style="
                     videoAspect === 'portrait'
                       ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 600 }
@@ -1343,24 +1685,28 @@ onUnmounted(() => {
                     v-if="videoAspect === 'portrait'"
                     aria-hidden="true"
                     data-glass-highlight=""
-                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                    class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
                     style="background: var(--accent-soft)"
                   />
-                  <span class="relative z-20">竖屏 9:16（720×1280）</span>
+                  <template v-if="isNarrowPhone">
+                    <span class="relative z-20 text-[13px] font-semibold">竖屏 9:16</span>
+                    <span class="relative z-20 text-[10.5px] font-mono opacity-75">720 × 1280</span>
+                  </template>
+                  <span v-else class="relative z-20 text-[12px]">竖屏 9:16（720×1280）</span>
                 </button>
               </div>
             </div>
 
-            <!-- Speed + Theme + Format -->
-            <div class="grid grid-cols-2 gap-2.5">
-              <div class="flex flex-col gap-1.5">
-                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Video Speed' : '播放倍速' }}</span>
+            <!-- Speed + Theme (Stacked Cleanly on Mobile, Side-by-Side on Tablet/Desktop) -->
+            <div class="grid gap-3.5" :class="isNarrowPhone ? 'grid-cols-1' : 'grid-cols-2 gap-2.5'">
+              <div class="flex flex-col gap-2">
+                <span class="text-[12px] font-medium text-[var(--text-secondary)]">{{ isEn ? 'Video Speed' : '播放倍速' }}</span>
                 <div
                   role="radiogroup"
                   aria-orientation="horizontal"
                   :aria-label="isEn ? 'Video Speed' : '视频播放倍速'"
                   data-glass-host=""
-                  class="grid grid-cols-4 gap-1"
+                  class="grid grid-cols-4 gap-1.5"
                   style="--cb-segmented-inactive-color: var(--text-secondary)"
                 >
                   <GlassLens
@@ -1374,7 +1720,8 @@ onUnmounted(() => {
                     type="button"
                     role="radio"
                     :aria-checked="videoSpeed === spd"
-                    class="relative cursor-pointer select-none h-8 rounded-lg border text-[11.5px] font-mono font-medium transition-colors"
+                    class="relative cursor-pointer select-none rounded-xl border font-mono font-medium transition-colors"
+                    :class="isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]'"
                     :style="
                       videoSpeed === spd
                         ? { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--accent)', fontWeight: 700 }
@@ -1386,7 +1733,7 @@ onUnmounted(() => {
                       v-if="videoSpeed === spd"
                       aria-hidden="true"
                       data-glass-highlight=""
-                      class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-lg"
+                      class="cb-glass-color-active pointer-events-none absolute inset-0 rounded-xl"
                       style="background: var(--accent-soft)"
                     />
                     <span class="relative z-20">{{ spd }}×</span>
@@ -1394,29 +1741,31 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <div class="flex flex-col gap-1.5">
-                <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Video Theme' : '视频配色' }}</span>
-                <div class="grid grid-cols-2 gap-1">
+              <div class="flex flex-col gap-2">
+                <span class="text-[12px] font-medium text-[var(--text-secondary)]">{{ isEn ? 'Video Theme' : '视频配色' }}</span>
+                <div class="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    class="h-8 rounded-lg border text-[11.5px] font-medium transition-colors"
-                    :class="
+                    class="rounded-xl border font-medium transition-colors"
+                    :class="[
+                      isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]',
                       videoTheme === 'dark'
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-                    "
+                    ]"
                     @click="videoTheme = 'dark'"
                   >
                     {{ isEn ? 'Dark' : '深色' }}
                   </button>
                   <button
                     type="button"
-                    class="h-8 rounded-lg border text-[11.5px] font-medium transition-colors"
-                    :class="
+                    class="rounded-xl border font-medium transition-colors"
+                    :class="[
+                      isNarrowPhone ? 'h-10 text-[12.5px]' : 'h-8 text-[11.5px]',
                       videoTheme === 'light'
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-                    "
+                    ]"
                     @click="videoTheme = 'light'"
                   >
                     {{ isEn ? 'Light' : '浅色' }}
@@ -1425,20 +1774,22 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <div class="flex items-center gap-2 pt-1">
+            <div class="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
-                class="flex-1 h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-60"
+                class="flex-1 px-4 bg-[var(--accent)] text-[var(--accent-fg)] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-60 active:scale-[0.98] transition-transform"
+                :class="isNarrowPhone ? 'h-12 rounded-2xl text-[14px]' : 'h-10 rounded-xl text-[13px]'"
                 :disabled="isExporting"
                 @click="handleExportVideo"
               >
-                <Download class="w-4 h-4" />
-                {{ isExporting ? `正在离线渲染 ${exportProgress}%...` : '导出 MP4 复原视频（含打乱与步骤）' }}
+                <Download class="w-4 h-4" aria-hidden="true" />
+                {{ isExporting ? `正在离线渲染 ${exportProgress}%...` : isNarrowPhone ? '导出 MP4 复原视频' : '导出 MP4 复原视频（含打乱与步骤）' }}
               </button>
               <button
                 v-if="isExporting"
                 type="button"
-                class="h-10 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[12px] font-medium"
+                class="px-3.5 border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[12.5px] font-medium"
+                :class="isNarrowPhone ? 'h-12 rounded-2xl' : 'h-10 rounded-xl'"
                 @click="handleCancelExport"
               >
                 取消
@@ -1452,14 +1803,14 @@ onUnmounted(() => {
               />
             </div>
 
-            <p v-if="exportStatusText" class="text-[11.5px] text-[var(--text-secondary)] leading-relaxed break-all">
+            <p v-if="exportStatusText" class="text-[12px] text-[var(--text-secondary)] leading-relaxed break-all">
               {{ exportStatusText }}
             </p>
 
-            <div v-if="previewVideoUrl" class="flex flex-col gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
-              <div class="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                  <CheckCircle2 class="w-3.5 h-3.5" />
+            <div v-if="previewVideoUrl" class="flex flex-col gap-2 pt-3 border-t border-[var(--border-subtle)]">
+              <div class="flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
+                <span class="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <CheckCircle2 class="w-3.5 h-3.5" aria-hidden="true" />
                   成片本地预览
                 </span>
                 <span class="font-mono">{{ previewVideoMeta }}</span>
@@ -1468,32 +1819,32 @@ onUnmounted(() => {
                 :src="previewVideoUrl"
                 controls
                 playsinline
-                class="w-full max-h-[240px] rounded-xl border border-[var(--border-subtle)] bg-black"
+                class="w-full max-h-[240px] rounded-2xl border border-[var(--border-subtle)] bg-black"
               />
             </div>
           </div>
 
           <!-- TAB 3 (Android): AI Chat & Autonomous Formula Assistant Launcher -->
-          <div v-else-if="activeRightTab === 'chat'" data-testid="android-ai-chat-panel" class="p-4 flex flex-col gap-3">
-            <div class="flex items-center gap-2">
-              <MessageCircle class="w-4 h-4 text-[var(--accent)]" />
-              <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                {{ isEn ? 'AI Cubing Assistant' : 'AI 魔方对话与公式库助手' }}
-              </h2>
+          <div v-else-if="activeRightTab === 'chat'" data-testid="android-ai-chat-panel" class="p-4 flex flex-col gap-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                <MessageCircle class="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-[14.5px] font-semibold text-[var(--text-primary)]">
+                  {{ isEn ? 'AI Cubing Assistant' : 'AI 魔方对话与公式库助手' }}
+                </h2>
+                <p class="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                  {{ isEn ? 'Switch models, adjust thinking depth & manage formulas' : '随时切换模型与思考深度，自由增删改公式库' }}
+                </p>
+              </div>
             </div>
-            <p class="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-              {{
-                isEn
-                  ? 'Chat with your keyboard/IME, switch models and thinking depth anytime, and let AI freely add or delete 2x2 / 3x3 / 4x4 formulas in your library.'
-                  : '使用系统输入法自由对话，支持在弹窗内直接切换模型与思考深度，并可让 AI 自由添加或删除 2×2 / 3×3 / 4×4 公式库条目。'
-              }}
-            </p>
             <button
               type="button"
-              class="w-full h-10 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90"
+              class="w-full h-12 px-4 rounded-2xl bg-[var(--accent)] text-[var(--accent-fg)] text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition-transform"
               @click="aiAssistant.openModal()"
             >
-              <Sparkles class="w-4 h-4" />
+              <Sparkles class="w-4 h-4" aria-hidden="true" />
               <span>{{ isEn ? 'Open AI Assistant' : '打开 AI 对话助手' }}</span>
             </button>
           </div>
@@ -1628,6 +1979,118 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+
+      <!-- MOBILE PROGRESSIVE DISCLOSURE: 54-Sticker Net, Manual Step Keypad, Event Log & Protocols -->
+      <section
+        v-if="isNarrowPhone"
+        data-testid="mobile-smartcube-debug-accordion"
+        class="rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden"
+      >
+        <button
+          type="button"
+          data-testid="mobile-smartcube-debug-toggle"
+          :aria-expanded="showMobileDebugTools"
+          class="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors active:bg-[var(--bg-hover)]"
+          @click="showMobileDebugTools = !showMobileDebugTools"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-[var(--bg-surface-muted)] text-[var(--accent)] flex items-center justify-center shrink-0">
+              <Layers class="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div class="min-w-0">
+              <div class="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                {{ isEn ? '2D Net & Manual Controls' : '展开态与手动调试' }}
+              </div>
+              <div class="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+                {{
+                  smartStore.moveLog.length > 0
+                    ? isEn
+                      ? `${smartStore.moveLog.length} move events · 54-sticker net & protocols`
+                      : `已记录 ${smartStore.moveLog.length} 步 · 54 色网与支持协议`
+                    : isEn
+                      ? '54-sticker net, manual keypad & BLE protocols'
+                      : '54 色展开态、手动步进按键与支持协议'
+                }}
+              </div>
+            </div>
+          </div>
+          <ChevronDown
+            class="w-4 h-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200"
+            :class="showMobileDebugTools ? 'rotate-180' : ''"
+            aria-hidden="true"
+          />
+        </button>
+
+        <div
+          v-if="showMobileDebugTools"
+          class="px-4 pb-4 pt-3.5 border-t border-[var(--border-subtle)] flex flex-col gap-4"
+        >
+          <!-- 54-Sticker 2D Net -->
+          <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col items-center gap-2">
+            <div class="w-full flex items-center justify-between">
+              <span class="text-[12px] font-semibold text-[var(--text-primary)]">{{ t('smart.netTitle') }}</span>
+              <span class="text-[10.5px] font-mono text-[var(--text-muted)]">{{ isEn ? 'Y-U · G-F · O-R' : '黄顶·绿前·橙右' }}</span>
+            </div>
+            <Cube2DNet :grid="smartStore.facesGrid" compact />
+          </div>
+
+          <!-- Manual Step Keypad (4-Column 40px Comfortable Touch Grid) -->
+          <div class="flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[12px] font-semibold text-[var(--text-primary)]">{{ t('smart.keypadTitle') }}</span>
+              <button
+                v-if="smartStore.recordedMoves.length > 0"
+                type="button"
+                class="text-[11.5px] font-medium text-[var(--accent)]"
+                @click="smartStore.useRecordedMovesAsDraft(); activeRightTab = 'export'"
+              >
+                {{ isEn ? 'Export moves →' : '导出已同步步骤 →' }}
+              </button>
+            </div>
+
+            <div class="grid grid-cols-4 gap-2">
+              <button
+                v-for="mv in quickManualMoves"
+                :key="mv"
+                type="button"
+                class="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-mono text-[13px] font-semibold text-[var(--text-primary)] active:border-[var(--accent)] active:text-[var(--accent)] transition-colors"
+                @click="smartStore.triggerManualMove(mv)"
+              >
+                {{ mv }}
+              </button>
+            </div>
+
+            <div class="min-h-[68px] max-h-[110px] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11.5px]">
+              <div v-if="smartStore.moveLog.length === 0" class="text-[var(--text-muted)] py-1.5">
+                {{ isEn ? 'Waiting for smart cube turns or manual moves above' : '等待智能魔方转动事件（或点击上方按键测试）' }}
+              </div>
+              <div
+                v-for="ev in smartStore.moveLog.slice(0, 16)"
+                :key="ev.seq"
+                class="flex items-center justify-between py-1 border-b border-[var(--border-subtle)]/40 last:border-0"
+              >
+                <span class="text-[var(--text-primary)] font-bold">#{{ ev.seq }} {{ ev.move }}</span>
+                <span class="text-[var(--text-muted)]">{{ ev.source }} · {{ ev.timestamp }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Supported BLE Protocols -->
+          <div class="flex flex-col gap-2 pt-1 border-t border-[var(--border-subtle)]">
+            <span class="text-[11.5px] font-medium text-[var(--text-muted)]">{{ isEn ? 'Supported Protocols' : '支持蓝牙协议' }}</span>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="prof in SMART_CUBE_PROFILES"
+                :key="prof.id"
+                class="text-[11px] px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+              >
+                {{ prof.shortLabel }}
+                <span v-if="prof.supportsGyro" class="text-[10px] text-[var(--accent)] ml-0.5">· 陀螺仪</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- Electron Linux In-App Smart Cube Bluetooth Device Picker Modal -->
